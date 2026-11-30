@@ -51,14 +51,38 @@ The optional nonsecret `credential_namespace_id` identifies this control directo
 
 | Local workspace path | Authority and retention |
 | --- | --- |
-| `workspace.json` | Workspace ID and nonsecret backend/profile/schema references |
-| `catalog.sqlite` | Authoritative catalog when SQLite is selected; not a second ledger for PostgreSQL |
-| `graph/` | LadybugDB projection when selected; no live ArcadeDB database copy |
-| `objects/<workspace-id>/<profile-id>/<revision>/sha256/<prefix>/<digest>/<publication-id>` | Managed filesystem object key for original, derived, metadata, subtitle, training and model artifacts |
-| `exports/` | User-requested portable outputs |
-| `logs/` | Bounded, rotated operational logs |
-| `tmp/` | Incomplete acquisitions and job scratch |
-| `cache/` | Verified disposable materializations of remote/external objects |
+| `.insonic/workspace.json` | Default control file with the workspace ID and nonsecret backend, profile and schema references |
+| `.insonic/catalog.sqlite` | Default location of the SQLite catalog, including transcripts, metadata, recording references and jobs |
+| `graph/library.lbug` | Default rebuildable LadybugDB search and relationship data |
+| `.insonic/artifacts/` | Default managed object directory when the workspace uses local filesystem storage |
+| Selected S3 bucket and prefix | Managed object location when the workspace uses S3 |
+| Workspace scratch and cache | Temporary intake, job files and verified local copies of remote objects |
+| Export or backup destination | A path you choose when requesting a portable file or backup bundle |
+
+### Where your library data lives
+
+The example below uses S3 for managed files and keeps both database roles on the computer. `workspace show` displays the actual profiles for your library. A filesystem storage profile uses its configured local object directory in place of the bucket.
+
+```text
+1. IMPORT
+   Incoming recording
+      |
+      +--> Selected S3 bucket and prefix
+      |    Exact original, playback audio and intake reports
+      |
+      '--> Library directory on your computer
+           .insonic/catalog.sqlite   Transcripts, filenames, dates and jobs
+           graph/library.lbug        Search and evidence relationships
+
+2. BACK UP                        3. RESTORE
+   Catalog + accepted objects         Verified bundle
+      |                                  |
+      v                                  v
+   Self-contained backup             Empty library with its own profiles
+   Catalog snapshot + copies         Rebuild search, then check an export
+```
+
+The local control directory is required with S3. Temporary decoding and downloaded ranges can consume local space while work runs. Use a local drive for SQLite and choose a backup destination that can hold a copy of all accepted bytes you intend to recover.
 
 Logical artifact records contain a stable ID, SHA-256 digest, byte length and content type observations. Separate location records identify the storage profile and managed key, plus bucket/version ID when applicable. Paths of local cached copies are runtime materializations with leases, not permanent artifact identities. A source audio clip and its model output stay associated with their speaker through catalog IDs even if objects move to another provider. See the [schema](schema.md) and [voice model lifecycle](voice-models.md).
 
@@ -75,21 +99,9 @@ bytes.
 
 Filesystem keys are relative to the managed root. Explicit external file references remain distinguishable from managed copies. Moving a local workspace rebinds its root and validates bytes without rewriting Cueson documents. Reject traversal and ambiguous portable paths. Follow symlinks only under the documented import policy, without allowing archive extraction outside its destination. Arbitrary filenames and provider URLs are never interpolated into a shell command.
 
-```mermaid
-flowchart TB
-  Install[CLI, desktop wrapper, tools and release docs] --> Registry[Per-user settings and workspace registry]
-  Registry --> Control[Local workspace control directory]
-  Control --> Catalog[SQLite file or PostgreSQL profile]
-  Control --> Graph[LadybugDB files or ArcadeDB profile]
-  Control --> Objects[Filesystem root or S3 bucket and prefix]
-  Control --> Cache[Scratch and leased materializations]
-  Registry --> Models[Shared downloaded base models by digest]
-  Objects --> SpeakerModels[Durable trained speaker-model artifacts]
-```
-
 ## Artifact adapter and S3 guarantees
 
-The source-buildable CLI implements managed filesystem and generic S3 publication through the shared runtime. `artifacts publish <file> <kind>` stages and hashes a regular local file, records a durable publication attempt and verifies completed bytes before admitting its artifact/location records. `--request-id <UUID>` makes publication retryable; changed content or kind under that ID conflicts. The response `id` is also the publication ID used by subsequent commands. CLI paths resolve in the calling process before IPC, so spaces and Unicode do not depend on the owner's launch directory.
+The CLI uses the shared runtime to store and verify bytes on the local filesystem or a generic S3 provider. `artifacts publish <file> <kind>` stages and hashes a regular local file, records a durable publication attempt and verifies completed bytes before admitting its artifact/location records. `--request-id <UUID>` makes publication retryable. Changed content or kind under that ID conflicts. The response `id` is also the publication ID used by subsequent commands. CLI paths resolve in the calling process before IPC, so spaces and Unicode are supported from any working directory.
 
 `artifacts show <id>` reads catalog status without contacting the store. `artifacts verify <id>` checks current readable bytes. `artifacts reconcile <id>` resumes a pending operation or admits an already completed, verified object after an uncertain response. Pending operations retain a private staged source and multipart upload/part receipts. `artifacts abort <id>` aborts a pending multipart attempt; already admitted artifacts require explicit retirement. Configured operations do not require per-file review. These advanced CLI controls precede dedicated desktop storage controls, which will wrap the same runtime interface.
 
@@ -101,7 +113,9 @@ Publication and inspection responses contain bounded identity/location receipts 
 
 Artifact lifecycle journals and their receipt relationships are included in catalog snapshots. Catalog schema 2 upgrades schema 1 transactionally while preserving records, revisions and receipts. Validated schema-1 logical snapshots remain accepted. Restore expires publication/materialization authority and preserves pending retirement barriers; it neither copies staged/cache files nor artifact bytes. Pending publication can be reconciled from remote final bytes; resuming an unfinished upload requires its verified private staged input at the original workspace or an explicit matching source retry.
 
-S3 configuration selects endpoint, bucket, prefix, region and addressing style. Remote endpoints require HTTPS with normal certificate validation. Explicit HTTP URLs are supported for localhost and literal loopback/private network addresses; other DNS names require HTTPS. Credential mode resolves an opaque credential ID to an in-memory object containing `access_key`, `secret_key` and optional `session_token`. Explicit environment mode selects `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and optional `AWS_SESSION_TOKEN`; anonymous mode sends no credentials. No ambient credential chain overrides credential or anonymous mode. Buckets must already exist. Provider errors are redacted, and profiles, receipts and snapshots contain no credential values. Doctor reports implemented operations and configured capabilities; it does not claim remote reachability from successful configuration alone.
+S3 configuration selects endpoint, bucket, prefix, region and addressing style. Remote endpoints require HTTPS with normal certificate validation. Explicit HTTP URLs are supported for localhost and literal loopback/private network addresses. Credential mode resolves an opaque credential ID to an in-memory object containing `access_key`, `secret_key` and optional `session_token`. Anonymous mode sends no credentials. Buckets must already exist. Provider errors are redacted, and profiles, receipts and snapshots contain no credential values. Doctor reports implemented operations and configured capabilities. Remote reachability requires a provider check.
+
+To supply S3 credentials through the environment, set `authentication` to `environment` and provide both `INSONIC_S3_ACCESSKEY` and `INSONIC_S3_SECRETKEY` to the process that launches Insonic. Setting either variable requires a nonempty value for both. With both variables unset, environment mode accepts the existing `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` pair with optional `AWS_SESSION_TOKEN`. The token applies only to the AWS pair. Environment credentials apply only in environment mode. A running Insonic runtime keeps the environment it started with, so launch a fresh runtime after setting or changing these values.
 
 Managed filesystem access is confined to an opened root. Input files are opened atomically without following the final symlink/reparse point, checked through the opened handle for regular-file status and copied from that handle. Unix uses nonblocking no-follow opens so a substituted FIFO cannot stall validation. Generated immutable keys reject traversal and ambiguous portable names. Managed keys include workspace identity and exact storage profile revision so separate catalogs sharing a root or bucket cannot retire each other's objects. Filesystem publication links a fully flushed private stage without replacement, then flushes directory ancestry on Unix or final-file metadata on Windows before admission. Recovery repeats that durability step. Windows uses the documented [file metadata flush](https://learn.microsoft.com/en-us/windows/win32/fileio/file-caching) behavior. Hardware must honor these flush requests; automated checks do not simulate physical power loss.
 
@@ -127,12 +141,33 @@ Transactions never remain open during audio decoding, AI calls or model training
 
 ## Portable backup commands
 
-The `backup` commands are advanced offline maintenance operations over the shared catalog and artifact contracts. They acquire the workspace owner lock rather than starting processing workers. An active owner returns a conflict; close its clients and allow the idle owner to exit before maintenance. Dedicated desktop backup controls are not yet available.
+Use the CLI to back up and recover a library. These maintenance commands take exclusive ownership of the selected library. Finish or cancel active jobs, close the desktop and other clients, and allow the runtime to exit after 30 seconds idle. A conflict indicates that another process still owns the library.
 
-1. Create a self-contained bundle with `insonic backup create BACKUP_DIRECTORY --workspace WORKSPACE --json`. The destination is a new private directory. A repeated request uses the same `--request-id UUID` for reconciliation.
-2. Inspect completion and authority with `insonic backup show BACKUP_DIRECTORY --workspace WORKSPACE --json`; verify available bytes with `backup verify`.
-3. Select an independently configured empty destination workspace and use `insonic backup restore BACKUP_DIRECTORY --workspace DESTINATION --json`. Validation precedes catalog and workspace configuration activation.
-4. Rebuild the destination graph from accepted evidence using the selected graph backend; imported checkpoints do not assert destination currency.
+1. Create and verify a self-contained backup. Replace the example paths with your library and a fresh backup directory under an existing private parent. If the library uses S3, the backup process needs its configured access to read the managed files. Retain the same `--request-id UUID` if retrying an uncertain create response.
+
+   ```powershell
+   $library = 'C:\Audio Library'
+   $backup = 'D:\Library Backups\archive-backup'
+   insonic --workspace $library backup create $backup --mode self-contained --json
+   insonic --workspace $library backup verify $backup --json
+   ```
+
+2. Restore into a fresh location. `workspace init` in this example selects local filesystem storage, SQLite and LadybugDB. The restored bytes come from the bundle. Use [a backend plan](#configure-and-preflight-backends) if you want another storage destination.
+
+   ```powershell
+   $restored = 'C:\Restored Audio Library'
+   insonic workspace init $restored --json
+   insonic --workspace $restored backup restore $backup --json
+   ```
+
+3. Rebuild the destination graph and repeat a known phrase lookup and an original export. Use the original occurrence UUID from `media originals` and a new destination file. You can open and play the restored recording in the desktop app.
+
+   ```powershell
+   insonic --workspace $restored graph rebuild --json
+   insonic --workspace $restored search 'known phrase' --json
+   insonic --workspace $restored media originals MEDIA_UUID --json
+   insonic --workspace $restored media export-original OCCURRENCE_UUID 'C:\Exports\restored.wav' --json
+   ```
 
 Self-contained bundles carry a logical catalog snapshot, exact immutable artifact identities and verified digest-addressed bytes. They retain canonical audio, current embedded Cue JSON, external mappings, intentional rosters, model references and durable trained output lineage. Historical receipts needed to validate provenance remain, while transient inference inputs and superseded derived byte payloads are excluded. This differs from `catalog export`, which copies catalog data only.
 

@@ -33,6 +33,21 @@
               "audio/session.wav"
             ]
           },
+          "source_filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Observed basename of this source occurrence, if the input location uses a different name. This value is a recorded label."
+          },
+          "source_sha256": {
+            "$ref": "common.schema.json#/$defs/sha256",
+            "description": "Expected SHA-256 of the exact media input. A mismatch prevents admission."
+          },
+          "source_size_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Expected byte length of the exact media input. A mismatch prevents admission."
+          },
           "subtitle": {
             "type": "string",
             "minLength": 1,
@@ -140,7 +155,7 @@
           "transcript_max_bytes": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 16777216,
+            "maximum": 33554432,
             "default": 16777216,
             "description": "Independent transcript acquisition and document byte ceiling (maximum 16 MiB)."
           },

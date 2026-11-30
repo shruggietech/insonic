@@ -74,6 +74,7 @@ type Catalog interface {
 	RenewOutbox(context.Context, OutboxClaim, time.Duration) (OutboxClaim, error)
 	Extraction(context.Context, string) (Extraction, error)
 	CommitExtraction(context.Context, Work, Extraction) (Extraction, error)
+	CommitImportedExtraction(context.Context, Work, Extraction, int64) (Extraction, error)
 	AcceptedExtractionWork(context.Context, string, string) (json.RawMessage, bool, error)
 	SavedQueries(context.Context, string) ([]SavedQuery, error)
 	PutSavedQuery(context.Context, string, int64, SavedQuery) (SavedQuery, error)

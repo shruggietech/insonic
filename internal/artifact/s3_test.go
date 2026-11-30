@@ -8,6 +8,7 @@ import (
 	"github.com/shruggietech/insonic/internal/contracts"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -42,6 +43,79 @@ func TestS3RangeAndSigning(t *testing.T) {
 	}
 	if !signed {
 		t.Fatal("explicit credentials not signed")
+	}
+}
+
+func TestS3EnvironmentCredentials(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "aws-fixture-access")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "aws-fixture-secret")
+	t.Setenv("AWS_SESSION_TOKEN", "aws-fixture-token")
+	for _, key := range []string{"INSONIC_S3_ACCESSKEY", "INSONIC_S3_SECRETKEY"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		name       string
+		env        map[string]string
+		wantAccess string
+		wantToken  string
+	}{
+		{
+			name:       "insonic pair takes precedence",
+			env:        map[string]string{"INSONIC_S3_ACCESSKEY": "insonic-fixture-access", "INSONIC_S3_SECRETKEY": "insonic-fixture-secret"},
+			wantAccess: "insonic-fixture-access",
+		},
+		{
+			name:       "fallback preserves AWS session token",
+			wantAccess: "aws-fixture-access",
+			wantToken:  "aws-fixture-token",
+		},
+		{
+			name: "missing Insonic access key",
+			env:  map[string]string{"INSONIC_S3_SECRETKEY": "insonic-fixture-secret"},
+		},
+		{
+			name: "missing Insonic secret key",
+			env:  map[string]string{"INSONIC_S3_ACCESSKEY": "insonic-fixture-access"},
+		},
+		{
+			name: "empty Insonic key prevents fallback",
+			env:  map[string]string{"INSONIC_S3_ACCESSKEY": ""},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for key, value := range tc.env {
+				t.Setenv(key, value)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !strings.Contains(r.Header.Get("Authorization"), "Credential="+tc.wantAccess+"/") {
+					t.Error("bucket request was not signed with the expected access key")
+				}
+				if r.Header.Get("X-Amz-Security-Token") != tc.wantToken {
+					t.Error("bucket request did not use the expected session token")
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+			ctx := context.Background()
+			store, err := NewS3(ctx, S3Config{Endpoint: server.URL, Bucket: "fixture", Region: "us-east-1", AddressingStyle: "path", Authentication: "environment"}, nil, nil)
+			if tc.wantAccess == "" {
+				if err == nil || contracts.SafeError(err).Code != "unavailable" {
+					t.Fatal("incomplete environment credentials were accepted", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			if exists, err := store.ProbeBucket(ctx); !exists || err != nil {
+				t.Fatal("bucket probe failed", err)
+			}
+		})
 	}
 }
 

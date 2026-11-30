@@ -82,6 +82,9 @@ func (s *Service) transcript(ctx context.Context, item Item, options Options, di
 	path := item.Transcript
 	var acquired *Acquisition
 	if path == "<managed>" {
+		if options.TranscriptMaxBytes == nil {
+			max = subtitles.MaxDocumentBytes
+		}
 		if entry == nil || entry.SubtitlePublicationID == nil {
 			return nil, "", nil, contracts.Fail("not_found")
 		}
@@ -92,6 +95,9 @@ func (s *Service) transcript(ctx context.Context, item Item, options Options, di
 		defer s.Artifacts.Release(context.WithoutCancel(ctx), *entry.SubtitlePublicationID, materialized.Lease.ID)
 		path = materialized.Path
 	} else if hasRemoteScheme(path) {
+		if max > defaultTranscriptMaxBytes {
+			return nil, "", nil, contracts.Fail("invalid_request")
+		}
 		u, err := contracts.SourceURL(path)
 		if err != nil {
 			return nil, "", nil, err
@@ -316,7 +322,12 @@ func (s *Service) admit(ctx context.Context, work catalog.Work, ordinal int, ite
 	path := staged.Name()
 	staged.Close()
 	defer os.Remove(path)
-	if filename == "" {
+	if item.SourceSHA256 != "" && digest != item.SourceSHA256 || item.SourceSize != nil && size != *item.SourceSize {
+		return out, contracts.Fail("conflict")
+	}
+	if item.SourceFilename != "" {
+		filename = item.SourceFilename
+	} else if filename == "" {
 		filename = filepath.Base(source)
 	}
 	originalInput := stagedOriginal{

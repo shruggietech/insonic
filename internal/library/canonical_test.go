@@ -137,6 +137,56 @@ func TestNativeStereoUsesFLAC(t *testing.T) {
 		t.Fatal("report missing")
 	}
 }
+
+func TestNativeRawAMRUsesSampleZeroAndRetainsOriginal(t *testing.T) {
+	tools := nativeTools(t)
+	s, db := libraryFixture(t)
+	s.Tools = tools
+	s.legacyFixture = false
+	ctx := context.Background()
+	// A narrow-band frame contains a one-byte header and twelve payload bytes
+	// at mode 0. Raw storage carries frame sequence but no timestamp offsets.
+	frame := make([]byte, 13)
+	frame[0] = 0x04
+	raw := append([]byte("#!AMR\n"), bytes.Repeat(frame, 100)...)
+	source := filepath.Join(t.TempDir(), "raw.amr")
+	if err := os.WriteFile(source, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	request := ImportRequest{Defaults: Options{Timezone: "UTC"}, Items: []Item{{Source: source}}}
+	work := claimLibraryWork(t, db, "media.import", request)
+	value, err := s.Execute(ctx, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := value.(ImportResult).Items[0]
+	if result.State != "admitted" || result.OriginalPreservation != "verified" {
+		t.Fatalf("raw AMR admission failed: %+v", result)
+	}
+	entry, err := db.Library(ctx, result.MediaID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var facts Facts
+	if err = json.Unmarshal(entry.Facts, &facts); err != nil || facts.Canonical == nil ||
+		len(facts.Canonical.Tracks) != 1 || len(facts.Canonical.SourceStreams) != 1 {
+		t.Fatalf("raw AMR has no canonical track: %v", err)
+	}
+	track := facts.Canonical.Tracks[0]
+	input := facts.Canonical.SourceStreams[0]
+	if track.StartNumerator != "0" || track.StartDenominator != "1" || input.StartPTS != nil ||
+		(input.StartTime != "" && input.StartTime != "N/A") {
+		t.Fatalf("unexpected raw AMR clock: %+v", track)
+	}
+	original, err := db.OriginalOccurrence(ctx, result.OriginalOccurrenceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recovered bytes.Buffer
+	if _, err = s.Artifacts.CopyVerified(ctx, original.PublicationID, &recovered); err != nil || !bytes.Equal(recovered.Bytes(), raw) {
+		t.Fatalf("raw AMR original did not survive admission: %v", err)
+	}
+}
 func TestTranscriptSelectionAndFormat(t *testing.T) {
 	index := 2
 	tracks := []EmbeddedTrack{{Index: 1, Supported: true}, {Index: 2, Supported: true, Default: true, Language: "en"}, {Index: 3, Codec: "dvd_subtitle"}}

@@ -68,11 +68,18 @@ func NewS3(ctx context.Context, c S3Config, secrets contracts.SecretProvider, tr
 		}
 		creds = credentials.New(provider)
 	case "environment":
-		values := S3Credentials{os.Getenv("AWS_ACCESS_KEY_ID"), os.Getenv("AWS_SECRET_ACCESS_KEY"), os.Getenv("AWS_SESSION_TOKEN")}
-		if values.AccessKey == "" || values.SecretKey == "" {
+		accessKey, accessKeySet := os.LookupEnv("INSONIC_S3_ACCESSKEY")
+		secretKey, secretKeySet := os.LookupEnv("INSONIC_S3_SECRETKEY")
+		var sessionToken string
+		if !accessKeySet && !secretKeySet {
+			accessKey = os.Getenv("AWS_ACCESS_KEY_ID")
+			secretKey = os.Getenv("AWS_SECRET_ACCESS_KEY")
+			sessionToken = os.Getenv("AWS_SESSION_TOKEN")
+		}
+		if accessKey == "" || secretKey == "" {
 			return nil, contracts.Fail("unavailable")
 		}
-		creds = credentials.NewStaticV4(values.AccessKey, values.SecretKey, values.SessionToken)
+		creds = credentials.NewStaticV4(accessKey, secretKey, sessionToken)
 	case "anonymous":
 		creds = credentials.NewStaticV4("", "", "")
 	default:

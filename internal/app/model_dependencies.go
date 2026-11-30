@@ -103,15 +103,7 @@ func (a *App) queueModelSelections(ctx context.Context, selections []models.Reso
 		if selected.Manifest != nil && slices.Contains(dependencies, models.AcquisitionID(a.Workspace.Config.WorkspaceID, *selected.Manifest)) {
 			continue
 		}
-		s, err := a.modelService()
-		if err != nil {
-			return nil, err
-		}
-		verified := s.Verify(ctx, selected.Target.ID) == nil
-		work, err := a.enqueueModelAcquisition(ctx, selected, false)
-		if err == nil && (work.State == "failed" || work.State == "cancelled" || work.State == "interrupted" || work.State == "succeeded" && !verified) {
-			work, err = a.enqueueModelAcquisition(ctx, selected, true)
-		}
+		work, err := a.queueModelSelection(ctx, selected, "")
 		if err != nil {
 			return nil, err
 		}
@@ -120,6 +112,20 @@ func (a *App) queueModelSelections(ctx context.Context, selections []models.Reso
 		}
 	}
 	return dependencies, nil
+}
+
+func (a *App) queueModelSelection(ctx context.Context, selected models.Resolution, localDirectory string) (catalog.Work, error) {
+	service, err := a.modelService()
+	if err != nil {
+		return catalog.Work{}, err
+	}
+	verified := service.Verify(ctx, selected.Target.ID) == nil
+	destination := a.Workspace.Config.Profiles.Storage
+	work, err := a.enqueueModelAcquisitionTo(ctx, selected, false, &destination, localDirectory)
+	if err == nil && (work.State == "failed" || work.State == "cancelled" || work.State == "interrupted" || work.State == "succeeded" && !verified) {
+		work, err = a.enqueueModelAcquisitionTo(ctx, selected, true, &destination, localDirectory)
+	}
+	return work, err
 }
 
 func frozenModelDependencies(work catalog.Work) ([]models.Resolution, []string, error) {

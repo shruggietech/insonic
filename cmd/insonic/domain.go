@@ -23,6 +23,7 @@ type domainFlags struct {
 	options                                         library.Options
 	manifest, subtitle, title, credential, adapter  string
 	record, transcriptCredential, transcriptAdapter string
+	localDirectory                                  string
 	legacySidecar                                   bool
 	revision                                        int64
 	after                                           string
@@ -121,6 +122,11 @@ func parseFlags(args []string) ([]string, domainFlags, error) {
 			f.options.ExistingRoster = value
 		case "--manifest":
 			f.manifest = value
+		case "--local-directory":
+			if !filepath.IsAbs(value) {
+				return nil, f, contracts.Fail("invalid_request")
+			}
+			f.localDirectory = value
 		case "--subtitle", "--transcript":
 			f.subtitle = value
 		case "--record":
@@ -401,7 +407,7 @@ func parseDomain(args []string) (string, string, json.RawMessage, error) {
 		return fail()
 	}
 	if group == "models" {
-		if len(f.seen) > 0 {
+		if len(f.seen) > 0 && (command != "acquire" || !flagsAllowed(f, "--local-directory")) {
 			return fail()
 		}
 		if command == "list" && len(positional) == 0 {
@@ -424,7 +430,7 @@ func parseDomain(args []string) (string, string, json.RawMessage, error) {
 			if e = models.DecodeManifest(raw, &manifest); e != nil {
 				return "", "", nil, e
 			}
-			data, e := payload(models.Request{Manifest: manifest})
+			data, e := payload(models.Request{Manifest: manifest, LocalDirectory: f.localDirectory})
 			return operation, "", data, e
 		}
 		return fail()

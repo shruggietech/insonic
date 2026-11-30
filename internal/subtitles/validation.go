@@ -25,7 +25,7 @@ import (
 const SchemaID = "https://cueson.io/schema/v1.2.0/cueson.schema.json"
 const SchemaVersion = "1.2.0"
 const SchemaSHA256 = "f2661a3d52effbab4a82a4d47197b5c7fae58496dc30a397ea3f2f668358b654"
-const MaxDocumentBytes = 16 << 20
+const MaxDocumentBytes = 32 << 20
 
 //go:embed schema/cueson.schema.json
 var schemaBytes []byte

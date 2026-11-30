@@ -38,11 +38,13 @@ func TestNativeRetainedOriginalsAndRenamedDuplicates(t *testing.T) {
 		}
 	}
 	transcript, _ := transcriptFixture(t)
+	sourceDigest, sourceSize := identityBytes(raw)
 	request := ImportRequest{Defaults: Options{Timezone: "UTC", Attribution: "off"}, Items: []Item{
-		{Source: source, Transcript: transcript, Options: Options{OriginatedOn: "2026-10-06"}},
-		{Source: renamed, Transcript: transcript, Options: Options{OriginatedOn: "2026-10-07"}},
+		{Source: source, SourceSHA256: sourceDigest, SourceSize: &sourceSize, Transcript: transcript, Options: Options{OriginatedOn: "2026-10-06"}},
+		{Source: renamed, SourceFilename: "archived-name.wav", Transcript: transcript, Options: Options{OriginatedOn: "2026-10-07"}},
 		{Source: other},
 		{Source: filepath.Join(t.TempDir(), "missing.wav")},
+		{Source: other, SourceSHA256: sourceDigest, SourceSize: &sourceSize},
 	}}
 	work := claimLibraryWork(t, db, "media.import", request)
 	value, err := s.Execute(ctx, work)
@@ -50,11 +52,12 @@ func TestNativeRetainedOriginalsAndRenamedDuplicates(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := value.(ImportResult)
-	if !out.Partial || len(out.Items) != 4 {
+	if !out.Partial || len(out.Items) != 5 {
 		t.Fatalf("unexpected batch result %+v", out)
 	}
 	first, alias, second, failed := out.Items[0], out.Items[1], out.Items[2], out.Items[3]
-	if first.State != "admitted" || alias.State != "skipped" || second.State != "admitted" || failed.State != "failed" {
+	if first.State != "admitted" || alias.State != "skipped" || second.State != "admitted" || failed.State != "failed" ||
+		out.Items[4].State != "failed" || out.Items[4].Error != "conflict" || out.Items[4].OriginalOccurrenceID != "" {
 		t.Fatalf("unexpected item states %+v", out)
 	}
 	if first.MediaID != alias.MediaID || first.MediaID == second.MediaID || alias.DocumentDigest != first.DocumentDigest ||
@@ -72,7 +75,7 @@ func TestNativeRetainedOriginalsAndRenamedDuplicates(t *testing.T) {
 	otherOccurrence, err := db.OriginalOccurrence(ctx, second.OriginalOccurrenceID)
 	duplicateDate := decodeDates(duplicate.Dates).Selected
 	if err != nil || original.PublicationID != duplicate.PublicationID || original.ID == duplicate.ID ||
-		otherOccurrence.PublicationID == original.PublicationID || duplicate.Filename != filepath.Base(renamed) ||
+		otherOccurrence.PublicationID == original.PublicationID || duplicate.Filename != "archived-name.wav" ||
 		original.Filename != otherOccurrence.Filename || duplicateDate == nil || duplicateDate.Literal != "2026-10-07" {
 		t.Fatalf("incorrect occurrence history %v", err)
 	}

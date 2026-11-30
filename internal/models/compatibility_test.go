@@ -25,7 +25,7 @@ func TestModelCompatibilityBeforeAcquisition(t *testing.T) {
 	if e := CheckCompatibility(m, "transcription", "faster-whisper", "1"); e == nil {
 		t.Fatal("missing roles executed")
 	}
-	m.Files = append(m.Files, File{Role: "vocabulary.txt", SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Size: 1, URL: "https://example.org/vocab"})
+	m.Files = append(m.Files, File{Role: "vocabulary.json", SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Size: 1, URL: "https://example.org/vocabulary.json"})
 	m.Compatibility.SampleRates = []int{16000}
 	m.Compatibility.Channels = []int{1}
 	if e := CheckCompatibility(m, "transcription", "faster-whisper", "1"); e != nil {

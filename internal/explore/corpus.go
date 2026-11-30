@@ -233,7 +233,7 @@ func Build(s catalog.Snapshot) (Corpus, error) {
 		}
 		for _, a := range assertions {
 			aid := "assertion:" + v.ID + ":" + v.DocumentDigest + ":" + a.ID
-			row := Row{Label: a.Subject + " " + a.Relation + " " + a.Object, MediaID: v.ID, MediaRevision: entries[v.ID].Revision, RecordingRevision: rec.Revision, DocumentDigest: rec.DocumentDigest, Statement: &a, Provenance: map[string]any{"extraction_revision": v.Revision, "adapter": v.Provenance}}
+			row := Row{Label: a.Label(), MediaID: v.ID, MediaRevision: entries[v.ID].Revision, RecordingRevision: rec.Revision, DocumentDigest: rec.DocumentDigest, Statement: &a, Provenance: map[string]any{"extraction_revision": v.Revision, "adapter": v.Provenance}}
 			for _, cid := range a.CueIDs {
 				cue := c.Rows["cue:"+v.ID+":"+v.DocumentDigest+":"+cid]
 				if cue.StartUS != "" {

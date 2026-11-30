@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 
 	"github.com/shruggietech/insonic/internal/catalog"
@@ -231,6 +232,8 @@ func (a *App) executeWork(ctx context.Context, worker *realWorker, claim catalog
 		result, e = a.executeWorkerSetup(ctx, claim)
 	} else if claim.Kind == "evidence.extract" {
 		result, e = a.processEvidence(ctx, claim)
+	} else if claim.Kind == "evidence.import" {
+		result, e = a.processEvidenceImport(ctx, claim)
 	} else if claim.Kind == "models.ensure" {
 		selected, _, err := frozenModelDependencies(claim)
 		e = err
@@ -489,6 +492,9 @@ func (a *App) domainDispatch(req contracts.Request) (result any, err error) {
 		if strictPayload(req.Data, &input) != nil || input.Manifest.Validate() != nil {
 			return nil, contracts.Fail("invalid_request")
 		}
+		if input.LocalDirectory != "" && (req.Operation != "models.acquire" || !filepath.IsAbs(input.LocalDirectory)) {
+			return nil, contracts.Fail("invalid_request")
+		}
 		var out catalog.Work
 		var e error
 		if req.Operation == "models.acquire" {
@@ -506,11 +512,11 @@ func (a *App) domainDispatch(req contracts.Request) (result any, err error) {
 			if err != nil {
 				return nil, err
 			}
-			dependencies, err := a.queueModelSelections(a.ctx, []models.Resolution{selected})
+			acquisition, err := a.queueModelSelection(a.ctx, selected, input.LocalDirectory)
 			if err != nil {
 				return nil, err
 			}
-			raw, _ := json.Marshal(recordingPayload{RequestDigest: requestDigest, ModelSelections: []models.Resolution{selected}, ModelDependencies: dependencies})
+			raw, _ := json.Marshal(recordingPayload{RequestDigest: requestDigest, ModelSelections: []models.Resolution{selected}, ModelDependencies: []string{acquisition.ID}})
 			out, e = a.Catalog.EnqueueWork(a.ctx, req.RequestID, "models.ensure", raw)
 		} else {
 			out, e = a.Catalog.EnqueueWork(a.ctx, req.RequestID, req.Operation, req.Data)

@@ -41,6 +41,13 @@ Control files hold workspace identity and catalog configuration. Managed artifac
 
 An existing library is opened with its existing identity and profiles. Setup does not overwrite it or convert fresh provisioning into migration. Use the documented backup/migration operations when moving accepted data to different backends.
 
+## Set up a new Windows library with S3
+
+1. In Setup, choose a library directory on a local drive, such as `C:\Audio Library`. It holds your SQLite catalog, search data and temporary files. Keep it separate from the application folder. [Storage placement](storage.md#where-your-library-data-lives) shows how those locations fit together.
+2. In **Backends**, set **storage backend** to `s3`. Enter your provider's HTTPS endpoint, bucket name, region and addressing style. Use an optional prefix to give this library its own part of a shared bucket. Keep `sqlite` for the catalog and `ladybugdb` for the graph if both should live on this computer.
+3. Set **storage authentication** to `environment` to use local environment variables, or choose `credential` to enter keys in the protected fields. The environment option reads `INSONIC_S3_ACCESSKEY` and `INSONIC_S3_SECRETKEY` from the process that launches Insonic. After changing Windows User variables, open Insonic from a session that has the updated values. If a library runtime is already open, close its clients and allow it to exit before reopening. [S3 authentication](storage.md#artifact-adapter-and-s3-guarantees) explains the available options.
+4. Select **Prepare backend plan**, then **Preflight selected backends**. Check that S3 reports bucket access. The first managed import exercises object writes. Select **Create configured workspace** when the plan matches your intended locations. If you chose `credential`, enter the keys in the protected fields immediately before each of those last two actions. The form clears its key fields after each action.
+
 ## Start through the CLI
 
 Every setup command is noninteractive and supports `--json`. Use contextual help for the installed input contracts. Setup location and bootstrap-draft commands work before workspace selection.

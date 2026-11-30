@@ -47,7 +47,18 @@ type Assertion struct {
 	CueIDs            []string `json:"cue_ids"`
 	LocalSpeakerID    string   `json:"local_speaker_id,omitempty"`
 	QuotedAttribution string   `json:"quoted_attribution,omitempty"`
+	SourceID          string   `json:"source_id,omitempty"`
+	SourceText        string   `json:"source_text,omitempty"`
+	SourceModality    string   `json:"source_modality,omitempty"`
 }
+
+func (a Assertion) Label() string {
+	if a.SourceText != "" {
+		return a.SourceText
+	}
+	return a.Subject + " " + a.Relation + " " + a.Object
+}
+
 type Diagnostic struct {
 	Chunk int    `json:"chunk"`
 	Code  string `json:"code"`
@@ -177,7 +188,29 @@ func boundedText(s string) bool {
 	return strings.TrimSpace(s) != "" && len(s) <= 4096 && utf8.ValidString(s) && !strings.ContainsRune(s, 0)
 }
 func ValidateAssertion(a Assertion, cues []Cue) error {
+	return ValidateAssertions([]Assertion{a}, cues)
+}
+
+func ValidateAssertions(assertions []Assertion, cues []Cue) error {
+	byID := make(map[string]Cue, len(cues))
+	for _, cue := range cues {
+		byID[cue.ID] = cue
+	}
+	for _, a := range assertions {
+		if err := validateAssertion(a, byID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateAssertion(a Assertion, byID map[string]Cue) error {
 	if !boundedText(a.Subject) || !boundedText(a.Relation) || !boundedText(a.Object) || len(a.CueIDs) < 1 || len(a.CueIDs) > 128 || len(a.Conditions) > 64 || len(a.QuotedAttribution) > 4096 || !utf8.ValidString(a.QuotedAttribution) || strings.ContainsRune(a.QuotedAttribution, 0) {
+		return contracts.Fail("invalid_request")
+	}
+	if a.SourceID != "" && (!boundedText(a.SourceID) || len(a.SourceID) > 512 || !boundedText(a.SourceText)) ||
+		a.SourceID == "" && (a.SourceText != "" || a.SourceModality != "") ||
+		a.SourceModality != "" && !boundedText(a.SourceModality) {
 		return contracts.Fail("invalid_request")
 	}
 	if !strings.Contains("|positive|negative|unspecified|", "|"+a.Polarity+"|") || !strings.Contains("|asserted|possible|conditional|question|verbatim|", "|"+a.Modality+"|") {
@@ -187,10 +220,6 @@ func ValidateAssertion(a Assertion, cues []Cue) error {
 		if !boundedText(c) {
 			return contracts.Fail("invalid_request")
 		}
-	}
-	byID := map[string]Cue{}
-	for _, c := range cues {
-		byID[c.ID] = c
 	}
 	seen := map[string]bool{}
 	voice := a.LocalSpeakerID == ""
@@ -287,7 +316,7 @@ func Extract(ctx context.Context, cues []Cue, c Config, adapter Adapter) (Result
 		}
 		rejected := 0
 		for _, a := range assertions {
-			if ValidateAssertion(a, chunk.Cues) != nil {
+			if a.SourceID != "" || ValidateAssertion(a, chunk.Cues) != nil {
 				rejected++
 			} else {
 				out.Assertions = append(out.Assertions, a)

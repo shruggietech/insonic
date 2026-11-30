@@ -74,11 +74,26 @@ func (a HTTPAdapter) Extract(ctx context.Context, ch Chunk, c Config) ([]Asserti
 		return nil, contracts.Fail("operation_failed")
 	}
 	var result struct {
-		ContractVersion string      `json:"contract_version"`
-		Assertions      []Assertion `json:"assertions"`
+		ContractVersion string            `json:"contract_version"`
+		Assertions      []json.RawMessage `json:"assertions"`
 	}
 	if contracts.ValidateJSON(raw) != nil || contracts.DecodeExplore(raw, &result) != nil || result.ContractVersion != "1" || result.Assertions == nil {
 		return nil, contracts.Fail("invalid_request")
 	}
-	return result.Assertions, nil
+	assertions := make([]Assertion, 0, len(result.Assertions))
+	for _, raw := range result.Assertions {
+		var fields map[string]json.RawMessage
+		var assertion Assertion
+		if json.Unmarshal(raw, &fields) != nil || contracts.DecodeExplore(raw, &assertion) != nil {
+			return nil, contracts.Fail("invalid_request")
+		}
+		for field := range fields {
+			switch strings.ToLower(field) {
+			case "source_id", "source_text", "source_modality":
+				return nil, contracts.Fail("invalid_request")
+			}
+		}
+		assertions = append(assertions, assertion)
+	}
+	return assertions, nil
 }

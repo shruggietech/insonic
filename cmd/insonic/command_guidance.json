@@ -153,6 +153,7 @@
     "graph publish": "Publish current catalog evidence to the selected graph backend.",
     "graph rebuild": "Rebuild derived graph evidence from retained catalog authority.",
     "evidence extract": "Extract retained evidence for one recording using elected limits.",
+    "evidence import": "Import previously accepted assertions against exact current transcript cues.",
     "evidence show": "Read retained evidence for one recording.",
     "query services": "Inspect candidate query-assistance services without adopting routes or loading models.",
     "query assistance-test": "Run an elected synthetic query-assistance task for exact saved settings.",
@@ -416,7 +417,7 @@
     "--transcript-max-bytes": {
       "meaning": "Bound acquired transcript bytes.",
       "default": "16777216 bytes",
-      "conditions": "positive byte count, at most 16 MiB"
+      "conditions": "positive byte count, at most 32 MiB"
     },
     "--transcript-timeout-ms": {
       "meaning": "Bound transcript acquisition in milliseconds.",
@@ -547,6 +548,11 @@
       "meaning": "Explicitly allow the elected loopback HTTP fixture/service source.",
       "default": "HTTPS for remote sources",
       "conditions": "does not elect an unconfigured external route"
+    },
+    "--local-directory": {
+      "meaning": "Acquire model files from a prepared local directory.",
+      "default": "use the source declared in the model manifest",
+      "conditions": "requires an absolute directory and files matching the manifest roles, sizes and SHA-256 digests"
     },
     "--new-entry": {
       "meaning": "Create a distinct recording even when source identity matches an existing entry.",

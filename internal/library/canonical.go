@@ -196,9 +196,11 @@ func (s *Service) canonicalize(ctx context.Context, path, directory string, bund
 			return "", Facts{}, contracts.Fail("invalid_audio")
 		}
 		start, err := streamStart(source)
-		// Elementary WAV/FLAC streams have an intrinsic sample-zero origin and
-		// may omit presentation timestamps entirely.
-		if err != nil && (bundle.Facts.Container == "wav" || bundle.Facts.Container == "flac") {
+		// Raw AMR has no stored presentation offsets. Containerized AMR may
+		// carry offsets, and must supply them like other muxed tracks.
+		rawAMR := bundle.Facts.Container == "amr" && (source.Codec == "amr_nb" || source.Codec == "amr_wb") &&
+			source.StartPTS == nil && (source.StartTime == "" || source.StartTime == "N/A")
+		if err != nil && (bundle.Facts.Container == "wav" || bundle.Facts.Container == "flac" || rawAMR) {
 			start = new(big.Rat)
 			err = nil
 		}

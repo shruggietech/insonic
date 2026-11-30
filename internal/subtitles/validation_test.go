@@ -2,10 +2,29 @@
 package subtitles
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"testing"
 )
+
+func TestPreserveAcceptsBoundedLargeDocument(t *testing.T) {
+	data := append(testDocument(t), bytes.Repeat([]byte(" "), 24<<20)...)
+	retained, err := Preserve(data)
+	if err != nil || !bytes.Equal(retained.Document, data) {
+		t.Fatal("bounded large Cue JSON did not preserve exact bytes", err)
+	}
+}
+
+func TestNativeExportPreservesBoundedLargeDocument(t *testing.T) {
+	driver := nativeDriver(t)
+	data := append(testDocument(t), bytes.Repeat([]byte(" "), 24<<20)...)
+	retained, err := driver.Export(context.Background(), data, "cueson", false)
+	if err != nil || !bytes.Equal(retained.Bytes, data) {
+		t.Fatal("native export did not retain the validated large document", err)
+	}
+}
 
 func testDocument(t *testing.T) []byte {
 	t.Helper()
