@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const SchemaVersion = 12
+const SchemaVersion = 13
 
 type Store struct {
 	db        *sql.DB

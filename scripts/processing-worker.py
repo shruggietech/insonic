@@ -3,7 +3,7 @@
 """Explicit offline local inference worker. Importing this file loads no engine."""
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from fractions import Fraction
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import hashlib
 import importlib.metadata
 import json
@@ -188,7 +188,7 @@ def _stamp(milliseconds):
     return f"{hours:02d}:{minutes:02d}:{seconds:02d},{ms:03d}"
 
 
-def recognition_result(segments, duration_us, source_start=Fraction(0), *, intersect_whisper_end=False):
+def recognition_result(segments, duration_us, source_start=Fraction(0), *, pinned_whisper=False):
     output, diagnostics, count, evidence, word_count = [], [], 0, [], 0
     for segment in segments:
         count += 1
@@ -199,7 +199,7 @@ def recognition_result(segments, duration_us, source_start=Fraction(0), *, inter
         # The pinned Whisper decoder can place its final timestamp just beyond
         # decoded media (observed 80 ms). Bound this elected adapter policy to
         # 250 ms and diagnose the exact intersection; generic results stay strict.
-        if intersect_whisper_end and start < duration_us < end <= duration_us + 250000:
+        if pinned_whisper and start < duration_us < end <= duration_us + 250000:
             diagnostics.append({"code": "whisper_end_intersected_decoded_media", "count": 1,
                                 "value": (end - duration_us) / 1000000})
             end = duration_us
@@ -214,6 +214,7 @@ def recognition_result(segments, duration_us, source_start=Fraction(0), *, inter
         if not text:
             continue
         words, previous = [], -1
+        unusable_word_timing = False
         raw_words = segment.get("words") or []
         if not isinstance(raw_words, list):
             raise WorkerError("invalid_engine_output")
@@ -224,14 +225,22 @@ def recognition_result(segments, duration_us, source_start=Fraction(0), *, inter
             if end < native_end and first <= last <= native_end and last > end:
                 diagnostics.append({"code": "whisper_word_end_intersected_decoded_media", "count": 1})
                 first, last = min(first, end), end
-            if (word_count > 100000 or first < start or last < first or last > end or first < previous
-                    or not isinstance(token, str) or not token or len(token) > 65536
+            if (word_count > 100000 or not isinstance(token, str) or not token or len(token) > 65536
                     or any(ord(c) < 32 and c not in "\n\t\r" for c in token)):
                 raise WorkerError("invalid_engine_output")
+            if first < start or last < first or last > end or first < previous:
+                if not pinned_whisper:
+                    raise WorkerError("invalid_engine_output")
+                # Segment text and timing were validated independently. A
+                # partial word list would imply a complete reconciliation
+                # basis, so withhold all optional word timing for this segment.
+                unusable_word_timing = True
             words.append({"start_us": first, "end_us": last, "text": token})
             previous = first
         item = {"start_us": start, "end_us": end, "text": text}
-        if words:
+        if unusable_word_timing:
+            diagnostics.append({"code": "whisper_word_timing_unavailable", "count": 1})
+        elif words:
             item["words"] = words
         evidence.append(item)
         source_start_ms = (source_start + Fraction(start, 1000000)) * 1000
@@ -408,6 +417,47 @@ def guard_pyannote_embeddings(pipeline, torch, np):
     return minimum
 
 
+@contextmanager
+def observe_vbx_training(clustering, vbx_type):
+    shapes = []
+    if type(clustering) is not vbx_type:
+        yield shapes
+        return
+    original = clustering.filter_embeddings
+
+    def observed(*args, **kwargs):
+        filtered = original(*args, **kwargs)
+        shapes.append(filtered[0].shape)
+        return filtered
+
+    clustering.filter_embeddings = observed
+    try:
+        yield shapes
+    finally:
+        clustering.filter_embeddings = original
+
+
+def pyannote_diarization_result(output, duration_us, training_shapes, dimension, np):
+    embeddings = getattr(output, "speaker_embeddings", None)
+    if embeddings is not None:
+        if embeddings.ndim != 2 or embeddings.shape[1] != dimension or dimension < 1:
+            raise WorkerError("invalid_embedding")
+        if not np.isfinite(embeddings).all():
+            # Pinned VBx assigns every chunk to cluster zero when its filter
+            # returns no training vectors. The empty centroid is not evidence
+            # for those speaker assignments or for silence.
+            if training_shapes == [(0, dimension)] and embeddings.shape == (1, dimension) and np.isnan(embeddings).all():
+                return {"turns": [], "no_speech": False,
+                        "diagnostics": [{"code": "speaker_clustering_unresolved", "count": 1}],
+                        "provenance": {"turn_count": 0, "quality_diagnostics_enabled": True}}
+            raise WorkerError("invalid_embedding")
+    turns, padding_diagnostics = intersect_pyannote_media(
+        ((turn.start, turn.end, str(label)) for turn, _, label in output.speaker_diarization.itertracks(yield_label=True)), duration_us)
+    result = diarization_result(turns, duration_us)
+    result["diagnostics"].extend(padding_diagnostics)
+    return result
+
+
 def _peak_memory():
     if os.name == "nt":
         import ctypes
@@ -461,14 +511,14 @@ def run_selected(request, native):
         origin = Fraction(int(request.get("source_start_numerator", "0")), int(request.get("source_start_denominator", "1")))
         result = silence_result(pcm, duration_us)
         if result is None:
-            result = recognition_result(({"start": segment.start, "end": segment.end, "text": segment.text, "words": [{"start": word.start, "end": word.end, "word": word.word} for word in (getattr(segment, "words", None) or [])]} for segment in segments), duration_us, origin, intersect_whisper_end=True)
+            result = recognition_result(({"start": segment.start, "end": segment.end, "text": segment.text, "words": [{"start": word.start, "end": word.end, "word": word.word} for word in (getattr(segment, "words", None) or [])]} for segment in segments), duration_us, origin, pinned_whisper=True)
         else:
             # Finish the selected engine execution so device provenance remains
             # an observed inference fact. Its invented text never becomes data.
             for index, _ in enumerate(segments):
                 if index >= MAX_RESULTS:
                     raise WorkerError("output_limit")
-        result["provenance"]["recognition_boundary_policy"] = "pinned-Whisper end/media intersection;max250ms overhang;diagnose each change"
+        result["provenance"]["recognition_boundary_policy"] = "pinned-Whisper end/media intersection;max250ms overhang;withhold unusable word timing"
         result["provenance"].update(language=info.language, beam_size=5, vad_filter=False,
                                      condition_on_previous_text=False, compute_type="int8" if device == "cpu" else "float16")
         hints, context_digest = validate_hints(request)
@@ -519,16 +569,13 @@ def run_selected(request, native):
             diagnostics = [{"code": "embedding_short_clip_excluded", "count": skipped}] if skipped else []
             result = {key: vectors if key == "vectors" else vectors[0], "diagnostics": diagnostics, "provenance": {"input_count": len(paths)}}
         else:
+            from pyannote.audio.pipelines.clustering import VBxClustering
+
             options = {key: request[key] for key in ("min_speakers", "max_speakers") if request.get(key)}
-            with torch.inference_mode():
+            with observe_vbx_training(pipeline.clustering, VBxClustering) as training_shapes, torch.inference_mode():
                 output = pipeline({"waveform": audio, "sample_rate": rate}, **options)
-            turns, padding_diagnostics = intersect_pyannote_media(((turn.start, turn.end, str(label)) for turn, _, label in output.speaker_diarization.itertracks(yield_label=True)), duration_us)
-            result = diarization_result(turns, duration_us)
+            result = pyannote_diarization_result(output, duration_us, training_shapes, pipeline._embedding.dimension, np)
             result["provenance"]["batch_size"] = request.get("batch_size", 1)
-            result["diagnostics"].extend(padding_diagnostics)
-            embeddings = getattr(output, "speaker_embeddings", None)
-            if embeddings is not None and not np.isfinite(embeddings).all():
-                raise WorkerError("invalid_embedding")
         result["provenance"].update(embedding_minimum_samples=minimum,
                                      model_boundary_policy="Community-1 frame/media intersection;discard zero-overlap padding;max250ms overlapping overhang;diagnose each change")
     with Path(request["audio_path"]).open("rb") as source:

@@ -64,7 +64,11 @@ func operandGuidance(c commandDefinition) string {
 	case strings.HasPrefix(p, "credentials "):
 		return "required credential UUID, a library-local lookup identity; supply credential values only through protected stdin."
 	case p == "media import":
-		return "one or more source paths/URLs, or --manifest FILE; sources are not recording UUIDs. New admission retains managed canonical audio."
+		return "one or more source paths/URLs, or --manifest FILE; sources are not recording UUIDs. New admission retains verified original bytes and managed canonical audio."
+	case p == "media originals":
+		return "required media UUID. Copy an occurrence UUID from the results to export its original bytes."
+	case p == "media export-original":
+		return "required occurrence UUID from media originals and a fresh destination file. The destination parent must exist."
 	case p == "transcript import":
 		return "single transcript path/URL plus --record UUID_OR_TITLE, or --manifest FILE for per-item targets. --legacy-sidecar uses --record without a path."
 	case p == "media tools" || p == "processing tools":
@@ -104,7 +108,8 @@ func commandExample(c commandDefinition) []string {
 			"MODEL_UUID": {"MODEL_UUID"}, "MANIFEST_FILE": {"MANIFEST_FILE"}, "REFERENCE": {"REFERENCE"},
 			"SOURCE_UUID": {"SOURCE_UUID"}, "VERSION_UUID": {"VERSION_UUID"}, "SPEAKER_UUID": {"SPEAKER_UUID"},
 			"PACKAGE_UUID": {"PACKAGE_UUID"}, "QUERY_UUID": {"QUERY_UUID"}, "VIEW_UUID": {"VIEW_UUID"}, "MEDIA_UUID PATH": {"MEDIA_UUID", "FILE"},
-			"TEXT": {"fixture"}, "native|vault|session": {"session"},
+			"OCCURRENCE_UUID DESTINATION_FILE": {"OCCURRENCE_UUID", "DESTINATION_FILE"},
+			"TEXT":                             {"fixture"}, "native|vault|session": {"session"},
 		}
 		out = append(out, operands[c.Operands]...)
 	}
@@ -176,5 +181,5 @@ func writeTaskGuidance(b *strings.Builder, c commandDefinition) {
 		b.WriteString("Protected stdin: add/replace use {\"value\":\"...\"} for native/session, or {\"passphrase\":\"...\",\"value\":\"...\"} for vault. Vault unlock/load/delete use {\"passphrase\":\"...\"}; session load uses {\"session\":{\"11111111-1111-4111-8111-111111111111\":\"...\"}}. Native/session delete and status need no stdin. Values may be provider objects. The object is bounded to 1 MiB; each secret is byte-bounded and is never echoed.\n")
 	}
 	fmt.Fprintf(b, "Example: insonic %s\n", strings.Join(commandExample(c), " "))
-	b.WriteString("Placeholders: uppercase *_UUID and UUID are identities returned by this library; CURRENT_REVISION is its current revision; REFERENCE is an elected model reference; FILE, INPUT_FILE, MANIFEST_FILE, DIRECTORY and ABSOLUTE_DIRECTORY are owned fixture/user paths. INPUT_FILE and positional documents use the displayed contracts; replace only documented identities, revisions, paths and elected fixture selections. Synthetic qualification owns those fixtures and records each actual emitted invocation.\n")
+	b.WriteString("Placeholders: uppercase *_UUID and UUID are identities returned by this library; CURRENT_REVISION is its current revision; REFERENCE is an elected model reference; FILE, INPUT_FILE, MANIFEST_FILE, DIRECTORY, ABSOLUTE_DIRECTORY and DESTINATION_FILE are owned fixture/user paths. INPUT_FILE and positional documents use the displayed contracts; replace only documented identities, revisions, paths and elected fixture selections. Synthetic qualification owns those fixtures and records each actual emitted invocation.\n")
 }

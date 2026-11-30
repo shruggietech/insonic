@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -121,6 +122,20 @@ func TestFullLibraryBackendParity(t *testing.T) {
 				if result.Items[0].State != "admitted" {
 					t.Fatalf("admission %+v", result)
 				}
+				data, e := os.ReadFile(source)
+				if e != nil {
+					t.Fatal(e)
+				}
+				renamed := filepath.Join(t.TempDir(), "renamed.wav")
+				if e = os.WriteFile(renamed, data, 0600); e != nil {
+					t.Fatal(e)
+				}
+				duplicate := executeTranscript(t, s, s.Catalog, Item{Source: renamed})
+				originals, e := s.Catalog.OriginalOccurrences(ctx, result.Items[0].MediaID)
+				if e != nil || duplicate.State != "skipped" || len(originals) != 2 ||
+					originals[0].PublicationID != originals[1].PublicationID || s.Artifacts.Verify(ctx, originals[0].PublicationID) != nil {
+					t.Fatal("storage bin failed byte reuse", e)
+				}
 				entry, e := s.Catalog.Library(ctx, result.Items[0].MediaID)
 				if e != nil {
 					t.Fatal(e)
@@ -136,11 +151,11 @@ func TestFullLibraryBackendParity(t *testing.T) {
 				}
 				for _, id := range oldIDs {
 					p, e := s.Catalog.Publication(ctx, id)
-					if e != nil || p.State != "retired" {
-						t.Fatal("superseded report state retained")
+					if e != nil || p.State != "available" {
+						t.Fatal("intake report was not retained")
 					}
-					if _, e = s.Artifacts.Store.Stat(ctx, p); e == nil {
-						t.Fatal("superseded report physically retained")
+					if e = s.Artifacts.Verify(ctx, p.ID); e != nil {
+						t.Fatal("intake report bytes missing", e)
 					}
 				}
 				if e = s.Artifacts.Verify(ctx, *entry.OriginalPublicationID); e != nil {

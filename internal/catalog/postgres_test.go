@@ -166,6 +166,10 @@ func TestPostgreSQLTypedFailurePersistence(t *testing.T) {
 }
 func TestPostgreSQLCurrentLibrary(t *testing.T) { librarySuite(t, postgresStore(t, contracts.ID())) }
 
+func TestPostgreSQLRetainedOriginalOccurrences(t *testing.T) {
+	originalOccurrencesSuite(t, postgresStore(t, contracts.ID()), func(id string) *Store { return postgresStore(t, id) })
+}
+
 func TestPostgreSQLBaseModelInstall(t *testing.T) { modelSuite(t, postgresStore(t, contracts.ID())) }
 func TestPostgreSQLModelReferences(t *testing.T) {
 	modelReferenceSuite(t, postgresStore(t, contracts.ID()))

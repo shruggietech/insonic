@@ -19,7 +19,7 @@ import uuid
 PLACEHOLDERS = {'UUID', 'MEDIA_UUID', 'JOB_UUID', 'PUBLICATION_UUID', 'REFERENCE_UUID',
                 'WORK_UUID', 'MODEL_UUID', 'SOURCE_UUID', 'VERSION_UUID', 'SPEAKER_UUID', 'RECORDING_UUID',
                 'PACKAGE_UUID', 'QUERY_UUID', 'VIEW_UUID', 'CURRENT_REVISION', 'REFERENCE', 'FILE',
-                'INPUT_FILE', 'MANIFEST_FILE', 'DIRECTORY', 'ABSOLUTE_DIRECTORY'}
+                'INPUT_FILE', 'MANIFEST_FILE', 'DIRECTORY', 'ABSOLUTE_DIRECTORY', 'OCCURRENCE_UUID', 'DESTINATION_FILE'}
 TEMPLATE_MARKER = 'JSON file template (replace illustrative IDs/revisions with current records):\n'
 
 
@@ -163,6 +163,8 @@ def qualify(invoke, supplied, workspace, version, help_pages, *, executable=None
         subtitle.write_text('WEBVTT\n\n00:00:00.000 --> 00:00:00.500\n<v Alex>I am Alex. fixture résumé 文 😀\n\n', encoding='utf-8', newline='\n')
         media = wait(call(['media', 'import', audio, '--no-pipeline'])['result'])['result']['items'][0]
         ids['MEDIA_UUID'] = media['media_id']
+        ids['OCCURRENCE_UUID'] = media['original_occurrence_id']
+        ids['DESTINATION_FILE'] = directory / 'exported original.wav'
         wait(call(['transcript', 'import', subtitle, '--record', ids['MEDIA_UUID']])['result'])
         record = call(['recordings', 'show', ids['MEDIA_UUID']])['result']['recording']
         discovery = discovery_fixture(invoke, directory, environment, audio, subtitle)
@@ -502,6 +504,18 @@ def qualify(invoke, supplied, workspace, version, help_pages, *, executable=None
                     raise ValueError('Actual artifact materialize example returned different bytes')
                 materialized = True
                 call(['artifacts', 'lease-release', ids['PUBLICATION_UUID'], result['lease']['id']])
+            if name == 'media originals' and not error:
+                originals = result['items']
+                if result['original_preservation'] != 'available' or not any(
+                    item['id'] == ids['OCCURRENCE_UUID'] for item in originals
+                ):
+                    raise ValueError('Actual media originals example lost its retained occurrence')
+            if name == 'media export-original' and not error:
+                original = audio.read_bytes()
+                if (ids['DESTINATION_FILE'].read_bytes() != original or result['sha256'] != hashlib.sha256(original).hexdigest()
+                        or result['size_bytes'] != len(original) or result['occurrence_id'] != ids['OCCURRENCE_UUID']):
+                    raise ValueError('Actual export-original example differs from its source fixture')
+                materialized = True
             if name in ['models materialize', 'models base materialize'] and not error:
                 if not result['files']:
                     raise ValueError('Model materialization returned no verified files')

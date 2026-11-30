@@ -84,6 +84,13 @@ func (s *Store) queueRemoved(ctx context.Context, tx *sql.Tx, entry string, old,
 	}
 	for _, id := range a {
 		if !keep[id] {
+			retained, err := s.originalOccurrenceUsesPublication(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			if retained {
+				continue
+			}
 			if e = s.putDomain(ctx, tx, "Cleanups", Cleanup{ID: id, EntryID: entry, State: "pending", Revision: revision}); e != nil {
 				return e
 			}

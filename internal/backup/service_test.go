@@ -336,6 +336,115 @@ func destination(t *testing.T) *workspace.Workspace {
 	return w
 }
 
+func TestPortableBackupManagedHTTPOriginal(t *testing.T) {
+	ctx := context.Background()
+	w, db, service := fixture(t)
+	const locator = "https://example.invalid/recording.wav?version=1"
+	original := publish(t, service, "exact remote input\x00", "original-source")
+	canonical := publish(t, service, "canonical audio", "canonical-audio")
+	report := publish(t, service, "capture report", "media-metadata-report")
+	unbound := publish(t, service, "unaccepted original", "original-source")
+	claim := func() catalog.Work {
+		t.Helper()
+		payload, _ := json.Marshal(map[string]any{"items": []map[string]string{{"source": locator}}})
+		work, err := db.EnqueueWork(ctx, contracts.ID(), "media.import", payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		work, err = db.ClaimWork(ctx, work.ID, contracts.ID(), time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return work
+	}
+	finish := func(work catalog.Work, result json.RawMessage) {
+		t.Helper()
+		if _, err := db.CheckpointWork(ctx, work, "complete", "succeeded", result, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	facts, _ := json.Marshal(map[string]any{"canonical": map[string]any{"source_digest": original.Digest, "source_size": original.Size}})
+	reports, _ := json.Marshal([]string{report.ID})
+	entry := catalog.LibraryEntry{ID: contracts.ID(), AssetID: canonical.ArtifactID, Title: "Managed HTTP input", Class: "audio",
+		Mode: "copy", SourceLocator: locator, Digest: canonical.Digest, Size: canonical.Size, OriginalPublicationID: &canonical.ID,
+		Facts: facts, Metadata: json.RawMessage(`{}`), Dates: json.RawMessage(`{}`), ReportPublicationIDs: reports}
+	work := claim()
+	admitted, _ := json.Marshal(map[string]string{"media_id": entry.ID, "state": "admitted"})
+	if _, _, err := db.CommitAdmission(ctx, work, 0, 0, entry, nil, admitted); err != nil {
+		t.Fatal(err)
+	}
+	finish(work, admitted)
+	withoutArchive := filepath.Join(t.TempDir(), "unsupported")
+	if _, err := Create(ctx, w, db, nil, CreateOptions{ID: contracts.ID(), Directory: withoutArchive}); contracts.SafeError(err).Code != "unsupported_capability" {
+		t.Fatal("legacy remote locator became backup eligible without an accepted occurrence", err)
+	}
+	work = claim()
+	occurrence := catalog.OriginalOccurrence{ID: contracts.ID(), MediaID: entry.ID, PublicationID: original.ID, Filename: "recording.wav", SourceLocator: locator,
+		ReportPublicationIDs: reports, Dates: entry.Dates}
+	accepted, _ := json.Marshal(map[string]string{"media_id": entry.ID, "state": "skipped"})
+	if err := db.SkipAdmissionWithOriginal(ctx, work, 0, accepted, occurrence); err != nil {
+		t.Fatal(err)
+	}
+	finish(work, accepted)
+	dir := filepath.Join(t.TempDir(), "self-contained")
+	manifest, err := Create(ctx, w, db, nil, CreateOptions{ID: contracts.ID(), Directory: dir})
+	if err != nil {
+		t.Fatal("archive-backed remote input was not portable", err)
+	}
+	if len(manifest.Artifacts) != 3 {
+		t.Fatalf("backup must select only the retained input, canonical audio and report, got %d artifacts", len(manifest.Artifacts))
+	}
+	if _, err = Verify(ctx, dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	target := destination(t)
+	if _, err = RestoreWorkspace(ctx, target, nil, dir); err != nil {
+		t.Fatal("restore should use bundle bytes with the remote source unreachable", err)
+	}
+	restored, err := catalog.OpenWorkspace(ctx, target, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	got, err := restored.OriginalOccurrence(ctx, occurrence.ID)
+	if err != nil || got.PublicationID != original.ID || got.SourceLocator != locator {
+		t.Fatal("original provenance did not survive restore", err)
+	}
+	restoredArtifacts, err := artifact.NewService(ctx, target, restored, nil, contracts.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restoredArtifacts.Close()
+	for _, retained := range []catalog.Publication{original, canonical, report} {
+		if err = restoredArtifacts.Verify(ctx, retained.ID); err != nil {
+			t.Fatal("restored publication failed digest readback", retained.ID, err)
+		}
+	}
+	if stray, err := restored.Publication(ctx, unbound.ID); err != nil || stray.State != "missing" {
+		t.Fatal("unbound original became available on restore", err)
+	}
+	snapshot, err := db.Export(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name, mode, locator string
+	}{
+		{"external path", "copy", `C:\outside\rec.wav`},
+		{"unsupported protocol", "copy", "ftp://example.invalid/rec.wav"},
+		{"unsanitized remote locator", "copy", "https://example.invalid/rec.wav?token=fixture"},
+		{"reference mode", "reference", locator},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			snapshot.Records.Library[0].Mode = test.mode
+			snapshot.Records.Library[0].SourceLocator = test.locator
+			if _, err := catalog.BackupPublications(snapshot); contracts.SafeError(err).Code != "unsupported_capability" {
+				t.Fatal("external or unsafe source passed backup selection", err)
+			}
+		})
+	}
+}
+
 func TestCompleteBackupRestoresWithoutSourceAndResetsGraph(t *testing.T) {
 	ctx := context.Background()
 	w, db, s := fixture(t)

@@ -117,8 +117,8 @@ func TestNativeMediaExtractionAndCurrentReplacement(t *testing.T) {
 	}
 	for _, id := range oldIDs {
 		p, e := db.Publication(ctx, id)
-		if e != nil || p.State != "retired" {
-			t.Fatal("old report bytes retained")
+		if e != nil || p.State != "available" || s.Artifacts.Verify(ctx, id) != nil {
+			t.Fatal("original intake report did not survive refresh")
 		}
 	}
 	if e = os.Remove(source); e != nil {

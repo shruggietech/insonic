@@ -75,6 +75,8 @@
     "media import": "Admit source media or a manifest and enqueue the elected processing.",
     "media list": "List accepted media entries using recording identities.",
     "media show": "Read the current media authority and revision.",
+    "media originals": "List retained originals and their import occurrences for a recording.",
+    "media export-original": "Copy a retained occurrence's verified original bytes into a new file.",
     "media metadata": "Read the captured source metadata summary.",
     "media raw": "Read original captured metadata observations.",
     "media refresh": "Refresh captured observations and elected processing for accepted media.",

@@ -261,12 +261,21 @@ func (s *Service) admit(ctx context.Context, work catalog.Work, ordinal int, ite
 		}
 	}
 	if item.Record != "" && replacing == nil {
-		return s.admitTranscript(ctx, work, ordinal, item, options, directory)
+		return s.admitTranscript(ctx, work, ordinal, item, options, directory, nil)
 	}
 	if options.Copy != nil && !*options.Copy {
 		return out, contracts.Fail("invalid_request")
 	}
+	var candidates []string
+	defer func() {
+		if returned != nil {
+			for _, id := range candidates {
+				s.discardUnusedCandidate(id)
+			}
+		}
+	}()
 	source := item.Source
+	filename := ""
 	locator := ""
 	var acquisition *Acquisition
 	if hasRemoteScheme(source) {
@@ -289,6 +298,10 @@ func (s *Service) admit(ctx context.Context, work catalog.Work, ordinal int, ite
 		}
 		acquisition = &receipt
 		locator = receipt.SourceLocator
+		filename = filepath.Base(u.Path)
+		if filename == "." || filename == "/" || filename == "\\" {
+			filename = "recording"
+		}
 	} else {
 		source, err = filepath.Abs(source)
 		if err != nil {
@@ -303,30 +316,37 @@ func (s *Service) admit(ctx context.Context, work catalog.Work, ordinal int, ite
 	path := staged.Name()
 	staged.Close()
 	defer os.Remove(path)
+	if filename == "" {
+		filename = filepath.Base(source)
+	}
+	originalInput := stagedOriginal{
+		input: source, staged: path, filename: filename, locator: locator, digest: digest, size: size, acquisition: acquisition,
+		trackCandidate: func(id string) { candidates = append(candidates, id) },
+	}
 	entryID := DerivedID(work.ID, "media-"+strconv.Itoa(ordinal))
 	if replacing != nil {
 		entryID = replacing.ID
 	}
 	// Canonical source identity replaces the discarded local locator as the dedup key.
 	if !item.NewEntry && replacing == nil {
-		for _, existing := range known.content {
-			var facts Facts
-			json.Unmarshal(existing.Facts, &facts)
-			if facts.Canonical != nil && facts.Canonical.SourceDigest == digest && facts.Canonical.SourceSize == size {
-				item.Record = existing.ID
-				if item.Transcript == "" && existing.SubtitlePublicationID != nil {
-					item.Transcript = "<managed>"
-				}
-				if item.Transcript != "" {
-					return s.admitTranscript(ctx, work, ordinal, item, options, directory)
-				}
-				out = resultOf(ordinal, existing)
-				out.State = "skipped"
-				if err = s.Catalog.SkipAdmission(ctx, work, ordinal, marshal(out)); err != nil {
-					return out, err
-				}
-				return out, nil
+		existing, err := s.findOriginalRecording(ctx, known, originalInput)
+		if err != nil {
+			return out, err
+		}
+		if existing.ID != "" {
+			item.Record = existing.ID
+			if item.Transcript == "" && existing.SubtitlePublicationID != nil {
+				item.Transcript = "<managed>"
 			}
+			phase = "original-occurrence"
+			if item.Transcript != "" {
+				return s.admitTranscript(ctx, work, ordinal, item, options, directory, &originalInput)
+			}
+			original, err := s.originalOccurrence(ctx, work, ordinal, originalInput, existing, options, true)
+			if err != nil {
+				return out, err
+			}
+			return s.skipAdmission(ctx, work, ordinal, existing, original, nil)
 		}
 	}
 	phase = "candidate-recovery"
@@ -393,14 +413,6 @@ func (s *Service) admit(ctx context.Context, work catalog.Work, ordinal int, ite
 		document = &value
 	}
 	phase = "canonical-audio"
-	candidates := []string{}
-	defer func() {
-		if returned != nil {
-			for _, id := range candidates {
-				s.discardUnusedCandidate(id)
-			}
-		}
-	}()
 	if !recovered {
 		canonical, facts, e := s.canonicalize(ctx, path, directory, bundle)
 		if e != nil {
@@ -513,9 +525,9 @@ func (s *Service) admit(ctx context.Context, work catalog.Work, ordinal int, ite
 		}
 	}
 	phase = "source-recheck"
-	currentDigest, currentSize, err := identity(ctx, source)
-	if err != nil || currentDigest != digest || currentSize != size {
-		return out, contracts.Fail("conflict")
+	original, err := s.originalOccurrence(ctx, work, ordinal, originalInput, entry, options, false)
+	if err != nil {
+		return out, err
 	}
 	out = resultOf(ordinal, entry)
 	out.Notices = notices
@@ -523,6 +535,8 @@ func (s *Service) admit(ctx context.Context, work catalog.Work, ordinal int, ite
 	if replacing != nil {
 		out.State = "replaced"
 	}
+	retained := withOriginal(out, original)
+	election := catalog.AdmissionElection{Original: original}
 	if replacing != nil || options.KnownSpeakers != nil {
 		ids := item.ResolvedSpeakerIDs
 		if options.KnownSpeakers != nil && ids == nil {
@@ -541,13 +555,16 @@ func (s *Service) admit(ctx context.Context, work catalog.Work, ordinal int, ite
 			}
 			rosterRevision = roster.Revision
 		}
-		entry, recording, err = s.Catalog.CommitElectedAdmission(ctx, work, ordinal, expectedRecording, entry, recording, catalog.AdmissionElection{ReplaceAudio: replacing != nil, ExpectedRosterRevision: rosterRevision, RosterPolicy: options.ExistingRoster, SpeakerIDs: ids}, marshal(out))
-	} else {
-		entry, recording, err = s.Catalog.CommitAdmission(ctx, work, ordinal, 0, entry, recording, marshal(out))
+		election.ReplaceAudio = replacing != nil
+		election.ExpectedRosterRevision = rosterRevision
+		election.RosterPolicy = options.ExistingRoster
+		election.SpeakerIDs = ids
 	}
+	entry, recording, err = s.Catalog.CommitElectedAdmission(ctx, work, ordinal, expectedRecording, entry, recording, election, marshal(retained))
 	if err != nil {
 		return out, err
 	}
+	out = retained
 	if recording != nil {
 		out.RecordingRevision = recording.Revision
 		out.DocumentDigest = recording.DocumentDigest
@@ -611,7 +628,7 @@ func identityBytes(data []byte) (string, int64) {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]), int64(len(data))
 }
-func (s *Service) admitTranscript(ctx context.Context, work catalog.Work, ordinal int, item Item, options Options, directory string) (ItemResult, error) {
+func (s *Service) admitTranscript(ctx context.Context, work catalog.Work, ordinal int, item Item, options Options, directory string, input *stagedOriginal) (ItemResult, error) {
 	if item.TargetError != "" {
 		return ItemResult{}, contracts.Fail(item.TargetError)
 	}
@@ -631,12 +648,11 @@ func (s *Service) admitTranscript(ctx context.Context, work catalog.Work, ordina
 		return ItemResult{}, contracts.Fail("conflict")
 	}
 	if previousErr == nil && previous.State == "ready" && (options.ReplaceTranscript == nil || !*options.ReplaceTranscript) {
-		out := resultOf(ordinal, entry)
-		out.State = "skipped"
-		out.RecordingRevision = previous.Revision
-		out.DocumentDigest = previous.DocumentDigest
-		err = s.Catalog.SkipAdmission(ctx, work, ordinal, marshal(out))
-		return out, err
+		original, err := s.duplicateOccurrence(ctx, work, ordinal, input, entry, options)
+		if err != nil {
+			return ItemResult{}, err
+		}
+		return s.skipAdmission(ctx, work, ordinal, entry, original, &previous)
 	}
 	if item.Transcript == "" {
 		return ItemResult{}, contracts.Fail("invalid_request")
@@ -663,10 +679,16 @@ func (s *Service) admitTranscript(ctx context.Context, work catalog.Work, ordina
 	if previousErr == nil {
 		out.State = "replaced"
 	}
-	entry, recording, err = s.Catalog.CommitAdmission(ctx, work, ordinal, expected, entry, recording, marshal(out))
+	original, err := s.duplicateOccurrence(ctx, work, ordinal, input, entry, options)
 	if err != nil {
 		return out, err
 	}
+	retained := withOriginal(out, original)
+	entry, recording, err = s.Catalog.CommitElectedAdmission(ctx, work, ordinal, expected, entry, recording, catalog.AdmissionElection{Original: original}, marshal(retained))
+	if err != nil {
+		return out, err
+	}
+	out = retained
 	out.RecordingRevision = recording.Revision
 	out.DocumentDigest = recording.DocumentDigest
 	if err = s.acceptedCleanup(ctx, entry.ID); err != nil {

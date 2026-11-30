@@ -70,6 +70,10 @@ func copyContext(ctx context.Context, w io.Writer, r io.Reader) (int64, error) {
 	return io.CopyBuffer(w, contextReader{ctx, r}, make([]byte, 128<<10))
 }
 func Verify(ctx context.Context, store Store, p catalog.Publication) error {
+	return copyVerified(ctx, store, p, io.Discard)
+}
+
+func copyVerified(ctx context.Context, store Store, p catalog.Publication, destination io.Writer) error {
 	stat, e := store.Stat(ctx, p)
 	if e != nil {
 		return e
@@ -86,7 +90,7 @@ func Verify(ctx context.Context, store Store, p catalog.Publication) error {
 	}
 	defer body.Close()
 	h := sha256.New()
-	n, e := copyContext(ctx, h, body)
+	n, e := copyContext(ctx, io.MultiWriter(destination, h), body)
 	if e != nil {
 		return redact(ctx, e)
 	}

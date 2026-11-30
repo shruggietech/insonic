@@ -198,6 +198,8 @@ var commandDefinitions = func() []commandDefinition {
 	transcript := "--record --legacy-sidecar --replace-transcript --attribution --transcript-format --transcript-credential-id --transcript-adapter --transcript-max-bytes --transcript-timeout-ms --subtitle-stream-index --subtitle-language --diarization-model-id --diarization-device --local-http --manifest"
 	add("media import", "[FILES...] or --manifest FILE", 0, 10000, dates+" "+transcript+" --copy --reference --transcript --subtitle --title --credential-id --acquisition-adapter --acquisition-max-bytes --acquisition-timeout-ms --new-entry --preset --pipeline-id --no-pipeline --destination-profile --known-speaker --replace-audio --existing-transcript --transcript-applies --existing-roster", "")
 	add("transcript import", "[PATH_OR_URL --record UUID_OR_TITLE] or --manifest FILE", 0, 1, transcript, "")
+	add("media originals", "MEDIA_UUID", 1, 1, "--after --limit", "")
+	add("media export-original", "OCCURRENCE_UUID DESTINATION_FILE", 2, 2, "", "")
 	for _, a := range strings.Fields("list show metadata raw refresh set-origin relocate capture playback playback-check playback-close") {
 		n, max, operand, opts, required := 1, 1, "MEDIA_UUID", "", ""
 		switch a {

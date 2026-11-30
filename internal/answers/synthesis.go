@@ -3,11 +3,13 @@ package answers
 
 import (
 	"encoding/json"
-	"github.com/shruggietech/insonic/internal/contracts"
 	"strings"
+
+	"github.com/shruggietech/insonic/internal/contracts"
 )
 
 const SynthesisContract = "answer-synthesis-v1"
+const OllamaSynthesisContract = "answer-synthesis-ollama-v1"
 const GroundedKind = "grounded-answer"
 const MaxSynthesisClaims = 128
 const MaxSynthesisReferences = 128
@@ -95,6 +97,26 @@ func SynthesisInput(p Package, reasons []string) (SynthesisRequest, error) {
 	}
 	return out, nil
 }
+
+// OllamaContext shares only the evidence fields selected by generation.
+// Recording identities and source intervals are resolved by the catalog.
+func (in SynthesisRequest) OllamaContext() any {
+	type evidence struct {
+		ID     string `json:"id"`
+		Text   string `json:"text"`
+		Family string `json:"family"`
+	}
+	in.Contract = OllamaSynthesisContract
+	out := struct {
+		SynthesisRequest
+		Evidence []evidence `json:"evidence"`
+	}{SynthesisRequest: in, Evidence: make([]evidence, 0, len(in.Evidence))}
+	for _, item := range in.Evidence {
+		out.Evidence = append(out.Evidence, evidence{ID: item.ID, Text: item.Text, Family: item.Family})
+	}
+	return out
+}
+
 func ValidateSynthesis(e Envelope, p Package) error {
 	if len(e.Claims) > MaxSynthesisClaims || e.State == "cancelled" {
 		return contracts.Fail("invalid_request")
@@ -135,9 +157,35 @@ func ValidateSynthesis(e Envelope, p Package) error {
 	return nil
 }
 func ParseSynthesis(raw []byte, p Package) (Envelope, error) {
+	return parseSynthesis(raw, p, false)
+}
+
+// ParseOllamaSynthesis resolves the references after checking the native wire
+// schema. The ordinary validators then check exact quote and source authority.
+func ParseOllamaSynthesis(raw []byte, p Package) (Envelope, error) {
+	return parseSynthesis(raw, p, true)
+}
+
+func parseSynthesis(raw []byte, p Package, resolveReferences bool) (Envelope, error) {
 	var e Envelope
 	if len(raw) > 512<<10 || contracts.DecodeExplore(raw, &e) != nil {
 		return e, contracts.Fail("invalid_request")
+	}
+	if resolveReferences {
+		byID := make(map[string]Reference, len(p.Items))
+		for _, item := range p.Items {
+			byID[item.ID] = item.Reference
+		}
+		for _, claim := range e.Claims {
+			for index := range claim.Citations {
+				citation := &claim.Citations[index]
+				reference, ok := byID[citation.EvidenceID]
+				if !ok || citation.Reference != (Reference{}) {
+					return e, contracts.Condition("conflict", "citation_authority")
+				}
+				citation.Reference = reference
+			}
+		}
 	}
 	return e, ValidateSynthesis(e, p)
 }

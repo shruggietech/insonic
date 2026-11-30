@@ -54,13 +54,24 @@ The optional nonsecret `credential_namespace_id` identifies this control directo
 | `workspace.json` | Workspace ID and nonsecret backend/profile/schema references |
 | `catalog.sqlite` | Authoritative catalog when SQLite is selected; not a second ledger for PostgreSQL |
 | `graph/` | LadybugDB projection when selected; no live ArcadeDB database copy |
-| `objects/sha256/<prefix>/<digest>` | Default filesystem store for original, derived, metadata, subtitle, training and model artifacts |
+| `objects/<workspace-id>/<profile-id>/<revision>/sha256/<prefix>/<digest>/<publication-id>` | Managed filesystem object key for original, derived, metadata, subtitle, training and model artifacts |
 | `exports/` | User-requested portable outputs |
 | `logs/` | Bounded, rotated operational logs |
 | `tmp/` | Incomplete acquisitions and job scratch |
 | `cache/` | Verified disposable materializations of remote/external objects |
 
 Logical artifact records contain a stable ID, SHA-256 digest, byte length and content type observations. Separate location records identify the storage profile and managed key, plus bucket/version ID when applicable. Paths of local cached copies are runtime materializations with leases, not permanent artifact identities. A source audio clip and its model output stay associated with their speaker through catalog IDs even if objects move to another provider. See the [schema](schema.md) and [voice model lifecycle](voice-models.md).
+
+Media intake reuses verified original bytes by SHA-256 and length within the
+elected storage profile revision. Each original occurrence retains the
+filename, available provenance and intake evidence independently of the
+managed key. Self-contained backup includes these retained originals and
+their report publications. A managed HTTP(S) source locator remains
+portable as provenance when the matching original and canonical audio are
+both retained. Restore uses the bundle bytes. A filesystem profile reports
+verification in its configured root. If another program synchronizes the
+folder, this receipt describes the configured filesystem and its readable
+bytes.
 
 Filesystem keys are relative to the managed root. Explicit external file references remain distinguishable from managed copies. Moving a local workspace rebinds its root and validates bytes without rewriting Cueson documents. Reject traversal and ambiguous portable paths. Follow symlinks only under the documented import policy, without allowing archive extraction outside its destination. Arbitrary filenames and provider URLs are never interpolated into a shell command.
 

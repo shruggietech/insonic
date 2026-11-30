@@ -22,6 +22,7 @@ func (s *Store) libraryArtifactReference(ctx context.Context, tx *sql.Tx, artifa
 		"EXISTS (SELECT 1 FROM library_entry l WHERE l.workspace_id=p.workspace_id AND (" +
 		"l.original_publication_id=p.id OR l.subtitle_publication_id=p.id OR " +
 		"EXISTS (SELECT 1 FROM " + libraryRefs + " WHERE refs.value=p.id))) OR " +
+		s.originalOccurrenceReferenceSQL("p.id") + " OR " +
 		"EXISTS (SELECT 1 FROM current_recording r WHERE r.workspace_id=p.workspace_id AND r.mapped_audio_publication_id=p.id) OR " +
 		"EXISTS (SELECT 1 FROM speaker_checkpoint c WHERE c.workspace_id=p.workspace_id AND c.publication_id=p.id) OR " +
 		"EXISTS (SELECT 1 FROM processing_window_checkpoint c WHERE c.workspace_id=p.workspace_id AND c.publication_id=p.id AND c.state='ready') OR " +
@@ -48,7 +49,7 @@ type cleanupDomainProof struct {
 // Keep historical receipts for idempotency, but bind mutable records to their
 // newest accepted state. An older valid proof must not revive cancelled work or
 // superseded metadata when later receipts remain in a portable snapshot.
-func (s *Store) latestCurrentProofs(ctx context.Context, tx *sql.Tx) (map[string]currentDomainProof, map[string]currentDomainProof, map[string]currentDomainProof, map[string]cleanupDomainProof, error) {
+func (s *Store) latestCurrentProofs(ctx context.Context, tx *sql.Tx, originalProofs map[string]string) (map[string]currentDomainProof, map[string]currentDomainProof, map[string]currentDomainProof, map[string]cleanupDomainProof, error) {
 	library, models, works := map[string]currentDomainProof{}, map[string]currentDomainProof{}, map[string]currentDomainProof{}
 	cleanups := map[string]cleanupDomainProof{}
 	rows, e := tx.QueryContext(ctx, s.query("SELECT id,revision,digest,result FROM operation_receipt WHERE workspace_id=? ORDER BY revision"), s.workspace)
@@ -63,23 +64,30 @@ func (s *Store) latestCurrentProofs(ctx context.Context, tx *sql.Tx) (map[string
 			return nil, nil, nil, nil, e
 		}
 		var envelope struct {
-			CleanupEntryID string   `json:"cleanup_entry_id"`
-			RecordingID    string   `json:"recording_id"`
-			MediaID        string   `json:"media_id"`
-			ModelID        string   `json:"model_id"`
-			WorkID         string   `json:"work_id"`
-			RecordDigest   string   `json:"record_digest"`
-			LibraryDigest  string   `json:"library_digest"`
-			WorkDigest     string   `json:"work_digest"`
-			CleanupIDs     []string `json:"cleanup_ids"`
-			PublicationID  string   `json:"publication_id"`
-			State          string   `json:"state"`
+			CleanupEntryID           string            `json:"cleanup_entry_id"`
+			RecordingID              string            `json:"recording_id"`
+			MediaID                  string            `json:"media_id"`
+			ModelID                  string            `json:"model_id"`
+			WorkID                   string            `json:"work_id"`
+			RecordDigest             string            `json:"record_digest"`
+			LibraryDigest            string            `json:"library_digest"`
+			WorkDigest               string            `json:"work_digest"`
+			CleanupIDs               []string          `json:"cleanup_ids"`
+			PublicationID            string            `json:"publication_id"`
+			State                    string            `json:"state"`
+			OriginalOccurrenceProofs map[string]string `json:"original_occurrence_proofs"`
 		}
 		if json.Unmarshal([]byte(result), &envelope) != nil {
 			return nil, nil, nil, nil, contracts.Fail("invalid_request")
 		}
 		if envelope.LibraryDigest != "" {
 			envelope.RecordDigest = envelope.LibraryDigest
+		}
+		for id, digest := range envelope.OriginalOccurrenceProofs {
+			if !contracts.ValidID(id) || !digestPattern.MatchString(digest) || originalProofs[id] != "" {
+				return nil, nil, nil, nil, contracts.Fail("invalid_request")
+			}
+			originalProofs[id] = digest
 		}
 		for _, entity := range []struct {
 			id     string
@@ -150,7 +158,8 @@ func (s *Store) validateLibraryState(ctx context.Context, tx *sql.Tx, expire boo
 	if e = s.validateRecordingState(ctx, tx, r); e != nil {
 		return e
 	}
-	libraryProofs, modelProofs, workProofs, cleanupProofs, e := s.latestCurrentProofs(ctx, tx)
+	originalProofs := map[string]string{}
+	libraryProofs, modelProofs, workProofs, cleanupProofs, e := s.latestCurrentProofs(ctx, tx, originalProofs)
 	if e != nil {
 		return e
 	}
@@ -169,6 +178,19 @@ func (s *Store) validateLibraryState(ctx context.Context, tx *sql.Tx, expire boo
 		if e = s.librarySource(ctx, tx, entry, false); e != nil {
 			return e
 		}
+	}
+	for _, occurrence := range r.OriginalOccurrences {
+		digest, err := intent(occurrence)
+		if err != nil || originalProofs[occurrence.ID] != digest {
+			return contracts.Fail("invalid_request")
+		}
+		delete(originalProofs, occurrence.ID)
+		if _, err = s.originalOccurrencePublication(ctx, tx, occurrence); err != nil {
+			return err
+		}
+	}
+	if len(originalProofs) != 0 {
+		return contracts.Fail("invalid_request")
 	}
 	for _, m := range r.BaseModels {
 		if !validModel(m) || m.Revision < 1 {

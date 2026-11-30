@@ -195,6 +195,7 @@ type Records struct {
 	Recordings            []Recording                  `json:"recordings,omitempty"`
 	SpeakerMappings       []SpeakerMapping             `json:"speaker_mappings,omitempty"`
 	Library               []LibraryEntry               `json:"library,omitempty"`
+	OriginalOccurrences   []OriginalOccurrence         `json:"original_occurrences,omitempty"`
 	BaseModels            []BaseModelInstall           `json:"base_models,omitempty"`
 	Works                 []Work                       `json:"works,omitempty"`
 	Cleanups              []Cleanup                    `json:"cleanups,omitempty"`

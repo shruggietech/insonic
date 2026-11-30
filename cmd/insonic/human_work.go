@@ -71,6 +71,16 @@ func humanWorkSummary(b *humanBuffer, root map[string]any, errorShown bool) bool
 	if root["kind"] == "speakers.run" {
 		humanSpeakerWorkflow(b, result)
 	}
+	if root["kind"] == "media.import" {
+		items, _ := result["items"].([]any)
+		for _, raw := range items[:min(len(items), 8)] {
+			item, _ := raw.(map[string]any)
+			id, _ := item["original_occurrence_id"].(string)
+			if contracts.ValidID(id) && item["original_preservation"] == "verified" {
+				b.line("Original preserved for media %s (occurrence %s).", humanValue(item["media_id"]), id)
+			}
+		}
+	}
 	humanRepairSummary(b, result)
 	humanWorkerProbe(b, result)
 	return true

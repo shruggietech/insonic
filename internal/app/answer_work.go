@@ -151,7 +151,7 @@ func (a *App) retryAnswer(ctx context.Context, requestID, id string) (catalog.Wo
 	return work, e
 }
 func answerProgressFor(p answerPayload) answerProgress {
-	return answerProgress{Provider: synthesisProvider(p.Configuration), Route: p.Configuration.Provider.Route, Budget: p.Request.Budget, ProviderTimeoutMS: p.Configuration.Provider.Limits.TimeoutMS, MaxRepairs: *p.Configuration.MaxRepairs, Limitations: []string{}}
+	return answerProgress{Provider: p.Request.Provider, Route: p.Configuration.Provider.Route, Budget: p.Request.Budget, ProviderTimeoutMS: p.Configuration.Provider.Limits.TimeoutMS, MaxRepairs: *p.Configuration.MaxRepairs, Limitations: []string{}}
 }
 func (a *App) processAnswer(parent context.Context, claim catalog.Work) (out answerProgress, err error) {
 	ctx, cancel := context.WithTimeout(parent, 180*time.Second)
@@ -165,7 +165,7 @@ func (a *App) processAnswer(parent context.Context, claim catalog.Work) (out ans
 		return out, contracts.Fail("invalid_request")
 	}
 	request, e := answers.Normalize(p.Request)
-	if e != nil || !reflect.DeepEqual(request, p.Request) || !reflect.DeepEqual(p.Request.Provider, synthesisProvider(p.Configuration)) {
+	if e != nil || !reflect.DeepEqual(request, p.Request) || !reflect.DeepEqual(p.Request.Provider, frozenSynthesisProvider(p.Configuration, p.Request.Provider)) {
 		return out, contracts.Fail("invalid_request")
 	}
 	out = answerProgressFor(p)

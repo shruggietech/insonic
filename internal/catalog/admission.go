@@ -36,7 +36,7 @@ func (s *Store) CommitElectedAdmission(ctx context.Context, claim Work, ordinal 
 		elected = &copy
 	}
 	intentFields := []any{"admission", ordinal, expectedLibrary, expectedRecording, entry, elected}
-	if election.ReplaceAudio || election.ExpectedRosterRevision != 0 || election.RosterPolicy != "" || election.SpeakerIDs != nil {
+	if election.ReplaceAudio || election.ExpectedRosterRevision != 0 || election.RosterPolicy != "" || election.SpeakerIDs != nil || election.Original != nil {
 		intentFields = append(intentFields, election)
 	}
 	digest, e := intent(intentFields)
@@ -90,6 +90,11 @@ func (s *Store) CommitElectedAdmission(ctx context.Context, claim Work, ordinal 
 		result["admission_ordinal"] = ordinal
 		result["admission_work_id"] = claim.ID
 		result["state"] = "imported"
+		if election.Original != nil {
+			if e = s.saveOriginalOccurrence(ctx, tx, entry, *election.Original, result); e != nil {
+				return e
+			}
+		}
 		if expectedLibrary > 0 {
 			result["state"] = "replaced"
 		}
@@ -188,6 +193,16 @@ func (s *Store) AcceptedAdmissionWork(ctx context.Context, work string, ordinal 
 
 // SkipAdmission seals a successful collision result without changing current media.
 func (s *Store) SkipAdmission(ctx context.Context, claim Work, ordinal int, itemResult json.RawMessage) error {
+	return s.skipAdmission(ctx, claim, ordinal, itemResult, nil)
+}
+
+// SkipAdmissionWithOriginal records a separate intake against an existing media
+// entry without changing that entry's current recording or date selection.
+func (s *Store) SkipAdmissionWithOriginal(ctx context.Context, claim Work, ordinal int, itemResult json.RawMessage, original OriginalOccurrence) error {
+	return s.skipAdmission(ctx, claim, ordinal, itemResult, &original)
+}
+
+func (s *Store) skipAdmission(ctx context.Context, claim Work, ordinal int, itemResult json.RawMessage, original *OriginalOccurrence) error {
 	if ordinal < 0 || ordinal >= 10000 || !referenceResult(itemResult) {
 		return contracts.Fail("invalid_request")
 	}
@@ -198,7 +213,11 @@ func (s *Store) SkipAdmission(ctx context.Context, claim Work, ordinal int, item
 	if json.Unmarshal(itemResult, &detail) != nil || !contracts.ValidID(detail.MediaID) || detail.State != "skipped" {
 		return contracts.Fail("invalid_request")
 	}
-	digest, err := intent([]any{"admission-skip", ordinal, itemResult})
+	fields := []any{"admission-skip", ordinal, itemResult}
+	if original != nil {
+		fields = append(fields, original)
+	}
+	digest, err := intent(fields)
 	if err != nil {
 		return err
 	}
@@ -212,6 +231,15 @@ func (s *Store) SkipAdmission(ctx context.Context, claim Work, ordinal int, item
 			return err
 		}
 		result := map[string]any{"admission_work_id": claim.ID, "admission_ordinal": ordinal, "admission_result": itemResult, "state": "skipped"}
+		if original != nil {
+			var entry LibraryEntry
+			if err = s.domainTx(ctx, tx, "Library", detail.MediaID, &entry); err != nil {
+				return err
+			}
+			if err = s.saveOriginalOccurrence(ctx, tx, entry, *original, result); err != nil {
+				return err
+			}
+		}
 		if err = s.scrubAdmissionInput(ctx, tx, claim, ordinal, detail.MediaID, op, result); err != nil {
 			return err
 		}

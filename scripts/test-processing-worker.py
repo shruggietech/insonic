@@ -5,6 +5,7 @@ import qualification_timing as timing
 import importlib.util
 import io
 import json
+import math
 import os
 from pathlib import Path
 import struct
@@ -51,13 +52,26 @@ class WorkerTests(unittest.TestCase):
     def test_word_end_intersection_keeps_native_text_with_bounded_timing(self):
         worker = load("processing_word_end", "processing-worker.py")
         segment = {"start": 0, "end": 1.08, "text": "world", "words": [{"start": 0.5, "end": 1.08, "word": "world"}]}
-        result = worker.recognition_result([segment], 1000000, intersect_whisper_end=True)
+        result = worker.recognition_result([segment], 1000000, pinned_whisper=True)
         self.assertEqual(result["segments"][0]["words"][0]["end_us"], 1000000)
         self.assertEqual(result["segments"][0]["words"][0]["text"], "world")
         self.assertIn("whisper_word_end_intersected_decoded_media", [d["code"] for d in result["diagnostics"]])
         segment["words"][0]["end"] = 1.4
-        with self.assertRaises(worker.WorkerError):
-            worker.recognition_result([segment], 1000000, intersect_whisper_end=True)
+        result = worker.recognition_result([segment], 1000000, pinned_whisper=True)
+        self.assertNotIn("words", result["segments"][0])
+        self.assertIn("whisper_word_timing_unavailable", [d["code"] for d in result["diagnostics"]])
+
+    def test_local_whisper_uses_segment_evidence_when_optional_word_times_disagree(self):
+        worker = load("processing_whisper_disagreement", "processing-worker.py")
+        segment = {"start": 0.4, "end": 0.9, "text": "First second",
+                   "words": [{"start": 0.14, "end": 0.6, "word": "First"},
+                             {"start": 0.62, "end": 0.8, "word": " second"}]}
+        with self.assertRaisesRegex(worker.WorkerError, "invalid_engine_output"):
+            worker.recognition_result([segment], 1000000)
+        result = worker.recognition_result([segment], 1000000, pinned_whisper=True)
+        self.assertEqual(result["segments"], [{"start_us": 400000, "end_us": 900000, "text": "First second"}])
+        self.assertEqual(result["diagnostics"], [{"code": "whisper_word_timing_unavailable", "count": 1}])
+        self.assertIn("First second", result["srt"])
 
     def test_window_words_reject_out_of_bounds_evidence(self):
         worker = load("processing_bad_words", "processing-worker.py")
@@ -93,6 +107,63 @@ class WorkerTests(unittest.TestCase):
             failure = RuntimeError("Kernel size can't be greater than actual input size")
             with self.assertRaisesRegex(worker.WorkerError, "invalid_embedding"):
                 worker.guard_pyannote_embeddings(pipeline, torch, None)
+
+    def test_only_exact_vbx_empty_training_fallback_leaves_speakers_unresolved(self):
+        worker = load("processing_vbx_fallback", "processing-worker.py")
+        calls = []
+
+        class VBx:
+            def filter_embeddings(self, value):
+                calls.append(value)
+                return SimpleNamespace(shape=(0, 2)), (), ()
+
+        clustering = VBx()
+        original = clustering.filter_embeddings
+        with worker.observe_vbx_training(clustering, VBx) as shapes:
+            filtered = clustering.filter_embeddings("once")
+            self.assertEqual(filtered[0].shape, (0, 2))
+        self.assertEqual(shapes, [(0, 2)])
+        self.assertEqual(calls, ["once"])
+        self.assertEqual(clustering.filter_embeddings, original)
+
+        def all_values(array, test):
+            return SimpleNamespace(all=lambda: all(test(value) for value in array.values))
+
+        np = SimpleNamespace(isfinite=lambda array: all_values(array, math.isfinite),
+                             isnan=lambda array: all_values(array, math.isnan))
+        nan = float("nan")
+        output = SimpleNamespace(
+            speaker_embeddings=SimpleNamespace(ndim=2, shape=(1, 2), values=(nan, nan)),
+            speaker_diarization=SimpleNamespace(itertracks=lambda **_: self.fail("fabricated fallback turns reached projection")),
+        )
+        result = worker.pyannote_diarization_result(output, 1000000, shapes, 2, np)
+        self.assertEqual(result["turns"], [])
+        self.assertFalse(result["no_speech"])
+        self.assertEqual(result["diagnostics"], [{"code": "speaker_clustering_unresolved", "count": 1}])
+        for observed in ([], [(1, 2)], [(0, 3)], [(0, 2), (0, 2)]):
+            with self.assertRaisesRegex(worker.WorkerError, "^invalid_embedding$"):
+                worker.pyannote_diarization_result(output, 1000000, observed, 2, np)
+        for shape, values in (((1, 2), (nan, 1.0)), ((1, 2), (nan, float("inf"))),
+                              ((2, 2), (nan, nan, nan, nan)), ((1, 1), (0.5,))):
+            output.speaker_embeddings = SimpleNamespace(ndim=2, shape=shape, values=values)
+            with self.assertRaisesRegex(worker.WorkerError, "^invalid_embedding$"):
+                worker.pyannote_diarization_result(output, 1000000, shapes, 2, np)
+
+    def test_vbx_finite_output_and_empty_silence_keep_normal_diarization(self):
+        worker = load("processing_vbx_normal", "processing-worker.py")
+        np = SimpleNamespace(isfinite=lambda array: SimpleNamespace(all=lambda: True))
+        output = SimpleNamespace(
+            speaker_embeddings=SimpleNamespace(ndim=2, shape=(1, 2)),
+            speaker_diarization=SimpleNamespace(itertracks=lambda **_: [(SimpleNamespace(start=0, end=0.5), None, "voice")]),
+        )
+        result = worker.pyannote_diarization_result(output, 1000000, [(1, 2)], 2, np)
+        self.assertEqual(result["turns"], [{"label": "voice", "start_us": 0, "end_us": 500000}])
+        self.assertFalse(result["no_speech"])
+        output.speaker_embeddings.shape = (0, 2)
+        output.speaker_diarization.itertracks = lambda **_: []
+        result = worker.pyannote_diarization_result(output, 1000000, [], 2, np)
+        self.assertTrue(result["no_speech"])
+        self.assertIn({"code": "no_speech", "count": 1}, result["diagnostics"])
 
     def test_real_worker_path_silence_keeps_execution_device_without_accepting_words(self):
         worker = load("processing_silence_execution", "processing-worker.py")
@@ -302,13 +373,13 @@ class WorkerTests(unittest.TestCase):
     def test_whisper_end_overhang_is_explicit_bounded_and_not_generic(self):
         worker = load("processing_whisper_boundary", "processing-worker.py")
         segment = {"start": 5.36, "end": 8.08, "text": "observed final segment"}
-        result = worker.recognition_result([segment], 8000000, intersect_whisper_end=True)
+        result = worker.recognition_result([segment], 8000000, pinned_whisper=True)
         self.assertIn("00:00:05,360 --> 00:00:08,000", result["srt"])
         self.assertEqual(result["diagnostics"], [{"code": "whisper_end_intersected_decoded_media", "count": 1, "value": 0.08}])
         with self.assertRaises(worker.WorkerError): worker.recognition_result([segment], 8000000)
         for start, end in ((0, 8.250001), (8, 8.08), (-0.01, 1), (1, float('inf'))):
             with self.assertRaises(worker.WorkerError):
-                worker.recognition_result([{"start": start, "end": end, "text": "invalid"}], 8000000, intersect_whisper_end=True)
+                worker.recognition_result([{"start": start, "end": end, "text": "invalid"}], 8000000, pinned_whisper=True)
 
     def test_source_origin_is_exact_and_conservatively_projected(self):
         worker = load("processing_source_clock", "processing-worker.py")

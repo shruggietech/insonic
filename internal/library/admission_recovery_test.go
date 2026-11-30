@@ -15,7 +15,7 @@ import (
 
 type interruptedAdmission struct{ catalog.Catalog }
 
-func (f interruptedAdmission) CommitAdmission(context.Context, catalog.Work, int, int64, catalog.LibraryEntry, *catalog.Recording, ...json.RawMessage) (catalog.LibraryEntry, *catalog.Recording, error) {
+func (f interruptedAdmission) CommitElectedAdmission(context.Context, catalog.Work, int, int64, catalog.LibraryEntry, *catalog.Recording, catalog.AdmissionElection, ...json.RawMessage) (catalog.LibraryEntry, *catalog.Recording, error) {
 	panic("owned admission process loss")
 }
 

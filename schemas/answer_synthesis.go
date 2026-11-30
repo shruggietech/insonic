@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 
@@ -16,6 +17,16 @@ import (
 // generation. It contains no remote or dangling references. Public historical
 // answer envelopes retain their separate compatibility rules.
 func AnswerSynthesisSchemaBytes(packageID string) ([]byte, error) {
+	return answerSynthesisSchemaBytes(packageID, false)
+}
+
+// OllamaAnswerSynthesisSchemaBytes specializes the generation shape so native
+// Ollama returns evidence IDs and quotes. Insonic supplies each full reference.
+func OllamaAnswerSynthesisSchemaBytes(packageID string) ([]byte, error) {
+	return answerSynthesisSchemaBytes(packageID, true)
+}
+
+func answerSynthesisSchemaBytes(packageID string, compactCitations bool) ([]byte, error) {
 	raw, err := registry.ReadFile("v" + contracts.Version + "/answer-evidence.schema.json")
 	if err != nil {
 		return nil, err
@@ -34,6 +45,15 @@ func AnswerSynthesisSchemaBytes(packageID string) ([]byte, error) {
 	properties["claims"].(map[string]any)["maxItems"] = 128
 	claim := defs["claim"].(map[string]any)
 	claim["required"] = append(claim["required"].([]any), "kind")
+	if compactCitations {
+		claim["required"] = append(claim["required"].([]any), "citations")
+		citation := defs["citation"].(map[string]any)
+		delete(citation["properties"].(map[string]any), "reference")
+		citation["required"] = slices.DeleteFunc(citation["required"].([]any), func(field any) bool {
+			return field == "reference"
+		})
+		citation["description"] = "A retained evidence member and exact source quote. Insonic resolves the full citation reference."
+	}
 	var expand func(any, int) (any, error)
 	expand = func(value any, depth int) (any, error) {
 		if depth > 32 {
@@ -88,35 +108,49 @@ func AnswerSynthesisSchemaBytes(packageID string) ([]byte, error) {
 	return json.Marshal(expanded)
 }
 
-var synthesisOnce sync.Once
-var synthesisSchema *jsonschema.Schema
-var synthesisErr error
+var synthesisSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
+	return compileSynthesisSchema(AnswerSynthesisSchemaBytes)
+})
+
+var ollamaSynthesisSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
+	return compileSynthesisSchema(OllamaAnswerSynthesisSchemaBytes)
+})
+
+func compileSynthesisSchema(schemaBytes func(string) ([]byte, error)) (*jsonschema.Schema, error) {
+	raw, err := schemaBytes("")
+	if err != nil {
+		return nil, err
+	}
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	compiler := jsonschema.NewCompiler()
+	compiler.AssertFormat()
+	compiler.UseLoader(offlineLoader{})
+	const resource = "urn:insonic:answer-synthesis"
+	if err = compiler.AddResource(resource, doc); err != nil {
+		return nil, err
+	}
+	return compiler.Compile(resource)
+}
 
 // ValidateAnswerSynthesis checks raw types before Go decoding can erase nulls.
 // Package identity and citation semantics are checked against current authority
 // by the answer validator, independently of this generation shape.
 func ValidateAnswerSynthesis(data []byte) error {
-	synthesisOnce.Do(func() {
-		raw, err := AnswerSynthesisSchemaBytes("")
-		if err != nil {
-			synthesisErr = err
-			return
-		}
-		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-		if err != nil {
-			synthesisErr = err
-			return
-		}
-		compiler := jsonschema.NewCompiler()
-		compiler.AssertFormat()
-		compiler.UseLoader(offlineLoader{})
-		if err = compiler.AddResource("urn:insonic:answer-synthesis", doc); err != nil {
-			synthesisErr = err
-			return
-		}
-		synthesisSchema, synthesisErr = compiler.Compile("urn:insonic:answer-synthesis")
-	})
-	if synthesisErr != nil {
+	return validateSynthesis(data, synthesisSchema)
+}
+
+// ValidateOllamaAnswerSynthesis checks the native generation shape before
+// Insonic attaches source references and validates their citation semantics.
+func ValidateOllamaAnswerSynthesis(data []byte) error {
+	return validateSynthesis(data, ollamaSynthesisSchema)
+}
+
+func validateSynthesis(data []byte, loadSchema func() (*jsonschema.Schema, error)) error {
+	schema, err := loadSchema()
+	if err != nil {
 		return contracts.Fail("operation_failed")
 	}
 	if err := contracts.ValidateJSON(data); err != nil {
@@ -126,5 +160,5 @@ func ValidateAnswerSynthesis(data []byte) error {
 	if err != nil {
 		return inputError(err)
 	}
-	return inputError(synthesisSchema.Validate(doc))
+	return inputError(schema.Validate(doc))
 }

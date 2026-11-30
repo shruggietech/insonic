@@ -202,6 +202,7 @@ func BackupPublications(snap Snapshot) ([]Publication, error) {
 		}
 	}
 	selected := map[string]bool{}
+	requiredPublications := map[string]bool{}
 	requiredArtifacts := map[string]bool{}
 	excluded := map[string]bool{}
 	add := func(raw json.RawMessage) error {
@@ -217,9 +218,31 @@ func BackupPublications(snap Snapshot) ([]Publication, error) {
 	for _, c := range snap.Records.Cleanups {
 		excluded[c.ID] = true
 	}
+	originals := map[string][]originalSourceIdentity{}
+	for _, o := range snap.Records.OriginalOccurrences {
+		p, ok := byID[o.PublicationID]
+		if !ok || p.Kind != "original-source" || p.State != "available" {
+			return nil, contracts.Fail("conflict")
+		}
+		originals[o.MediaID] = append(originals[o.MediaID], originalSourceIdentity{Digest: p.Digest, Size: p.Size})
+		reports, e := PublicationIDs(o.ReportPublicationIDs)
+		if e != nil {
+			return nil, e
+		}
+		for _, id := range append(reports, o.PublicationID) {
+			selected[id] = true
+			requiredPublications[id] = true
+		}
+	}
 	for _, entry := range snap.Records.Library {
-		if entry.Mode != "copy" || entry.SourceLocator != "" {
+		if entry.Mode != "copy" {
 			return nil, contracts.Fail("unsupported_capability")
+		}
+		if entry.SourceLocator != "" {
+			if !hasManagedHTTPBackupSource(entry, byID, originals[entry.ID]) {
+				return nil, contracts.Fail("unsupported_capability")
+			}
+			requiredPublications[*entry.OriginalPublicationID] = true
 		}
 		if entry.OriginalPublicationID != nil {
 			selected[*entry.OriginalPublicationID] = true
@@ -270,7 +293,12 @@ func BackupPublications(snap Snapshot) ([]Publication, error) {
 		if requiredArtifacts[p.ArtifactID] {
 			selected[p.ID] = true
 		}
-		if p.State == "available" && !excluded[p.ID] && p.Kind != "mapped-audio" && p.Kind != "speaker-clip" && p.Kind != "derived-manifest" && p.Kind != "subtitle-source" && p.Kind != "inference-preparation" && p.Kind != "processing-window" {
+		switch p.Kind {
+		case "original-source", "mapped-audio", "speaker-clip", "derived-manifest", "subtitle-source", "inference-preparation", "processing-window":
+			// These bytes travel only when selected by their owning records.
+			continue
+		}
+		if p.State == "available" && !excluded[p.ID] {
 			selected[p.ID] = true
 		}
 	}
@@ -280,13 +308,34 @@ func BackupPublications(snap Snapshot) ([]Publication, error) {
 		if !ok || p.State != "available" {
 			return nil, contracts.Fail("conflict")
 		}
-		if excluded[id] && !requiredArtifacts[p.ArtifactID] {
+		if excluded[id] && !requiredArtifacts[p.ArtifactID] && !requiredPublications[id] {
 			continue
 		}
 		out = append(out, p)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
+}
+
+func hasManagedHTTPBackupSource(entry LibraryEntry, byID map[string]Publication, originals []originalSourceIdentity) bool {
+	location, err := contracts.SourceURL(entry.SourceLocator)
+	if err != nil || location.String() != entry.SourceLocator || (location.Scheme != "http" && location.Scheme != "https") || entry.OriginalPublicationID == nil {
+		return false
+	}
+	canonical, ok := byID[*entry.OriginalPublicationID]
+	if !ok || canonical.State != "available" || canonical.Kind != "canonical-audio" || canonical.Digest != entry.Digest || canonical.Size != entry.Size {
+		return false
+	}
+	source, err := canonicalOriginalIdentity(entry.Facts)
+	if err != nil || source == nil {
+		return false
+	}
+	for _, original := range originals {
+		if original == *source {
+			return true
+		}
+	}
+	return false
 }
 
 // PinBackup binds all exact manifest publications in one catalog transaction.

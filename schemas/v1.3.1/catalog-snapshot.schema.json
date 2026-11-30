@@ -83,7 +83,8 @@
         9,
         10,
         11,
-        12
+        12,
+        13
       ]
     },
     "digest": {
@@ -98,6 +99,60 @@
       "additionalProperties": false,
       "description": "Typed Records record with scoped associations.",
       "properties": {
+        "original_occurrences": {
+          "type": "array",
+          "description": "Immutable original-input occurrences and their independently retained capture evidence.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "common.schema.json#/$defs/uuid",
+                "description": "Workspace-scoped original occurrence identity."
+              },
+              "media_id": {
+                "$ref": "common.schema.json#/$defs/uuid",
+                "description": "Associated media entry identity."
+              },
+              "publication_id": {
+                "$ref": "common.schema.json#/$defs/uuid",
+                "description": "Verified exact retained-original publication identity."
+              },
+              "filename": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "Original filename without its local directory."
+              },
+              "source_locator": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional stable nonsecret remote source locator."
+              },
+              "report_publication_ids": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "common.schema.json#/$defs/uuid"
+                },
+                "description": "Accepted capture-report publications associated with this input occurrence."
+              },
+              "dates": {
+                "type": "object",
+                "description": "Observed and selected dates from this intake, independent of later edits."
+              }
+            },
+            "required": [
+              "id",
+              "media_id",
+              "publication_id",
+              "filename",
+              "report_publication_ids",
+              "dates"
+            ]
+          }
+        },
         "processing_plans": {
           "description": "Frozen content-free processing plans. Ready checkpoints remain reusable across work attempts only while the source, current document, and plan identity still match.",
           "type": [
@@ -2482,6 +2537,32 @@
   "title": "Portable catalog snapshot",
   "type": "object",
   "allOf": [
+    {
+      "if": {
+        "properties": {
+          "catalog_schema": {
+            "type": "integer",
+            "maximum": 12,
+            "description": "Historical catalog versions precede retained original occurrences."
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "records": {
+            "type": "object",
+            "description": "Historical portable record collections.",
+            "properties": {
+              "original_occurrences": {
+                "type": "array",
+                "maxItems": 0,
+                "description": "Historical snapshots cannot introduce retained original occurrence authority."
+              }
+            }
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {

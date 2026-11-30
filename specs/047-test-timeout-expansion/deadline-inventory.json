@@ -221,6 +221,7 @@
         "internal/catalog/library_proof_test.go",
         "internal/catalog/library_test.go",
         "internal/catalog/model_import_proof_test.go",
+        "internal/catalog/originals_test.go",
         "internal/catalog/outbox_test.go",
         "internal/catalog/prior_evidence_test.go",
         "internal/catalog/processing_window_work_test.go",
@@ -246,6 +247,7 @@
         "internal/process/liveness_windows_test.go",
         "internal/process/process_test.go",
         "internal/process/startup_test.go",
+        "internal/process/stream_test.go",
         "internal/process/timing_test.go",
         "internal/process/tree_test.go",
         "internal/processing/config_test.go",
@@ -346,6 +348,7 @@
         "internal/app/query_runner.go",
         "internal/app/worker_readiness.go",
         "internal/app/workers.go",
+        "internal/artifact/export.go",
         "internal/artifact/s3.go",
         "internal/artifact/service.go",
         "internal/assistance/assistance.go",
@@ -669,6 +672,12 @@
         2.5
       ],
       "reason": "Real Capture and original combined deadline run under virtual time; controlled actual helper readiness and release are observed separately. Expiry remains short without scheduler-speed assumptions or deadline resets."
+    },
+    {
+      "file": "internal/process/stream_test.go",
+      "symbol": "TestStreamDrainsChildTailAcrossBackpressureAfterExit",
+      "seconds": 1.5,
+      "reason": "Deliberate consumer pause after verified child exit exceeds the inherited os/exec copier wait; not a product deadline or successful-execution allowance."
     },
     {
       "file": "internal/graph/arcade_test.go",

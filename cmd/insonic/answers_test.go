@@ -66,3 +66,24 @@ func TestGroundedAnswerHumanSummary(t *testing.T) {
 		t.Fatal(out, err)
 	}
 }
+
+func TestGroundedAnswerHumanCitationShowsExactSource(t *testing.T) {
+	old := operatorContext
+	t.Cleanup(func() { operatorContext = old })
+	operatorContext.Path = []string{"answers", "show"}
+	recordingID := contracts.ID()
+	answer := map[string]any{
+		"kind": "grounded-answer", "id": contracts.ID(), "package_id": contracts.ID(),
+		"answer": map[string]any{"state": "complete", "claims": []any{map[string]any{
+			"id": "c1", "kind": "quote", "support": "supported", "text": "The original is ready.",
+			"citations": []any{map[string]any{"evidence_id": "cue:evidence", "quote": "The original is ready.",
+				"reference": map[string]any{"recording_id": recordingID, "cue_id": "cue-7",
+					"source": map[string]any{"start_us": "9007199254740993", "end_us": "9007199254741000"}}}},
+		}}},
+	}
+	out, err := renderHuman(contracts.Response{Result: map[string]any{"accepted": true, "freshness": "current", "answer": answer}})
+	if err != nil || !strings.Contains(out, "recording "+recordingID+", cue cue-7") ||
+		!strings.Contains(out, "9007199254740993 to 9007199254741000 µs") || !strings.Contains(out, "Quote: The original is ready.") {
+		t.Fatal(out, err)
+	}
+}
