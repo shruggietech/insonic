@@ -2,6 +2,7 @@
 package library
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -144,10 +145,8 @@ func (s *Service) duplicateIntakeEvidence(ctx context.Context, work catalog.Work
 			}
 		}
 		if p.Digest == source.digest && p.Size == source.size {
-			if json.Unmarshal(entry.Metadata, &bundle.Metadata) != nil {
-				return bundle, nil, contracts.Fail("operation_failed")
-			}
-			return bundle, occurrence.ReportPublicationIDs, nil
+			bundle, err = s.retainedIntakeCapture(ctx, occurrence.ReportPublicationIDs, source)
+			return bundle, occurrence.ReportPublicationIDs, err
 		}
 	}
 	// An older entry's current report may have been refreshed from its
@@ -170,6 +169,34 @@ func (s *Service) duplicateIntakeEvidence(ctx context.Context, work catalog.Work
 		return bundle, nil, err
 	}
 	return bundle, marshal([]string{reportID}), nil
+}
+
+func (s *Service) retainedIntakeCapture(ctx context.Context, rawIDs json.RawMessage, source stagedOriginal) (captureBundle, error) {
+	reports, err := catalog.PublicationIDs(rawIDs)
+	if err != nil {
+		return captureBundle{}, err
+	}
+	for _, id := range reports {
+		report, err := s.Catalog.Publication(ctx, id)
+		if err != nil {
+			return captureBundle{}, err
+		}
+		if report.State != "available" || report.Kind != "media-metadata-report" {
+			return captureBundle{}, contracts.Fail("conflict")
+		}
+		var data bytes.Buffer
+		if _, err = s.Artifacts.CopyVerified(ctx, id, &data); err != nil {
+			return captureBundle{}, err
+		}
+		var bundle captureBundle
+		if strict(data.Bytes(), &bundle) != nil {
+			return captureBundle{}, contracts.Fail("operation_failed")
+		}
+		if bundle.SourceDigest == source.digest && bundle.SourceSize == source.size {
+			return bundle, nil
+		}
+	}
+	return captureBundle{}, contracts.Condition("conflict", "original_source_identity")
 }
 
 func withOriginal(out ItemResult, original *catalog.OriginalOccurrence) ItemResult {

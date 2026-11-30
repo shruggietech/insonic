@@ -6,7 +6,6 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/shruggietech/insonic/internal/contracts"
@@ -29,11 +28,17 @@ func Stream(ctx context.Context, spec Spec, output io.Writer) (CaptureResult, er
 	command.Dir, command.Env, command.Stdin = spec.Directory, childEnvironment(spec), spec.Input
 	command.WaitDelay = time.Second
 	Hide(command, false)
-	stdout := &streamWriter{writer: output, cancel: cancel}
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		return result, contracts.Fail("operation_failed")
+	}
+	defer stdout.Close()
 	stderr := &bounded{limit: spec.MaxOutput, cancel: cancel}
-	command.Stdout, command.Stderr = stdout, stderr
+	command.Stderr = stderr
 	tree, err := startTree(command)
 	if err != nil {
+		// Windows job setup can fail before Cmd.Start takes ownership.
+		command.Stdout.(io.Closer).Close()
 		return result, contracts.Fail("operation_failed")
 	}
 	result.Started = true
@@ -44,9 +49,18 @@ func Stream(ctx context.Context, spec Spec, output io.Writer) (CaptureResult, er
 		select {
 		case <-ctx.Done():
 			tree.Kill()
+			stdout.Close()
 		case <-finished:
 		}
 	}()
+	// Drain our stdout pipe before Wait can close it. A decoder can exit with
+	// valid tail bytes while the consumer is paused for inference. WaitDelay
+	// still bounds os/exec's owned stdin and stderr copiers.
+	_, copyErr := io.Copy(output, stdout)
+	copyFailed := copyErr != nil && ctx.Err() == nil
+	if copyErr != nil {
+		cancel()
+	}
 	err = command.Wait()
 	close(finished)
 	<-supervised
@@ -54,7 +68,7 @@ func Stream(ctx context.Context, spec Spec, output io.Writer) (CaptureResult, er
 	if command.ProcessState != nil {
 		result.ExitCode = command.ProcessState.ExitCode()
 	}
-	if stdout.failure() != nil {
+	if copyFailed {
 		return result, contracts.Fail("operation_failed")
 	}
 	if stderr.exceeded {
@@ -76,27 +90,3 @@ func Stream(ctx context.Context, spec Spec, output io.Writer) (CaptureResult, er
 	}
 	return result, nil
 }
-
-type streamWriter struct {
-	writer io.Writer
-	cancel context.CancelFunc
-	mu     sync.Mutex
-	err    error
-}
-
-func (w *streamWriter) Write(p []byte) (int, error) {
-	n, err := w.writer.Write(p)
-	if n < len(p) && err == nil {
-		err = io.ErrShortWrite
-	}
-	if err != nil {
-		w.mu.Lock()
-		if w.err == nil {
-			w.err = err
-		}
-		w.mu.Unlock()
-		w.cancel()
-	}
-	return n, err
-}
-func (w *streamWriter) failure() error { w.mu.Lock(); defer w.mu.Unlock(); return w.err }

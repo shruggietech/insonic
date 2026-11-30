@@ -52,13 +52,26 @@ class WorkerTests(unittest.TestCase):
     def test_word_end_intersection_keeps_native_text_with_bounded_timing(self):
         worker = load("processing_word_end", "processing-worker.py")
         segment = {"start": 0, "end": 1.08, "text": "world", "words": [{"start": 0.5, "end": 1.08, "word": "world"}]}
-        result = worker.recognition_result([segment], 1000000, intersect_whisper_end=True)
+        result = worker.recognition_result([segment], 1000000, pinned_whisper=True)
         self.assertEqual(result["segments"][0]["words"][0]["end_us"], 1000000)
         self.assertEqual(result["segments"][0]["words"][0]["text"], "world")
         self.assertIn("whisper_word_end_intersected_decoded_media", [d["code"] for d in result["diagnostics"]])
         segment["words"][0]["end"] = 1.4
-        with self.assertRaises(worker.WorkerError):
-            worker.recognition_result([segment], 1000000, intersect_whisper_end=True)
+        result = worker.recognition_result([segment], 1000000, pinned_whisper=True)
+        self.assertNotIn("words", result["segments"][0])
+        self.assertIn("whisper_word_timing_unavailable", [d["code"] for d in result["diagnostics"]])
+
+    def test_local_whisper_uses_segment_evidence_when_optional_word_times_disagree(self):
+        worker = load("processing_whisper_disagreement", "processing-worker.py")
+        segment = {"start": 0.4, "end": 0.9, "text": "First second",
+                   "words": [{"start": 0.14, "end": 0.6, "word": "First"},
+                             {"start": 0.62, "end": 0.8, "word": " second"}]}
+        with self.assertRaisesRegex(worker.WorkerError, "invalid_engine_output"):
+            worker.recognition_result([segment], 1000000)
+        result = worker.recognition_result([segment], 1000000, pinned_whisper=True)
+        self.assertEqual(result["segments"], [{"start_us": 400000, "end_us": 900000, "text": "First second"}])
+        self.assertEqual(result["diagnostics"], [{"code": "whisper_word_timing_unavailable", "count": 1}])
+        self.assertIn("First second", result["srt"])
 
     def test_window_words_reject_out_of_bounds_evidence(self):
         worker = load("processing_bad_words", "processing-worker.py")
@@ -360,13 +373,13 @@ class WorkerTests(unittest.TestCase):
     def test_whisper_end_overhang_is_explicit_bounded_and_not_generic(self):
         worker = load("processing_whisper_boundary", "processing-worker.py")
         segment = {"start": 5.36, "end": 8.08, "text": "observed final segment"}
-        result = worker.recognition_result([segment], 8000000, intersect_whisper_end=True)
+        result = worker.recognition_result([segment], 8000000, pinned_whisper=True)
         self.assertIn("00:00:05,360 --> 00:00:08,000", result["srt"])
         self.assertEqual(result["diagnostics"], [{"code": "whisper_end_intersected_decoded_media", "count": 1, "value": 0.08}])
         with self.assertRaises(worker.WorkerError): worker.recognition_result([segment], 8000000)
         for start, end in ((0, 8.250001), (8, 8.08), (-0.01, 1), (1, float('inf'))):
             with self.assertRaises(worker.WorkerError):
-                worker.recognition_result([{"start": start, "end": end, "text": "invalid"}], 8000000, intersect_whisper_end=True)
+                worker.recognition_result([{"start": start, "end": end, "text": "invalid"}], 8000000, pinned_whisper=True)
 
     def test_source_origin_is_exact_and_conservatively_projected(self):
         worker = load("processing_source_clock", "processing-worker.py")

@@ -24,12 +24,18 @@ All notable changes to this project will be documented here. The format follows 
   length in the catalog and keep ID-based object keys for publication and
   recovery. Temporary stage and redundant native subtitle retirement remain
   part of admission.
+- Catalog schema 13 upgrades existing schema 12 libraries in place. An
+  earlier executable requires a compatible pre-upgrade catalog or backup.
 
 ### Fixed
 
 - Keep recognized words when the pinned diarizer has no usable training
   embeddings and returns its empty-cluster placeholder. Mark speaker
   clustering unresolved for that interval and leave the speaker unknown.
+- Preserve validated Whisper segment text and timing when an optional
+  word interval disagrees with its enclosing segment.
+- Drain decoder output before waiting on a finished process so normal
+  inference backpressure cannot truncate the last audio window.
 
 ## [1.3.1] - 2026-11-08
 
