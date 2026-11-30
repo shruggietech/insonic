@@ -71,10 +71,10 @@ func (s *Store) answerBytes(expression string) string {
 
 // Bound payloads before they leave the database. The window runs over an
 // already row-limited projection, never over all transcript text in the library.
-func (s *Store) answerRows(ctx context.Context, tx *sql.Tx, query string, args []any, maxBytes int) (out []map[string]string, rowsRead, bytesRead int, limited bool, err error) {
+func (s *Store) answerRows(ctx context.Context, reader recordReader, query string, args []any, maxBytes int) (out []map[string]string, rowsRead, bytesRead int, limited bool, err error) {
 	q := "WITH candidates AS (" + query + "), sized AS (SELECT ord,raw," + s.answerBytes("raw") + " AS bytes FROM candidates) SELECT CASE WHEN SUM(bytes) OVER (ORDER BY ord ROWS UNBOUNDED PRECEDING)<=? THEN raw ELSE NULL END FROM sized ORDER BY ord"
 	args = append(args, maxBytes)
-	rows, err := tx.QueryContext(ctx, s.query(q), args...)
+	rows, err := reader.QueryContext(ctx, s.query(q), args...)
 	if err != nil {
 		return nil, 0, 0, false, err
 	}
@@ -206,11 +206,6 @@ func (s *Store) AnswerCandidates(ctx context.Context, request AnswerPageRequest)
 			return out, contracts.Fail("invalid_request")
 		}
 	}
-	tx, err := s.identityRead(ctx)
-	if err != nil {
-		return out, sanitize(err)
-	}
-	defer tx.Rollback()
 	cid := s.evidenceJSONText("c.value", "id")
 	ordinal := s.evidenceOrdinal("c")
 	mapping := s.answerObject("local", "m.local_speaker_id", "speaker", "m.speaker_id", "revision", "m.revision", "speaker_revision", "p.revision", "speaker_state", "p.state", "speaker_name", "p.name")
@@ -269,7 +264,9 @@ func (s *Store) AnswerCandidates(ctx context.Context, request AnswerPageRequest)
 	}
 	q += " ORDER BY r.id," + ordinal + " LIMIT ?"
 	args = append(args, request.Limit)
-	values, n, b, limited, err := s.answerRows(ctx, tx, q, args, request.MaxBytes)
+	// One SELECT supplies the whole page from a read snapshot. An explicit
+	// SQLite transaction would reserve the writer and delay work lease renewal.
+	values, n, b, limited, err := s.answerRows(ctx, s.db, q, args, request.MaxBytes)
 	out.Rows = n
 	out.Bytes = b
 	if err != nil {
@@ -299,7 +296,7 @@ func (s *Store) AnswerCandidates(ctx context.Context, request AnswerPageRequest)
 		raw, _ := json.Marshal(cursor)
 		out.Next = base64.RawURLEncoding.EncodeToString(raw)
 	}
-	return out, sanitize(tx.Commit())
+	return out, nil
 }
 
 func answerRawArray(raw string) ([]json.RawMessage, error) {

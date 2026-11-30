@@ -32,6 +32,7 @@ All notable changes to this project will be documented here. The format follows 
 
 ### Fixed
 
+- Read each answer-evidence page without reserving the SQLite writer, so concurrent work can renew its lease during retrieval.
 - Keep recognized words when the pinned diarizer has no usable training
   embeddings and returns its empty-cluster placeholder. Mark speaker
   clustering unresolved for that interval and leave the speaker unknown.
