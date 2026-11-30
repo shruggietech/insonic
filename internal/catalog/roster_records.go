@@ -18,8 +18,9 @@ type Roster struct {
 	Members     []Speaker `json:"members"`
 }
 type AdmissionElection struct {
-	ReplaceAudio           bool     `json:"replace_audio"`
-	ExpectedRosterRevision int64    `json:"expected_roster_revision"`
-	RosterPolicy           string   `json:"roster_policy,omitempty"`
-	SpeakerIDs             []string `json:"speaker_ids"`
+	ReplaceAudio           bool                `json:"replace_audio"`
+	ExpectedRosterRevision int64               `json:"expected_roster_revision"`
+	RosterPolicy           string              `json:"roster_policy,omitempty"`
+	SpeakerIDs             []string            `json:"speaker_ids"`
+	Original               *OriginalOccurrence `json:"original,omitempty"`
 }

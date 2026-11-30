@@ -24,6 +24,16 @@ func refreshLeaseSuite(t *testing.T, s *Service, expire bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Retire the prior refresh report. Intake reports belong to the occurrence
+	// ledger and stay readable even after the current report advances.
+	if value.(ImportResult).Items[0].OriginalOccurrenceID != "" {
+		request := RefreshRequest{MediaID: entry.ID}
+		work = claimLibraryWork(t, db, "media.refresh", request)
+		entry, err = s.Refresh(ctx, work, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	old, err := catalog.PublicationIDs(entry.ReportPublicationIDs)
 	if err != nil || len(old) == 0 {
 		t.Fatal("missing reports", err)

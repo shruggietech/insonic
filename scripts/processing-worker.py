@@ -3,7 +3,7 @@
 """Explicit offline local inference worker. Importing this file loads no engine."""
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from fractions import Fraction
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import hashlib
 import importlib.metadata
 import json
@@ -408,6 +408,47 @@ def guard_pyannote_embeddings(pipeline, torch, np):
     return minimum
 
 
+@contextmanager
+def observe_vbx_training(clustering, vbx_type):
+    shapes = []
+    if type(clustering) is not vbx_type:
+        yield shapes
+        return
+    original = clustering.filter_embeddings
+
+    def observed(*args, **kwargs):
+        filtered = original(*args, **kwargs)
+        shapes.append(filtered[0].shape)
+        return filtered
+
+    clustering.filter_embeddings = observed
+    try:
+        yield shapes
+    finally:
+        clustering.filter_embeddings = original
+
+
+def pyannote_diarization_result(output, duration_us, training_shapes, dimension, np):
+    embeddings = getattr(output, "speaker_embeddings", None)
+    if embeddings is not None:
+        if embeddings.ndim != 2 or embeddings.shape[1] != dimension or dimension < 1:
+            raise WorkerError("invalid_embedding")
+        if not np.isfinite(embeddings).all():
+            # Pinned VBx assigns every chunk to cluster zero when its filter
+            # returns no training vectors. The empty centroid is not evidence
+            # for those speaker assignments or for silence.
+            if training_shapes == [(0, dimension)] and embeddings.shape == (1, dimension) and np.isnan(embeddings).all():
+                return {"turns": [], "no_speech": False,
+                        "diagnostics": [{"code": "speaker_clustering_unresolved", "count": 1}],
+                        "provenance": {"turn_count": 0, "quality_diagnostics_enabled": True}}
+            raise WorkerError("invalid_embedding")
+    turns, padding_diagnostics = intersect_pyannote_media(
+        ((turn.start, turn.end, str(label)) for turn, _, label in output.speaker_diarization.itertracks(yield_label=True)), duration_us)
+    result = diarization_result(turns, duration_us)
+    result["diagnostics"].extend(padding_diagnostics)
+    return result
+
+
 def _peak_memory():
     if os.name == "nt":
         import ctypes
@@ -519,16 +560,13 @@ def run_selected(request, native):
             diagnostics = [{"code": "embedding_short_clip_excluded", "count": skipped}] if skipped else []
             result = {key: vectors if key == "vectors" else vectors[0], "diagnostics": diagnostics, "provenance": {"input_count": len(paths)}}
         else:
+            from pyannote.audio.pipelines.clustering import VBxClustering
+
             options = {key: request[key] for key in ("min_speakers", "max_speakers") if request.get(key)}
-            with torch.inference_mode():
+            with observe_vbx_training(pipeline.clustering, VBxClustering) as training_shapes, torch.inference_mode():
                 output = pipeline({"waveform": audio, "sample_rate": rate}, **options)
-            turns, padding_diagnostics = intersect_pyannote_media(((turn.start, turn.end, str(label)) for turn, _, label in output.speaker_diarization.itertracks(yield_label=True)), duration_us)
-            result = diarization_result(turns, duration_us)
+            result = pyannote_diarization_result(output, duration_us, training_shapes, pipeline._embedding.dimension, np)
             result["provenance"]["batch_size"] = request.get("batch_size", 1)
-            result["diagnostics"].extend(padding_diagnostics)
-            embeddings = getattr(output, "speaker_embeddings", None)
-            if embeddings is not None and not np.isfinite(embeddings).all():
-                raise WorkerError("invalid_embedding")
         result["provenance"].update(embedding_minimum_samples=minimum,
                                      model_boundary_policy="Community-1 frame/media intersection;discard zero-overlap padding;max250ms overlapping overhang;diagnose each change")
     with Path(request["audio_path"]).open("rb") as source:

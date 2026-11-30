@@ -114,20 +114,22 @@ type RefreshRequest struct {
 	RequestDigest string           `json:"request_digest,omitempty"`
 }
 type ItemResult struct {
-	Selection         *ImportSelection `json:"selection,omitempty"`
-	Notices           []string         `json:"notices,omitempty"`
-	RecordingRevision int64            `json:"recording_revision,omitempty"`
-	DocumentDigest    string           `json:"document_digest,omitempty"`
-	Ordinal           int              `json:"ordinal"`
-	MediaID           string           `json:"media_id,omitempty"`
-	Digest            string           `json:"digest,omitempty"`
-	State             string           `json:"state"`
-	CaptureState      string           `json:"capture_state,omitempty"`
-	DateState         string           `json:"date_state,omitempty"`
-	DateUnresolved    bool             `json:"date_unresolved,omitempty"`
-	SubtitleState     string           `json:"subtitle_state,omitempty"`
-	Error             string           `json:"error,omitempty"`
-	QueuedJobIDs      []string         `json:"queued_job_ids"`
+	Selection            *ImportSelection `json:"selection,omitempty"`
+	Notices              []string         `json:"notices,omitempty"`
+	RecordingRevision    int64            `json:"recording_revision,omitempty"`
+	DocumentDigest       string           `json:"document_digest,omitempty"`
+	Ordinal              int              `json:"ordinal"`
+	MediaID              string           `json:"media_id,omitempty"`
+	Digest               string           `json:"digest,omitempty"`
+	State                string           `json:"state"`
+	CaptureState         string           `json:"capture_state,omitempty"`
+	DateState            string           `json:"date_state,omitempty"`
+	DateUnresolved       bool             `json:"date_unresolved,omitempty"`
+	SubtitleState        string           `json:"subtitle_state,omitempty"`
+	OriginalOccurrenceID string           `json:"original_occurrence_id,omitempty"`
+	OriginalPreservation string           `json:"original_preservation,omitempty"`
+	Error                string           `json:"error,omitempty"`
+	QueuedJobIDs         []string         `json:"queued_job_ids"`
 }
 type ImportResult struct {
 	Items            []ItemResult `json:"items"`

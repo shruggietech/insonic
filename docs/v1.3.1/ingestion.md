@@ -2,7 +2,7 @@
 
 ## A definite import workflow
 
-Import accepts local audio/video, a batch manifest or an acquisition adapter's output. New admission stores canonical audio in the configured artifact store. Existing copied/reference media remains readable; new reference admission reports an explicit unsupported request. `--preset` selects a saved import preset by UUID or exact name, applying its destination, date options and optional saved pipeline before queueing. Missing, deleted, ambiguous or incompatible selections fail with a diagnostic; they never silently fall back. A configured batch runs without approving every file or stage.
+Import accepts local audio/video, a batch manifest or an acquisition adapter's output. New admission stores a verified exact original and canonical audio in the configured artifact store. Existing copied/reference media remains readable. New reference admission reports an explicit unsupported request. `--preset` selects a saved import preset by UUID or exact name, applying its destination, date options and optional saved pipeline before queueing. Missing, deleted, ambiguous or incompatible selections fail with a diagnostic. A configured batch runs without approving every file or stage.
 
 Capture metadata from the original bytes as soon as a stable readable source is available, before transcoding, resampling, remuxing, stripping tags or producing a proxy. For remote sources, retain available acquisition metadata before download and extract embedded metadata from the downloaded original before transformation. A source that has already lost metadata cannot have those missing fields reconstructed as facts.
 
@@ -96,7 +96,16 @@ To elect processing, save a usable [pipeline](pipelines.md), then set its return
 
 EXIF is one supported metadata family; audio/video can also carry XMP, ID3, RIFF/BWF, QuickTime and other container tags. Capture all available families, container-level tags and per-stream facts, rather than requiring every file to contain EXIF. [ExifTool](https://github.com/exiftool/exiftool/blob/master/README) is the default embedded-metadata extractor; [ffprobe](https://ffmpeg.org/ffprobe.html) supplies complementary container, stream and codec facts. Release packages pin these tools and include their licensing notices.
 
-Persist the current raw extractor report and separate typed normalized observations. A refresh replaces the current computed metadata and physically retires superseded reports after active materialization leases are released. Keep canonical audio and the current document source envelope; preserve owner-owned input files. Preserve tag group/path, duplicate instance, original value, units, precision and warnings. ExifTool JSON can suppress identical tag names unless instance-qualified groups are requested; the extraction contract must retain duplicates and structured values. [Official extraction documentation](https://github.com/exiftool/exiftool/blob/master/html/exiftool_pod.html) describes these options. Unknown fields remain in captured reports when available. A retired original cannot supply fields omitted by an extractor; bounded capture reports its coverage rather than reconstructing missing facts. Report truncation and coverage explicitly.
+Persist the current raw extractor report and separate typed normalized
+observations. A refresh replaces the current computed metadata. Intake
+reports stay linked to original occurrences and later superseded reports
+can retire after active materialization leases are released. Preserve tag
+group/path, duplicate instance, original value, units, precision and
+warnings. ExifTool JSON can suppress identical tag names unless
+instance-qualified groups are requested. The extraction contract retains
+duplicates and structured values. Unknown fields remain in captured reports
+when available. Bounded capture reports its coverage and truncation.
+[Official extraction documentation](https://github.com/exiftool/exiftool/blob/master/html/exiftool_pod.html)
 
 For a readable legacy local reference, retain the extracted report and available metadata payload artifacts immediately even though media stays outside managed storage. Later source loss leaves those captured observations intact; it cannot guarantee recovery of an unparsed field that existed only in the missing original. State that availability limit, and use canonical managed admission for durable audio.
 
@@ -154,7 +163,7 @@ Example:
 }
 ```
 
-Per-item output reports media ID, byte identity, metadata capture state, date selection/assumptions and queued job IDs. Repeated admission reuses matching immutable bytes/reports while retaining explicit entry creation and metadata revisions. A date correction creates a new owner observation and selection revision and preserves the current raw report. Calendar controls consume this selected state. It does not change original tags, rewrite a transcript or rerun recognition.
+Per-item output reports media ID, byte identity, metadata capture state, date selection and queued job IDs. A preserved input reports its original occurrence ID and verification state. An identical renamed input reuses its verified original within the elected bin and records the new name and date evidence without queuing redundant processing for the existing recording. An unchanged request replay returns the same occurrence. A date correction creates a new owner observation and selection revision and preserves the current raw report. Calendar controls consume this selected state.
 
 Import and refresh return a durable `work_id`. A batch with failed admissions
 has failed work state and retains

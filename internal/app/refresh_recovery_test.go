@@ -58,6 +58,20 @@ func TestNativeRefreshDeferredCleanupRecoversOnRuntimeRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The original intake report is retained by the occurrence. Exercise
+	// startup cleanup with the obsolete report of a subsequent refresh.
+	queued = realRequest(a, "media.refresh", entry.ID, library.Options{})
+	if queued.Error != nil {
+		t.Fatal(queued.Error)
+	}
+	work = awaitWork(t, a, queued.Result.(map[string]any)["work_id"].(string))
+	if work.State != "succeeded" {
+		t.Fatal("initial refresh failed", work.Error)
+	}
+	entry, err = a.Catalog.Library(ctx, entry.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ids, err := catalog.PublicationIDs(entry.ReportPublicationIDs)
 	if err != nil || len(ids) == 0 {
 		t.Fatal("missing reports", err)

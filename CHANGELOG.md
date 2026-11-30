@@ -4,11 +4,32 @@ All notable changes to this project will be documented here. The format follows 
 
 ## [Unreleased]
 
+### Added
+
+- Preserve byte-exact inputs on media import, reuse verified original
+  objects within an elected storage bin, and retain each occurrence's
+  filename, capture report and date observations. Inspect or export originals
+  through the CLI and retain them in self-contained backups.
+
 ### Changed
 
 - 2026-11-08: Publish v1.3.1 from reviewed merged source, promote its matching documentation and independently verify all ten public files, the complete deployed site and eight sampled browser layouts. Retain fresh packaged seven-case answer proof and original deployment recovery evidence.
 - 2026-11-20: Adopt the Workflowy maintainer skill and project opt-in for
   project lookup, working notes and handoffs through the connected Desktop MCP.
+
+### Decisions
+
+- 2026-11-29: Amend constitution principle III to preserve exact originals
+  independently of current playback audio. Deduplicate by digest and byte
+  length in the catalog and keep ID-based object keys for publication and
+  recovery. Temporary stage and redundant native subtitle retirement remain
+  part of admission.
+
+### Fixed
+
+- Keep recognized words when the pinned diarizer has no usable training
+  embeddings and returns its empty-cluster placeholder. Mark speaker
+  clustering unresolved for that interval and leave the speaker unknown.
 
 ## [1.3.1] - 2026-11-08
 

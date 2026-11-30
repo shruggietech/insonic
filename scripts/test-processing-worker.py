@@ -5,6 +5,7 @@ import qualification_timing as timing
 import importlib.util
 import io
 import json
+import math
 import os
 from pathlib import Path
 import struct
@@ -93,6 +94,63 @@ class WorkerTests(unittest.TestCase):
             failure = RuntimeError("Kernel size can't be greater than actual input size")
             with self.assertRaisesRegex(worker.WorkerError, "invalid_embedding"):
                 worker.guard_pyannote_embeddings(pipeline, torch, None)
+
+    def test_only_exact_vbx_empty_training_fallback_leaves_speakers_unresolved(self):
+        worker = load("processing_vbx_fallback", "processing-worker.py")
+        calls = []
+
+        class VBx:
+            def filter_embeddings(self, value):
+                calls.append(value)
+                return SimpleNamespace(shape=(0, 2)), (), ()
+
+        clustering = VBx()
+        original = clustering.filter_embeddings
+        with worker.observe_vbx_training(clustering, VBx) as shapes:
+            filtered = clustering.filter_embeddings("once")
+            self.assertEqual(filtered[0].shape, (0, 2))
+        self.assertEqual(shapes, [(0, 2)])
+        self.assertEqual(calls, ["once"])
+        self.assertEqual(clustering.filter_embeddings, original)
+
+        def all_values(array, test):
+            return SimpleNamespace(all=lambda: all(test(value) for value in array.values))
+
+        np = SimpleNamespace(isfinite=lambda array: all_values(array, math.isfinite),
+                             isnan=lambda array: all_values(array, math.isnan))
+        nan = float("nan")
+        output = SimpleNamespace(
+            speaker_embeddings=SimpleNamespace(ndim=2, shape=(1, 2), values=(nan, nan)),
+            speaker_diarization=SimpleNamespace(itertracks=lambda **_: self.fail("fabricated fallback turns reached projection")),
+        )
+        result = worker.pyannote_diarization_result(output, 1000000, shapes, 2, np)
+        self.assertEqual(result["turns"], [])
+        self.assertFalse(result["no_speech"])
+        self.assertEqual(result["diagnostics"], [{"code": "speaker_clustering_unresolved", "count": 1}])
+        for observed in ([], [(1, 2)], [(0, 3)], [(0, 2), (0, 2)]):
+            with self.assertRaisesRegex(worker.WorkerError, "^invalid_embedding$"):
+                worker.pyannote_diarization_result(output, 1000000, observed, 2, np)
+        for shape, values in (((1, 2), (nan, 1.0)), ((1, 2), (nan, float("inf"))),
+                              ((2, 2), (nan, nan, nan, nan)), ((1, 1), (0.5,))):
+            output.speaker_embeddings = SimpleNamespace(ndim=2, shape=shape, values=values)
+            with self.assertRaisesRegex(worker.WorkerError, "^invalid_embedding$"):
+                worker.pyannote_diarization_result(output, 1000000, shapes, 2, np)
+
+    def test_vbx_finite_output_and_empty_silence_keep_normal_diarization(self):
+        worker = load("processing_vbx_normal", "processing-worker.py")
+        np = SimpleNamespace(isfinite=lambda array: SimpleNamespace(all=lambda: True))
+        output = SimpleNamespace(
+            speaker_embeddings=SimpleNamespace(ndim=2, shape=(1, 2)),
+            speaker_diarization=SimpleNamespace(itertracks=lambda **_: [(SimpleNamespace(start=0, end=0.5), None, "voice")]),
+        )
+        result = worker.pyannote_diarization_result(output, 1000000, [(1, 2)], 2, np)
+        self.assertEqual(result["turns"], [{"label": "voice", "start_us": 0, "end_us": 500000}])
+        self.assertFalse(result["no_speech"])
+        output.speaker_embeddings.shape = (0, 2)
+        output.speaker_diarization.itertracks = lambda **_: []
+        result = worker.pyannote_diarization_result(output, 1000000, [], 2, np)
+        self.assertTrue(result["no_speech"])
+        self.assertIn({"code": "no_speech", "count": 1}, result["diagnostics"])
 
     def test_real_worker_path_silence_keeps_execution_device_without_accepting_words(self):
         worker = load("processing_silence_execution", "processing-worker.py")

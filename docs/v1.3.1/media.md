@@ -8,7 +8,18 @@ New imports capture original metadata and subtitles before storing canonical aud
 
 Canonicalization means format standardization. It does not elect loudness adjustment, denoising, enhancement, upsampling, channel mixing or silence removal. Model-specific mono PCM preparation and browser previews are disposable derivatives. Original digests and rational track-clock maps remain provenance alongside the canonical byte identity.
 
-Owner-owned input files remain untouched. New managed storage retains canonical audio, captured source facts and one current embedded Cue JSON document when a transcript is selected. It does not retain the original video, a redundant native subtitle file or the original local input locator. Accepted work replaces its item input with a receipt-bound marker, so retry can reconcile after the inputs are removed. Stable nonsecret remote acquisition locators remain provenance; credentials remain external references. Legacy copied/reference entries remain readable and relocatable. New reference-mode admission is unsupported. Audio replacement is explicitly elected on a stable recording; format changes alone do not require bulk conversion of pre-release media.
+Owner-owned input files remain untouched. New managed storage retains the
+verified byte-exact original, canonical audio, captured source facts and one
+current embedded Cue JSON document when a transcript is selected. Exact
+copies can share an original object while retaining distinct names and date
+observations. Playback uses canonical audio. Accepted work replaces the local
+input locator with a receipt-bound marker, so retry can reconcile after the
+inputs are removed. Stable nonsecret remote acquisition locators remain
+provenance and credentials remain external references. Legacy copied/reference
+entries remain readable and relocatable. New reference-mode admission is
+unsupported. Audio replacement keeps the recording ID and prior original
+occurrences. Temporary input and redundant native subtitle artifacts follow
+the existing cleanup policy.
 
 Never edit an accepted asset in place. Content hashes identify bytes; stable entry IDs retain metadata and processing history. Hash equality supports deduplication, while titles and durations are comparison leads rather than identity proof. [Import, metadata and dates](ingestion.md) defines admission and date policy.
 
@@ -41,13 +52,20 @@ Store media-relative integer microseconds internally; convert to Cueson's intege
 
 Keep recording time, publication time, retrieval time, import time and processing time separate. Recording dates support earliest/latest bounds, precision, time zone, basis and supporting source. File modification time does not become recording time. Unknown dates remain unknown and appear in the timeline's undated group. A derived file inherits its relationship to the original clock, not a newly invented recording date.
 
-An import-supplied timestamp without a zone uses the captured local timezone by default, with UTC/IANA/offset overrides. Current embedded observations and owner date selections remain distinct records. Refresh replaces computed metadata and retires the superseded reports; date correction preserves owner observations and the current source report. Date-only input retains its precision; corrections update calendar placement without altering media-relative timing or the original metadata. See the complete [date policy](ingestion.md#origination-dates-and-timezones).
+An import-supplied timestamp without a zone uses the captured local timezone
+by default, with UTC/IANA/offset overrides. Current embedded observations
+and owner date selections remain distinct records. Refresh replaces computed
+metadata and keeps occurrence-owned intake reports. Date correction
+preserves owner observations and the current source report. Date-only input
+retains its precision. Corrections update calendar placement without
+altering media-relative timing or the original metadata.
+[Date policy](ingestion.md#origination-dates-and-timezones)
 
 Transcript admission names an existing recording by UUID or unambiguous exact title, or accompanies a new media item. Explicit input wins over embedded alternatives. Supplied document timing remains authoritative; admission does not silently offset, scale or replace it. Native bytes remain recoverable from the embedded Cueson source envelope.
 
 ## Retention and export
 
-Canonical audio, captured source facts and accepted current evidence are durable. Legacy originals remain available under their existing references. Disposable decode caches are regenerable. Downloaded base models use digest-verified workspace artifact storage and exact manifests, independently of trained speaker model lineage. Trained speaker model versions and checkpoints use durable workspace artifact storage. A deletion presents affected entries/files and distinguishes removing an index entry from deleting managed bytes; an explicit deletion action can proceed without a separate repeated approval dialog. Referenced external files are never deleted by removing a library entry.
+Canonical audio, captured source facts and accepted current evidence are durable. Original occurrences pin their exact byte publications and the metadata reports captured on intake. Inspect names and availability with `insonic media originals MEDIA_ID`, then recover a verified original with `insonic media export-original OCCURRENCE_ID DESTINATION`. The export requires a fresh destination. Older entries can have no retained exact copy even when their canonical audio is available. An ordinary re-import can attach a copy when the original digest and size match. Disposable decode caches are regenerable. Downloaded base models use digest-verified workspace artifact storage and exact manifests, independently of trained speaker model lineage. Trained speaker model versions and checkpoints use durable workspace artifact storage. Referenced external files are never deleted by removing a library entry.
 
 A portable workspace export includes a manifest, content-addressed managed assets or explicit missing external references, current raw metadata and selected date observations, one current embedded document per recording, external speaker/term catalogs, reference-only segment/dataset/model lineage, pipeline definitions and evidence metadata. Model binaries and corpus clips can be included or left as explicit remote/missing artifact references according to export options. It excludes credentials. Import validates portable paths and identities; it cannot rely on the exporting machine's absolute paths or provider credentials.
 

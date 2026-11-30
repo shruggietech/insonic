@@ -171,7 +171,7 @@ func humanRetrieval(b *humanBuffer, root map[string]any) {
 	// Existing read commands retain every operand/filter/input path when replayed.
 	read := op == "doctor" || op == "search" || strings.HasPrefix(op, "timeline ")
 	switch op {
-	case "query run", "query native", "query explain", "query validate", "query services", "query assistance-show", "graph capabilities", "media metadata", "media raw", "recordings mappings", "recordings cues", "speakers select", "speakers diagnostics":
+	case "query run", "query native", "query explain", "query validate", "query services", "query assistance-show", "graph capabilities", "media metadata", "media raw", "media originals", "recordings mappings", "recordings cues", "speakers select", "speakers diagnostics":
 		read = true
 	}
 	for _, suffix := range []string{" show", " list", " inspect", " readiness", " results", " history", " capture", " document", " defaults", " catalog", " services", " location"} {
@@ -353,7 +353,7 @@ func humanOrdinaryPaging(b *humanBuffer, root map[string]any) {
 	op := strings.Join(operatorContext.Path, " ")
 	if next, ok := root["next_id"].(string); ok && contracts.ValidID(next) {
 		switch op {
-		case "media list", "models list", "models base list", "work list":
+		case "media list", "media originals", "models list", "models base list", "work list":
 			humanExactField(b, "Next ID", next)
 			humanExactField(b, "Next page", humanContinuationCommand("--after", next))
 		case "pipelines list", "speakers list", "terms list", "models alias list", "models source list", "models dataset list", "models speaker list":

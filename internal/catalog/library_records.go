@@ -25,6 +25,18 @@ type LibraryEntry struct {
 	ReportPublicationIDs  json.RawMessage `json:"report_publication_ids"`
 	Revision              int64           `json:"revision"`
 }
+
+// OriginalOccurrence binds one admitted input to its exact retained bytes and
+// capture evidence. Multiple occurrences may share the same publication.
+type OriginalOccurrence struct {
+	ID                   string          `json:"id"`
+	MediaID              string          `json:"media_id"`
+	PublicationID        string          `json:"publication_id"`
+	Filename             string          `json:"filename"`
+	SourceLocator        string          `json:"source_locator,omitempty"`
+	ReportPublicationIDs json.RawMessage `json:"report_publication_ids"`
+	Dates                json.RawMessage `json:"dates"`
+}
 type BaseModelInstall struct {
 	ID             string          `json:"id"`
 	Name           string          `json:"name"`

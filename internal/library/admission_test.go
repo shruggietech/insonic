@@ -316,19 +316,19 @@ type admissionFault struct {
 	failed  bool
 }
 
-func (f *admissionFault) CommitAdmission(ctx context.Context, w catalog.Work, ordinal int, expected int64, e catalog.LibraryEntry, r *catalog.Recording, result ...json.RawMessage) (catalog.LibraryEntry, *catalog.Recording, error) {
+func (f *admissionFault) CommitElectedAdmission(ctx context.Context, w catalog.Work, ordinal int, expected int64, e catalog.LibraryEntry, r *catalog.Recording, election catalog.AdmissionElection, result ...json.RawMessage) (catalog.LibraryEntry, *catalog.Recording, error) {
 	if !f.failed {
 		f.failed = true
 		if !f.unknown {
 			return e, r, contracts.Fail("unavailable")
 		}
-		current, document, err := f.Catalog.CommitAdmission(ctx, w, ordinal, expected, e, r, result...)
+		current, document, err := f.Catalog.CommitElectedAdmission(ctx, w, ordinal, expected, e, r, election, result...)
 		if err == nil {
 			return current, document, contracts.Fail("unavailable")
 		}
 		return current, document, err
 	}
-	return f.Catalog.CommitAdmission(ctx, w, ordinal, expected, e, r, result...)
+	return f.Catalog.CommitElectedAdmission(ctx, w, ordinal, expected, e, r, election, result...)
 }
 func TestNativeAdmissionUnknownCommitAndCandidateRetry(t *testing.T) {
 	tools := nativeTools(t)

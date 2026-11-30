@@ -63,6 +63,9 @@ type Catalog interface {
 	ResolveSpeakers(context.Context, []string) ([]string, error)
 	MutateRoster(context.Context, string, string, int64, string, []string) (Roster, error)
 	CommitElectedAdmission(context.Context, Work, int, int64, LibraryEntry, *Recording, AdmissionElection, ...json.RawMessage) (LibraryEntry, *Recording, error)
+	OriginalOccurrences(context.Context, string) ([]OriginalOccurrence, error)
+	OriginalOccurrence(context.Context, string) (OriginalOccurrence, error)
+	FindRetainedOriginal(context.Context, string, int64, string, int64) (Publication, bool, error)
 	GraphTarget() string
 	EnqueueGraphRebuild(context.Context, string) (Receipt, error)
 	AdvanceOutboxGeneration(context.Context, string, int64, time.Duration) error
@@ -115,6 +118,7 @@ type Catalog interface {
 	CommitLibrary(context.Context, Work, LibraryEntry) (LibraryEntry, error)
 	CommitAdmission(context.Context, Work, int, int64, LibraryEntry, *Recording, ...json.RawMessage) (LibraryEntry, *Recording, error)
 	SkipAdmission(context.Context, Work, int, json.RawMessage) error
+	SkipAdmissionWithOriginal(context.Context, Work, int, json.RawMessage, OriginalOccurrence) error
 	AcceptedAdmissionWork(context.Context, string, int) (json.RawMessage, bool, error)
 	UpdateLibrary(context.Context, string, int64, LibraryEntry) (LibraryEntry, error)
 	BaseModel(context.Context, string) (BaseModelInstall, error)

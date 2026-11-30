@@ -111,19 +111,32 @@ func ApplyDiarizationQuality(r DiarizationResult, durationUS int64, config *Qual
 	if config != nil {
 		c = *config
 	}
-	diagnostics, e := Quality(r.Turns, durationUS, c)
-	if e != nil {
-		return DiarizationResult{}, e
-	}
 	keep := []Diagnostic{}
+	unresolved := false
 	for _, d := range r.Diagnostics {
 		switch d.Code {
 		case "speech_coverage_fraction", "overlap_fraction", "short_turns", "no_speech", "speech_coverage_below_threshold", "overlap_above_threshold":
 			continue
+		case "speaker_clustering_unresolved":
+			if unresolved || len(r.Turns) != 0 || r.NoSpeech || d.Count != 1 || d.Value != nil {
+				return DiarizationResult{}, contracts.Fail("invalid_engine_output")
+			}
+			unresolved = true
 		}
 		keep = append(keep, d)
 	}
-	r.Diagnostics = append(keep, diagnostics...)
+	if unresolved {
+		if ValidateQuality(c) != nil || durationUS < 0 {
+			return DiarizationResult{}, contracts.Fail("invalid_request")
+		}
+	} else {
+		diagnostics, e := Quality(r.Turns, durationUS, c)
+		if e != nil {
+			return DiarizationResult{}, e
+		}
+		keep = append(keep, diagnostics...)
+	}
+	r.Diagnostics = keep
 	if r.Provenance == nil {
 		r.Provenance = map[string]any{}
 	}

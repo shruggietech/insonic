@@ -23,6 +23,18 @@ func (s *Store) finishProcessingMigration(ctx context.Context, tx *sql.Tx) error
 			return sanitize(err)
 		}
 	}
+	return s.finishOriginalMigration(ctx, tx)
+}
+
+func (s *Store) finishOriginalMigration(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, domainNamed("OriginalOccurrences").ddl()); err != nil {
+		return sanitize(err)
+	}
+	for _, q := range originalOccurrenceIndexes {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return sanitize(err)
+		}
+	}
 	if _, err := s.exec(ctx, tx, "UPDATE catalog_schema SET version=?,digest=? WHERE singleton=1", SchemaVersion, migrationDigest()); err != nil {
 		return sanitize(err)
 	}

@@ -186,10 +186,15 @@ func code(e error) string {
 
 type libraryLookup struct {
 	source, content map[string]catalog.LibraryEntry
+	originals       map[string]map[string]catalog.LibraryEntry
+	originalKeys    map[string]string
 }
 
 func newLibraryLookup(entries []catalog.LibraryEntry) *libraryLookup {
-	k := &libraryLookup{source: map[string]catalog.LibraryEntry{}, content: map[string]catalog.LibraryEntry{}}
+	k := &libraryLookup{
+		source: map[string]catalog.LibraryEntry{}, content: map[string]catalog.LibraryEntry{},
+		originals: map[string]map[string]catalog.LibraryEntry{}, originalKeys: map[string]string{},
+	}
 	for _, entry := range entries {
 		k.remember(entry)
 	}
@@ -204,6 +209,35 @@ func (k *libraryLookup) remember(entry catalog.LibraryEntry) {
 	if _, ok := k.content[key]; !ok {
 		k.content[key] = entry
 	}
+	// Different originals can produce identical canonical audio. Index the
+	// source clock's byte identity independently, including replaced entries.
+	if previous := k.originalKeys[entry.ID]; previous != "" {
+		delete(k.originals[previous], entry.ID)
+		if len(k.originals[previous]) == 0 {
+			delete(k.originals, previous)
+		}
+		delete(k.originalKeys, entry.ID)
+	}
+	if entry.Mode != "copy" {
+		return
+	}
+	var identity struct {
+		Canonical *struct {
+			Digest string `json:"source_digest"`
+			Size   int64  `json:"source_size"`
+		} `json:"canonical"`
+	}
+	if json.Unmarshal(entry.Facts, &identity) != nil {
+		return
+	}
+	if identity.Canonical != nil {
+		key = contentKey(identity.Canonical.Digest, identity.Canonical.Size, entry.Mode)
+	}
+	if k.originals[key] == nil {
+		k.originals[key] = map[string]catalog.LibraryEntry{}
+	}
+	k.originals[key][entry.ID] = entry
+	k.originalKeys[entry.ID] = key
 }
 func (s *Service) admitLegacy(ctx context.Context, work catalog.Work, ordinal int, item Item, options Options, known *libraryLookup) (out ItemResult, returned error) {
 	entryID := DerivedID(work.ID, "media-"+strconv.Itoa(ordinal))

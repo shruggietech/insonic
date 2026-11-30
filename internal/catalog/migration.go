@@ -37,6 +37,7 @@ var domains = []domainTable{
 	{"context_term", "Terms", "id", "CHECK(revision>0 AND state IN ('active','inactive'))", []string{"speaker_id:speaker:id", "alias_id:speaker_alias:id"}},
 	{"current_pipeline", "Pipelines", "id", "CHECK(revision>0 AND preset IN ('local','connected','custom'))", nil},
 	{"library_entry", "Library", "id", "CHECK (revision>0 AND size>=0), CHECK (duration_us IS NULL OR duration_us>=0), CHECK (mode IN ('copy','reference'))", []string{"id:media_entry:id", "asset_id:media_asset:id"}},
+	{"original_occurrence", "OriginalOccurrences", "id", "", []string{"media_id:library_entry:id"}},
 	{"recording_roster", "Rosters", "id", "CHECK (revision>0)", []string{"id:library_entry:id"}},
 	{"roster_member", "RosterMembers", "id", "CHECK (revision>0), UNIQUE (workspace_id,recording_id,speaker_id)", []string{"recording_id:recording_roster:id", "speaker_id:speaker:id"}},
 	{"current_recording", "Recordings", "id", "CHECK (revision>0 AND source_revision>0), CHECK (state IN ('ready','no-speech','no-timed-subtitles','untranscribed'))", []string{"id:library_entry:id"}},
@@ -187,7 +188,8 @@ func migrationStatements() []string {
 	for _, d := range domains {
 		out = append(out, d.ddl())
 	}
-	return append(out, artifactDDL, artifactIndexDDL, "CREATE INDEX IF NOT EXISTS speaker_mapping_person ON speaker_mapping(workspace_id,speaker_id,recording_id)", "CREATE INDEX IF NOT EXISTS context_term_speaker ON context_term(workspace_id,speaker_id,id)", "CREATE INDEX IF NOT EXISTS speaker_alias_owner ON speaker_alias(workspace_id,speaker_id,id)")
+	out = append(out, artifactDDL, artifactIndexDDL, "CREATE INDEX IF NOT EXISTS speaker_mapping_person ON speaker_mapping(workspace_id,speaker_id,recording_id)", "CREATE INDEX IF NOT EXISTS context_term_speaker ON context_term(workspace_id,speaker_id,id)", "CREATE INDEX IF NOT EXISTS speaker_alias_owner ON speaker_alias(workspace_id,speaker_id,id)")
+	return append(out, originalOccurrenceIndexes...)
 }
 func legacyMigrationDigest() string {
 	h := sha256.Sum256([]byte(strings.Join(legacyMigrationStatements(), "\n")))
@@ -242,6 +244,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	var digest string
 	e = tx.QueryRowContext(ctx, "SELECT version,digest FROM catalog_schema WHERE singleton=1").Scan(&version, &digest)
 	if e == nil {
+		if version == 12 && digest == historicalV12Digest {
+			return s.finishOriginalMigration(ctx, tx)
+		}
 		if version == 11 && digest == historicalV11Digest() {
 			return s.finishProcessingMigration(ctx, tx)
 		}
@@ -428,6 +433,10 @@ func validateRecord(value any) error {
 		}
 	case LibraryEntry:
 		if !validLibrary(r) || r.Revision < 1 {
+			return contracts.Fail("invalid_request")
+		}
+	case OriginalOccurrence:
+		if !validOriginalOccurrence(r) {
 			return contracts.Fail("invalid_request")
 		}
 	case BaseModelInstall:

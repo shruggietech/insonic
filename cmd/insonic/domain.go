@@ -432,6 +432,24 @@ func parseDomain(args []string) (string, string, json.RawMessage, error) {
 	if group != "media" {
 		return fail()
 	}
+	if command == "originals" && len(positional) == 1 && contracts.ValidID(positional[0]) && flagsAllowed(f, "--after", "--limit") {
+		if len(f.seen) == 0 {
+			return operation, positional[0], nil, nil
+		}
+		data, err := payload(struct {
+			After string `json:"after_id,omitempty"`
+			Limit int    `json:"limit,omitempty"`
+		}{f.after, f.limit})
+		return operation, positional[0], data, err
+	}
+	if command == "export-original" && len(positional) == 2 && positional[1] != "" && contracts.ValidID(positional[0]) && len(f.seen) == 0 {
+		destination, err := filepath.Abs(positional[1])
+		if err != nil {
+			return fail()
+		}
+		data, err := payload(map[string]string{"destination": destination})
+		return operation, positional[0], data, err
+	}
 	if command == "list" && len(positional) == 0 && len(f.seen) == 0 {
 		return operation, "", nil, nil
 	}

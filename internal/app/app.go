@@ -426,6 +426,10 @@ func (a *App) DispatchContext(ctx context.Context, req contracts.Request) contra
 			result, err = a.speakerDiscoveryDispatch(ctx, req)
 		} else if strings.HasPrefix(req.Operation, "answers.") {
 			result, err = a.answersDispatch(ctx, req)
+		} else if req.Operation == "media.originals" {
+			result, err = a.mediaOriginals(ctx, req)
+		} else if req.Operation == "media.export-original" {
+			result, err = a.exportOriginal(ctx, req)
 		} else if contracts.ExploreOperation(req.Operation) {
 			result, err = a.exploreDispatch(req)
 		} else if contracts.DesktopOperation(req.Operation) {

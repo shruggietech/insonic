@@ -56,6 +56,8 @@
         "media.show",
         "media.metadata",
         "media.raw",
+        "media.originals",
+        "media.export-original",
         "media.refresh",
         "media.set-origin",
         "media.relocate",
@@ -698,6 +700,8 @@
               "media.show",
               "media.metadata",
               "media.raw",
+              "media.originals",
+              "media.export-original",
               "media.refresh",
               "media.set-origin",
               "media.relocate",
@@ -854,6 +858,73 @@
                 "minimum": 1,
                 "maximum": 100,
                 "description": "Maximum entries, default100."
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "media.originals",
+            "description": "List retained source occurrences for a recording."
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "item_id"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Bounded retained source occurrence page for the selected recording.",
+            "additionalProperties": false,
+            "properties": {
+              "after_id": {
+                "$ref": "common.schema.json#/$defs/uuid",
+                "description": "Exclusive occurrence UUID cursor."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "description": "Maximum occurrences, default 100."
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "media.export-original",
+            "description": "Export verified bytes for a retained source occurrence."
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "item_id",
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Verified export for the occurrence selected by item_id.",
+            "additionalProperties": false,
+            "required": [
+              "destination"
+            ],
+            "properties": {
+              "destination": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Absolute fresh destination file. Its parent directory must already exist."
               }
             }
           }

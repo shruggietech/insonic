@@ -63,7 +63,15 @@ func humanGroundedSummary(b *humanBuffer, fields, p map[string]any) bool {
 			}
 			cite, ok := raw.(map[string]any)
 			if ok {
-				b.line("Source: %s", humanValue(cite["evidence_id"]))
+				if ref, ok := cite["reference"].(map[string]any); ok {
+					b.line("Source: recording %s, cue %s", humanValue(ref["recording_id"]), humanValue(ref["cue_id"]))
+					if source, ok := ref["source"].(map[string]any); ok {
+						b.line("Source interval: %s to %s µs", humanValue(source["start_us"]), humanValue(source["end_us"]))
+					}
+					b.line("Quote: %s", humanValue(cite["quote"]))
+				} else {
+					b.line("Source: %s", humanValue(cite["evidence_id"]))
+				}
 			}
 		}
 	}

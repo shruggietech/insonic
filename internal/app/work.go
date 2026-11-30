@@ -396,6 +396,9 @@ func domainRequestValid(req contracts.Request) bool {
 	if req.JobID != "" || req.DurationMS != 0 || req.AfterGeneration != 0 {
 		return false
 	}
+	if req.Operation == "media.originals" || req.Operation == "media.export-original" {
+		return contracts.ValidID(req.ItemID) && (req.Operation == "media.originals" || len(req.Data) > 0)
+	}
 	list := req.Operation == "media.list" || req.Operation == "models.list" || req.Operation == "work.list"
 	input := req.Operation == "media.import" || req.Operation == "models.register" || req.Operation == "models.acquire" || strings.HasPrefix(req.Operation, "credentials.")
 	update := req.Operation == "media.refresh" || req.Operation == "media.set-origin" || req.Operation == "media.relocate"

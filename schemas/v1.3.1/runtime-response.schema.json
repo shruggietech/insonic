@@ -34,6 +34,18 @@
       "type": "object",
       "description": "Operation-specific workspace, diagnostic or attempt result. Resolved credentials are excluded.",
       "properties": {
+        "original_occurrence_id": {
+          "$ref": "common.schema.json#/$defs/uuid",
+          "description": "Retained source occurrence accepted for a successful import item."
+        },
+        "original_preservation": {
+          "enum": ["available", "unavailable", "verified"],
+          "description": "Retained-original catalog availability or verified acceptance for an import item. An older recording can have no retained original."
+        },
+        "occurrence_id": {
+          "$ref": "common.schema.json#/$defs/uuid",
+          "description": "Exact retained source occurrence exported to a new file."
+        },
         "model_selections": {
           "type": "array",
           "items": {
