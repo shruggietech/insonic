@@ -8,6 +8,7 @@ import (
 	"github.com/shruggietech/insonic/internal/assistance"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -94,6 +95,74 @@ func TestAnswerSynthesisNoRerouteAndSourceFence(t *testing.T) {
 	calls = 0
 	if _, err := a.synthesizeAnswer(ctx, p, c, nil); err == nil || calls != 0 {
 		t.Fatal("cancelled inference", calls, err)
+	}
+}
+
+func TestOllamaAnswerSynthesisUsesCatalogCitationAuthority(t *testing.T) {
+	a, p, c := answerSynthesisApp(t)
+	c.Provider.Adapter = "ollama"
+	expected, err := answers.SynthesisInput(p, nil)
+	if err != nil || len(expected.Evidence) == 0 {
+		t.Fatal("missing visible evidence", err)
+	}
+	item := expected.Evidence[0]
+	for _, rejected := range []string{"unknown evidence", "invented quote"} {
+		t.Run(rejected, func(t *testing.T) {
+			calls := 0
+			a.AnswerFixture = func(_ context.Context, in assistance.Request, _ assistance.Config) (assistance.Generated, error) {
+				calls++
+				var input struct {
+					Contract string                       `json:"contract"`
+					Evidence []map[string]json.RawMessage `json:"evidence"`
+				}
+				if json.Unmarshal(in.Context, &input) != nil || input.Contract != answers.OllamaSynthesisContract ||
+					len(input.Evidence) == 0 || len(input.Evidence[0]["reference"]) != 0 || in.Prompt != ollamaAnswerInstruction {
+					t.Fatal("Ollama received a full reference or the wrong generation contract")
+				}
+				evidenceID, quote := item.ID, item.Text
+				if calls == 1 {
+					if rejected == "unknown evidence" {
+						evidenceID = strings.Repeat("a", 64)
+					} else {
+						quote = "a quote that was never visible to the model"
+					}
+				}
+				raw, err := json.Marshal(map[string]any{
+					"version": contracts.Version, "package_id": p.ID, "state": "partial",
+					"claims": []any{map[string]any{
+						"id": "quote", "kind": "quote", "text": quote, "support": "supported",
+						"citations": []any{map[string]any{"evidence_id": evidenceID, "quote": quote}},
+					}},
+				})
+				return assistance.Generated{Raw: raw, ObservedRoute: "local"}, err
+			}
+			out, err := a.synthesizeAnswer(context.Background(), p, c, nil)
+			if err != nil || calls != 2 || len(out.Attempts) != 2 || out.Attempts[0].Reason != "citation_authority" || out.Attempts[1].Outcome != "validated" {
+				t.Fatal("unexpected native validation", calls, out.Attempts, err)
+			}
+			citation := out.Answer.Claims[0].Citations[0]
+			if !reflect.DeepEqual(citation.Reference, item.Reference) || citation.EvidenceID != item.ID || citation.Quote != item.Text {
+				t.Fatal("citation did not resolve to its exact visible source")
+			}
+		})
+	}
+
+	p.Request.Provider = synthesisProvider(c)
+	p.Request.Provider.PromptContract = answers.SynthesisContract
+	a.AnswerFixture = func(_ context.Context, in assistance.Request, _ assistance.Config) (assistance.Generated, error) {
+		if in.Prompt != answerInstruction {
+			t.Fatal("frozen older election changed its generation contract")
+		}
+		envelope, err := fixtureAnswer(in)
+		if err != nil {
+			return assistance.Generated{}, err
+		}
+		raw, err := json.Marshal(envelope)
+		return assistance.Generated{Raw: raw, ObservedRoute: "local"}, err
+	}
+	out, err := a.synthesizeAnswer(context.Background(), p, c, nil)
+	if err != nil || out.Provider != p.Request.Provider || len(out.Attempts) != 1 || out.Attempts[0].Outcome != "validated" {
+		t.Fatal("frozen older election failed", out.Attempts, err)
 	}
 }
 

@@ -36,6 +36,8 @@ All notable changes to this project will be documented here. The format follows 
   word interval disagrees with its enclosing segment.
 - Drain decoder output before waiting on a finished process so normal
   inference backpressure cannot truncate the last audio window.
+- Resolve native Ollama citation IDs to authoritative catalog references
+  in Insonic. Validate each model quote against its visible source cue.
 
 ## [1.3.1] - 2026-11-08
 
