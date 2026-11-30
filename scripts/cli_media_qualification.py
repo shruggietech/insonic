@@ -131,11 +131,30 @@ def qualify(invoke, supplied, workspace, executable, environment, version, *, pr
             or (after_invalid['revision'], after_invalid['digest']) != (before_invalid['revision'], before_invalid['digest'])):
         raise ValueError('Transcript command queued media replacement or changed canonical audio')
 
-    # A normal raw reader must not turn a committed refresh into failed work.
+    # Intake reports remain pinned by their original occurrence after refresh.
     identity = records[0]
-    leases = invoke(['media', 'raw', identity])['result']
+    intake = invoke(['media', 'originals', identity])['result']
+    original = invoke(['media', 'show', identity])['result']
+    if (intake['original_preservation'] != 'available' or len(intake['items']) != 1
+            or intake['items'][0]['media_id'] != identity or intake['items'][0]['filename'] != stereo.name
+            or intake['items'][0]['report_publication_ids'] != original['report_publication_ids']
+            or not original['report_publication_ids']):
+        raise ValueError('Original occurrence did not bind the source intake report')
+    occurrence = intake['items'][0]
+    pinned_reports = set(occurrence['report_publication_ids'])
+    queued = invoke(['media', 'refresh', identity, '--no-pipeline'])['result']
+    completed = invoke(['work', 'wait', queued['work_id']])['result']
     before = invoke(['media', 'show', identity])['result']
+    if completed['state'] != 'succeeded' or before['revision'] <= original['revision']:
+        raise ValueError('Initial refresh did not replace the current capture')
+
+    # A normal raw reader must not turn a committed refresh into failed work.
+    # Lease the refresh-generated report, whose lifetime is not tied to intake.
+    leases = invoke(['media', 'raw', identity])['result']
     try:
+        leased_reports = {lease['publication_id'] for lease in leases}
+        if not leased_reports or leased_reports & pinned_reports or leased_reports != set(before['report_publication_ids']):
+            raise ValueError('Deferred-retirement fixture did not lease the current refreshed report')
         queued = invoke(['media', 'refresh', identity, '--no-pipeline'])['result']
         completed = invoke(['work', 'wait', queued['work_id']])['result']
         accepted = invoke(['media', 'show', identity])['result']
@@ -156,6 +175,15 @@ def qualify(invoke, supplied, workspace, executable, environment, version, *, pr
     for lease in leases:
         if invoke(['artifacts', 'show', lease['publication_id']])['result']['state'] != 'retired':
             raise ValueError('Deferred report cleanup did not finish after lease release')
+    for publication in pinned_reports:
+        if invoke(['artifacts', 'show', publication])['result']['state'] != 'available':
+            raise ValueError('Refresh lost the report pinned by original intake')
+    if invoke(['media', 'originals', identity])['result'] != intake:
+        raise ValueError('Refresh changed accepted original occurrence history')
+    exported = directory / 'verified-original.wav'
+    invoke(['media', 'export-original', occurrence['id'], exported])
+    if exported.read_bytes() != stereo.read_bytes():
+        raise ValueError('Refresh changed the recoverable original bytes')
 
     payload = texts['srt'].encode('utf-8')
     class Handler(BaseHTTPRequestHandler):
@@ -209,4 +237,5 @@ def qualify(invoke, supplied, workspace, executable, environment, version, *, pr
             raise ValueError('Owned transcript fixture server did not stop')
     return {'issues': [140, 141, 142, 143, 145], 'state': 'passed', 'playback_cases': 3,
             'embedded_formats': list(texts), 'transcript_manifest_items': 2, 'media_manifest_rejection': 'passed', 'failures': failures,
+            'original_intake_retention': 'passed', 'refreshed_report_retirement': 'passed',
             'elapsed_seconds': round(time.monotonic() - started, 3)}
