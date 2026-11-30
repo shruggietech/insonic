@@ -309,6 +309,8 @@ func playbackMIME(entry catalog.LibraryEntry) string {
 			return "audio/mpeg"
 		case "mka":
 			return "audio/x-matroska"
+		case "wav":
+			return "audio/wav"
 		default:
 			return "application/octet-stream"
 		}

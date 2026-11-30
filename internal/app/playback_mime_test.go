@@ -10,7 +10,7 @@ import (
 )
 
 func TestPlaybackMIMEUsesCanonicalBytesBeforeSourceObservations(t *testing.T) {
-	for _, tc := range []struct{ format, want string }{{"flac", "audio/flac"}, {"mp3", "audio/mpeg"}, {"mka", "audio/x-matroska"}, {"unknown", "application/octet-stream"}} {
+	for _, tc := range []struct{ format, want string }{{"flac", "audio/flac"}, {"mp3", "audio/mpeg"}, {"mka", "audio/x-matroska"}, {"wav", "audio/wav"}, {"unknown", "application/octet-stream"}} {
 		t.Run(tc.format, func(t *testing.T) {
 			facts, _ := json.Marshal(library.Facts{Canonical: &library.Canonical{Format: tc.format}, Extension: ".wav"})
 			for _, metadata := range []json.RawMessage{json.RawMessage(`{"mime_resolution":{"preferred_mime_type":"audio/x-wav"}}`), json.RawMessage(`{"mime_resolution":{"preferred_mime_type":"video/mp4"}}`), nil, json.RawMessage(`{`)} {

@@ -11,7 +11,7 @@ All notable changes to this project will be documented here. The format follows 
   filename, capture report and date observations. Inspect or export originals
   through the CLI and retain them in self-contained backups.
 - Support `INSONIC_S3_ACCESSKEY` and `INSONIC_S3_SECRETKEY` as a required pair in S3 environment authentication. Existing `AWS_*` credentials work when both Insonic variables are unset.
-- Accept archived occurrence names and expected source byte identities in media manifests. Refuse changed inputs before accepting an occurrence. Support elementary AMR's sample-zero clock and larger local Cue JSON documents.
+- Accept archived occurrence names and expected source byte identities in media manifests. Refuse changed inputs before accepting an occurrence. Support elementary AMR's sample-zero clock, exact float WAV playback copies, and larger local Cue JSON documents.
 - Import accepted assertions against the current recording and cue IDs with a durable request and retained source provenance.
 - Register explicitly selected local model directories for offline acquisition and accept the text and JSON vocabulary formats used by faster-whisper models.
 

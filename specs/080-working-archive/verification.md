@@ -5,6 +5,7 @@
 - The provider-backed proving batch exported the exact legacy AMR bytes and retained all named copies. A second recording retained its exact current cues, accepted assertions and speaker mappings. The native lease decoded playback bytes at an imported cue's source timestamp.
 - The elected object route authenticated using the Insonic environment pair. Unsigned reads of a generated probe object were denied for both supported addressing forms.
 - The local data checks include source-identity mismatch, named occurrence replay, stale evidence revisions, invalid cue references, and a larger exact Cue JSON document. The 32 MiB document bound is separate from the existing child-process output and HTTP acquisition bounds.
+- A single-track float WAV rejected during bulk admission imported in an isolated Windows library after packet-copy support was added. The exact original export, playback sample hash, accepted cue fields and source clock matched. A generated 48 kHz fixture checked packet hashes and timestamps.
 - Live migration exposed a paged assertion receipt and a SQLite writer conflict during answer retrieval. The paged receipt regression checks all source assertion IDs across three result pages. The SQLite regression checks that a candidate read sees the last committed revision while another transaction holds the writer, then sees the new revision after commit. The local two-family request reached synthesis on its first work generation with the read fix.
 
 ## Generated dialogue
