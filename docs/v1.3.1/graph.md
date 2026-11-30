@@ -121,7 +121,7 @@ Required tests use supplied current cues and deterministic extraction replies, r
 
 Use `insonic evidence import MEDIA_ID --input FILE --request-id UUID --json` to bring accepted assertions into a current Cue JSON document. The file identifies its `expected_revision` and `document_digest`, and contains an `assertions` array. Each assertion supplies an existing `source_id`, exact `source_text`, normalized claim fields and the destination `cue_ids` that support it. `source_modality` can retain the original label alongside the normalized value. Import verifies reference and revision fidelity and queues work without contacting a provider.
 
-Wait for that work and keep its source-to-Insonic assertion IDs in the transfer receipt. The default `expected_extraction_revision` of `0` requires an empty assertion set. To replace the current set, explicitly supply its observed extraction revision. The current assertions and their provenance travel in a self-contained backup.
+Wait for that work and keep its source-to-Insonic assertion IDs in the transfer receipt. For a paged result, run `work results WORK_ID --after-ordinal 0 --limit 100` and continue from `next_ordinal`. The default `expected_extraction_revision` of `0` requires an empty assertion set. To replace the current set, explicitly supply its observed extraction revision. The current assertions and their provenance travel in a self-contained backup.
 
 ## Configured query assistance
 

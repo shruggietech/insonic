@@ -22,6 +22,18 @@ type evidenceImportWork struct {
 	Input   evidenceImportInput `json:"input"`
 }
 
+type evidenceImportReference struct {
+	SourceID    string `json:"source_id"`
+	AssertionID string `json:"assertion_id"`
+}
+
+type evidenceImportResult struct {
+	MediaID        string                    `json:"media_id"`
+	State          string                    `json:"state"`
+	AssertionCount int                       `json:"assertion_count"`
+	AssertionIDs   []evidenceImportReference `json:"assertion_ids"`
+}
+
 func (a *App) submitEvidenceImport(req contracts.Request) (any, error) {
 	var in evidenceImportInput
 	if len(req.Data) > 512<<10 {
@@ -66,11 +78,11 @@ func (a *App) processEvidenceImport(ctx context.Context, claim catalog.Work) (an
 		seen[assertion.SourceID] = true
 	}
 	assertions := evidence.Deduplicate(work.Input.Assertions)
-	ids := make([]map[string]string, 0, len(assertions))
+	ids := make([]evidenceImportReference, 0, len(assertions))
 	for _, assertion := range assertions {
-		ids = append(ids, map[string]string{"source_id": assertion.SourceID, "assertion_id": assertion.ID})
+		ids = append(ids, evidenceImportReference{SourceID: assertion.SourceID, AssertionID: assertion.ID})
 	}
-	result := map[string]any{"media_id": work.MediaID, "state": "accepted", "assertion_count": len(assertions), "assertion_ids": ids}
+	result := evidenceImportResult{MediaID: work.MediaID, State: "accepted", AssertionCount: len(assertions), AssertionIDs: ids}
 	if _, accepted, err := a.Catalog.AcceptedExtractionWork(ctx, claim.ID, work.MediaID); err != nil {
 		return nil, err
 	} else if accepted {
