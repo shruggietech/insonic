@@ -18,6 +18,8 @@ const originalSourceKind = "original-source"
 type stagedOriginal struct {
 	input, staged, filename, locator, digest string
 	size                                     int64
+	acquisition                              *Acquisition
+	trackCandidate                           func(string)
 }
 
 func (s *Service) findOriginalRecording(ctx context.Context, known *libraryLookup, source stagedOriginal) (catalog.LibraryEntry, error) {
@@ -90,6 +92,11 @@ func (s *Service) preserveOriginal(ctx context.Context, source stagedOriginal) (
 		p.Kind != originalSourceKind || p.Digest != source.digest || p.Size != source.size {
 		return p, contracts.Condition("conflict", "original_source_identity")
 	}
+	// Pending original publications retain resumable upload authority. Once
+	// available, an unaccepted candidate joins the admission failure cleanup.
+	if source.trackCandidate != nil {
+		source.trackCandidate(p.ID)
+	}
 	if alreadyAvailable {
 		err = s.Artifacts.Verify(ctx, p.ID)
 	}
@@ -132,6 +139,7 @@ func (s *Service) originalOccurrence(ctx context.Context, work catalog.Work, ord
 
 func (s *Service) duplicateIntakeEvidence(ctx context.Context, work catalog.Work, ordinal int, entry catalog.LibraryEntry, current catalog.Publication, source stagedOriginal, options Options) (captureBundle, json.RawMessage, error) {
 	var bundle captureBundle
+	var matchingReports json.RawMessage
 	prior, err := s.Catalog.OriginalOccurrences(ctx, entry.ID)
 	if err != nil {
 		return bundle, nil, err
@@ -145,12 +153,22 @@ func (s *Service) duplicateIntakeEvidence(ctx context.Context, work catalog.Work
 			}
 		}
 		if p.Digest == source.digest && p.Size == source.size {
-			bundle, err = s.retainedIntakeCapture(ctx, occurrence.ReportPublicationIDs, source)
-			return bundle, occurrence.ReportPublicationIDs, err
+			if len(matchingReports) == 0 {
+				matchingReports = occurrence.ReportPublicationIDs
+			}
+			if source.acquisition != nil || occurrence.SourceLocator == "" {
+				matchingReports = occurrence.ReportPublicationIDs
+				break
+			}
 		}
 	}
-	// An older entry's current report may have been refreshed from its
-	// canonical derivative. Capture the re-presented exact input instead.
+	if len(matchingReports) > 0 {
+		bundle, err = s.retainedIntakeCapture(ctx, matchingReports, source)
+		if err != nil || (source.acquisition == nil && bundle.Facts.Acquisition == nil) {
+			return bundle, matchingReports, err
+		}
+	}
+
 	directory, err := os.MkdirTemp(s.Artifacts.Workspace.Control, "original-report-")
 	if err != nil {
 		return bundle, nil, contracts.Fail("unavailable")
@@ -160,11 +178,38 @@ func (s *Service) duplicateIntakeEvidence(ctx context.Context, work catalog.Work
 	if err != nil {
 		return bundle, nil, err
 	}
-	bundle, err = s.captureOrRecover(ctx, work, reportID, source.staged, source.input, options, directory)
-	if err != nil {
+	if source.trackCandidate != nil {
+		source.trackCandidate(reportID)
+	}
+	if _, err = s.Catalog.Publication(ctx, reportID); err == nil {
+		bundle, err = s.captureOrRecover(ctx, work, reportID, source.staged, source.input, options, directory)
+		return bundle, marshal([]string{reportID}), err
+	}
+	if code(err) != "not_found" {
 		return bundle, nil, err
 	}
-	scrubBundle(&bundle, source.input, source.staged, directory)
+
+	if len(matchingReports) == 0 {
+		// The entry's current report may describe its canonical derivative.
+		// Capture again from the re-presented original when necessary.
+		bundle, err = s.capture(ctx, source.staged, source.input, options)
+		if err != nil {
+			return bundle, nil, err
+		}
+		scrubBundle(&bundle, source.input, source.staged, directory)
+	}
+	bundle.CanonicalPublication = nil
+	bundle.Facts.Acquisition = nil
+	bundle.Facts.FilesystemModified = ""
+	if source.acquisition != nil {
+		receipt := *source.acquisition
+		// The occurrence owns the validated locator. Keep the capture
+		// report's input placeholder and only the adapter's receipt facts.
+		receipt.SourceLocator = "<source>"
+		bundle.Facts.Acquisition = &receipt
+	} else if info, statErr := os.Stat(source.input); statErr == nil {
+		bundle.Facts.FilesystemModified = info.ModTime().UTC().Format(time.RFC3339Nano)
+	}
 	if err = s.publishBundle(ctx, reportID, bundle, directory); err != nil {
 		return bundle, nil, err
 	}

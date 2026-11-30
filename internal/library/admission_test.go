@@ -312,13 +312,17 @@ func TestNativeAdmissionEmbeddedAndNativeFormats(t *testing.T) {
 
 type admissionFault struct {
 	catalog.Catalog
-	unknown bool
-	failed  bool
+	unknown    bool
+	failed     bool
+	originalID string
 }
 
 func (f *admissionFault) CommitElectedAdmission(ctx context.Context, w catalog.Work, ordinal int, expected int64, e catalog.LibraryEntry, r *catalog.Recording, election catalog.AdmissionElection, result ...json.RawMessage) (catalog.LibraryEntry, *catalog.Recording, error) {
 	if !f.failed {
 		f.failed = true
+		if election.Original != nil {
+			f.originalID = election.Original.PublicationID
+		}
 		if !f.unknown {
 			return e, r, contracts.Fail("unavailable")
 		}
@@ -337,7 +341,8 @@ func TestNativeAdmissionUnknownCommitAndCandidateRetry(t *testing.T) {
 			s, db := libraryFixture(t)
 			s.Tools = tools
 			s.legacyFixture = false
-			s.Catalog = &admissionFault{Catalog: db, unknown: unknown}
+			fault := &admissionFault{Catalog: db, unknown: unknown}
+			s.Catalog = fault
 			path, _ := transcriptFixture(t)
 			source := wavFixture(t)
 			work := claimLibraryWork(t, db, "media.import", ImportRequest{Defaults: Options{Timezone: "UTC", Attribution: "off"}, Items: []Item{{Source: source, Transcript: path}}})
@@ -346,11 +351,15 @@ func TestNativeAdmissionUnknownCommitAndCandidateRetry(t *testing.T) {
 				t.Fatal("fault not exercised", err)
 			}
 			if unknown {
+				if err := s.Artifacts.Verify(context.Background(), fault.originalID); err != nil {
+					t.Fatal("original retired after an uncertain successful commit", err)
+				}
 				os.Remove(source)
 				os.Remove(path)
 			} else {
 				requireCandidateRetired(t, s, db, DerivedID(work.ID, "canonical-0"))
 				requireCandidateRetired(t, s, db, DerivedID(work.ID, "canonical-report-0"))
+				requireCandidateRetired(t, s, db, fault.originalID)
 			}
 			durable, err := db.Work(context.Background(), work.ID)
 			if err != nil {

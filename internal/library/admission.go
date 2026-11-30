@@ -266,6 +266,14 @@ func (s *Service) admit(ctx context.Context, work catalog.Work, ordinal int, ite
 	if options.Copy != nil && !*options.Copy {
 		return out, contracts.Fail("invalid_request")
 	}
+	var candidates []string
+	defer func() {
+		if returned != nil {
+			for _, id := range candidates {
+				s.discardUnusedCandidate(id)
+			}
+		}
+	}()
 	source := item.Source
 	filename := ""
 	locator := ""
@@ -311,7 +319,10 @@ func (s *Service) admit(ctx context.Context, work catalog.Work, ordinal int, ite
 	if filename == "" {
 		filename = filepath.Base(source)
 	}
-	originalInput := stagedOriginal{input: source, staged: path, filename: filename, locator: locator, digest: digest, size: size}
+	originalInput := stagedOriginal{
+		input: source, staged: path, filename: filename, locator: locator, digest: digest, size: size, acquisition: acquisition,
+		trackCandidate: func(id string) { candidates = append(candidates, id) },
+	}
 	entryID := DerivedID(work.ID, "media-"+strconv.Itoa(ordinal))
 	if replacing != nil {
 		entryID = replacing.ID
@@ -402,14 +413,6 @@ func (s *Service) admit(ctx context.Context, work catalog.Work, ordinal int, ite
 		document = &value
 	}
 	phase = "canonical-audio"
-	candidates := []string{}
-	defer func() {
-		if returned != nil {
-			for _, id := range candidates {
-				s.discardUnusedCandidate(id)
-			}
-		}
-	}()
 	if !recovered {
 		canonical, facts, e := s.canonicalize(ctx, path, directory, bundle)
 		if e != nil {

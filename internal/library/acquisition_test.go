@@ -223,6 +223,129 @@ func TestConfiguredAcquisitionCapturesBytesAndSuppliedSubtitle(t *testing.T) {
 	}
 }
 
+func TestNativeDuplicateAcquisitionKeepsItsOwnReceipt(t *testing.T) {
+	s, db := libraryFixture(t)
+	s.Tools = nativeTools(t)
+	s.legacyFixture = false
+	ctx := context.Background()
+	localInput := wavFixture(t)
+	content, err := os.ReadFile(localInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type origin struct {
+		name, mime, etag, modified string
+	}
+	origins := []origin{
+		{"source.wav", "audio/wav", `"first"`, "Wed, 21 Oct 2015 07:28:00 GMT"},
+		{"mirror.wav", "audio/x-wav", `"mirror"`, "Thu, 22 Oct 2015 07:28:00 GMT"},
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, source := range origins {
+			if r.URL.Path == "/"+source.name && r.Header.Get("Authorization") == "Bearer fixture-access" {
+				w.Header().Set("Content-Type", source.mime)
+				w.Header().Set("ETag", source.etag)
+				w.Header().Set("Last-Modified", source.modified)
+				w.Header().Set("Set-Cookie", "private-provider-fixture")
+				w.Write(content)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+	s.AcquisitionAdapters["http"] = httpAcquisition{Secrets: &acquisitionSecret{}}
+	local := true
+
+	readOccurrence := func(source Item, state string) (catalog.OriginalOccurrence, captureBundle) {
+		t.Helper()
+		work := claimLibraryWork(t, db, "media.import", ImportRequest{
+			Defaults: Options{Timezone: "UTC", LocalHTTP: &local},
+			Items:    []Item{source},
+		})
+		value, err := s.Execute(ctx, work)
+		if err != nil {
+			t.Fatal(err)
+		}
+		item := value.(ImportResult).Items[0]
+		if item.OriginalPreservation != "verified" || item.OriginalOccurrenceID == "" || item.State != state {
+			t.Fatalf("unexpected import result: %+v", item)
+		}
+		occurrence, err := db.OriginalOccurrence(ctx, item.OriginalOccurrenceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids, err := catalog.PublicationIDs(occurrence.ReportPublicationIDs)
+		if err != nil || len(ids) != 1 {
+			t.Fatalf("expected a single intake report: %v (%v)", ids, err)
+		}
+		var report bytes.Buffer
+		if _, err = s.Artifacts.CopyVerified(ctx, ids[0], &report); err != nil {
+			t.Fatal(err)
+		}
+		var bundle captureBundle
+		if err = strict(report.Bytes(), &bundle); err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(report.Bytes(), []byte("fixture-access")) || bytes.Contains(report.Bytes(), []byte("private-provider-fixture")) {
+			t.Fatal("unrelated HTTP header or authorization entered the report")
+		}
+		return occurrence, bundle
+	}
+
+	var first catalog.OriginalOccurrence
+	var firstBundle captureBundle
+	var firstRetrieved time.Time
+	for index, source := range origins {
+		state := "skipped"
+		if index == 0 {
+			state = "admitted"
+		}
+		locator := server.URL + "/" + source.name
+		occurrence, bundle := readOccurrence(Item{Source: locator, CredentialID: contracts.ID()}, state)
+		if occurrence.SourceLocator != locator || occurrence.Filename != source.name {
+			t.Fatalf("occurrence source did not match its intake: %+v", occurrence)
+		}
+		receipt := bundle.Facts.Acquisition
+		if receipt == nil || receipt.SourceLocator != "<source>" ||
+			receipt.DeclaredMIME != source.mime || receipt.PublisherMetadata["etag"] != source.etag ||
+			receipt.PublisherMetadata["last_modified"] != source.modified || bundle.Facts.FilesystemModified != "" {
+			t.Fatalf("incorrect occurrence acquisition facts: %+v", receipt)
+		}
+		retrieved, err := time.Parse(time.RFC3339Nano, receipt.RetrievedAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if index == 0 {
+			first, firstBundle, firstRetrieved = occurrence, bundle, retrieved
+			continue
+		}
+		if occurrence.ID == first.ID || occurrence.PublicationID != first.PublicationID || occurrence.MediaID != first.MediaID ||
+			bytes.Equal(occurrence.ReportPublicationIDs, first.ReportPublicationIDs) ||
+			bundle.SourceDigest != firstBundle.SourceDigest || bundle.SourceSize != firstBundle.SourceSize ||
+			!bytes.Equal(marshal(bundle.Metadata), marshal(firstBundle.Metadata)) ||
+			!retrieved.After(firstRetrieved) {
+			t.Fatal("duplicate did not reuse the original bytes and capture with distinct acquisition evidence")
+		}
+	}
+
+	modified := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := os.Chtimes(localInput, modified, modified); err != nil {
+		t.Fatal(err)
+	}
+	localOccurrence, localBundle := readOccurrence(Item{Source: localInput}, "skipped")
+	if localOccurrence.SourceLocator != "" || localOccurrence.PublicationID != first.PublicationID ||
+		bytes.Equal(localOccurrence.ReportPublicationIDs, first.ReportPublicationIDs) ||
+		localBundle.Facts.Acquisition != nil || localBundle.Facts.FilesystemModified != modified.Format(time.RFC3339Nano) ||
+		!bytes.Equal(marshal(localBundle.Metadata), marshal(firstBundle.Metadata)) {
+		t.Fatal("local duplicate did not replace network acquisition with its own intake evidence")
+	}
+	secondLocal, _ := readOccurrence(Item{Source: localInput}, "skipped")
+	if secondLocal.ID == localOccurrence.ID || !bytes.Equal(secondLocal.ReportPublicationIDs, localOccurrence.ReportPublicationIDs) {
+		t.Fatal("later local occurrence did not reuse the local capture report")
+	}
+}
+
 func TestPrepareImportRejectsCredentialURLBeforeWorkPersistence(t *testing.T) {
 	for _, source := range []string{"https://example.test/media?token=private", "https://example.test/media?X-Amz-Signature=private", "https://user:private@example.test/media", "https://example.test/%zz?token=private", " https://example.test/media?jwt=private", "\thttps://example.test/media?session_token=private"} {
 		if _, e := PrepareImport(ImportRequest{Items: []Item{{Source: source}}}); e == nil {

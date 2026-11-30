@@ -125,3 +125,17 @@ and Cueson cue, matched both source timestamps in microseconds, and
 opened the corresponding playback lease. Verified FFmpeg decoded audio
 at each cited position after applying the lease timeline offset. Both
 lease digests matched and both leases were closed.
+
+## Review corrections
+
+An exact HTTP duplicate retains the new acquisition's retrieval time,
+declared MIME type and allowed publisher metadata alongside reused raw
+extraction evidence. A later local occurrence does not inherit HTTP
+acquisition facts. The regression compares two URLs serving equal bytes
+with distinct response metadata and checks the local occurrence separately.
+
+A failed source recheck or admission retires any available, unaccepted
+original through the reference-aware cleanup. An interrupted original
+upload remains resumable. Native fault tests cover rejection before
+commit, an accepted commit with a lost response, failed duplicate
+acceptance, and preservation of an original already held by an occurrence.

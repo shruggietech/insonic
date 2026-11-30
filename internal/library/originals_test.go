@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -277,14 +278,16 @@ func TestDuplicateOriginalDatesUseRetainedIntakeReportAfterRefresh(t *testing.T)
 
 type changedOriginalStore struct {
 	artifact.Store
-	source string
+	source      string
+	publishedID string
 }
 
-func (s changedOriginalStore) PublishImmutable(ctx context.Context, p catalog.Publication, source *os.File, checkpoint func(catalog.Publication) (catalog.Publication, error)) (catalog.Publication, error) {
+func (s *changedOriginalStore) PublishImmutable(ctx context.Context, p catalog.Publication, source *os.File, checkpoint func(catalog.Publication) (catalog.Publication, error)) (catalog.Publication, error) {
 	result, err := s.Store.PublishImmutable(ctx, p, source, checkpoint)
 	if err != nil || p.Kind != originalSourceKind {
 		return result, err
 	}
+	s.publishedID = result.ID
 	data, err := os.ReadFile(s.source)
 	if err != nil {
 		return result, err
@@ -298,7 +301,8 @@ func TestNativeOriginalSourceRecheckFollowsPublication(t *testing.T) {
 	s.Tools = nativeTools(t)
 	s.legacyFixture = false
 	source := wavFixture(t)
-	s.Artifacts.Store = changedOriginalStore{Store: s.Artifacts.Store, source: source}
+	store := &changedOriginalStore{Store: s.Artifacts.Store, source: source}
+	s.Artifacts.Store = store
 	ctx := context.Background()
 	request := ImportRequest{Items: []Item{{Source: source}}}
 	value, err := s.Execute(ctx, claimLibraryWork(t, db, "media.import", request))
@@ -312,5 +316,55 @@ func TestNativeOriginalSourceRecheckFollowsPublication(t *testing.T) {
 	entries, err := db.Libraries(ctx)
 	if err != nil || len(entries) != 0 {
 		t.Fatal("changed input admitted a recording", err)
+	}
+	requireCandidateRetired(t, s, db, store.publishedID)
+}
+
+type rejectedDuplicateReceipt struct {
+	catalog.Catalog
+	originalID string
+}
+
+func (f *rejectedDuplicateReceipt) SkipAdmissionWithOriginal(_ context.Context, _ catalog.Work, _ int, _ json.RawMessage, original catalog.OriginalOccurrence) error {
+	f.originalID = original.PublicationID
+	return contracts.Fail("unavailable")
+}
+
+func TestNativeRejectedDuplicateRetiresNewOriginalOnly(t *testing.T) {
+	s, db := libraryFixture(t)
+	ctx := context.Background()
+	input := wavFixture(t)
+	request := ImportRequest{Items: []Item{{Source: input}}}
+	result, err := s.Execute(ctx, claimLibraryWork(t, db, "media.import", request))
+	if err != nil || result.(ImportResult).Items[0].State != "admitted" {
+		t.Fatal("failed to admit legacy input", err)
+	}
+	mediaID := result.(ImportResult).Items[0].MediaID
+	s.Tools = nativeTools(t)
+	s.legacyFixture = false
+	fault := &rejectedDuplicateReceipt{Catalog: db}
+	s.Catalog = fault
+	work := claimLibraryWork(t, db, "media.import", request)
+	result, err = s.Execute(ctx, work)
+	if err != nil || result.(ImportResult).Items[0].State != "failed" || fault.originalID == "" {
+		t.Fatal("duplicate receipt failure not observed", result, err)
+	}
+	requireCandidateRetired(t, s, db, fault.originalID)
+	s.Catalog = db
+	result, err = s.Execute(ctx, work)
+	if err != nil || result.(ImportResult).Items[0].State != "skipped" {
+		t.Fatal("duplicate receipt could not retry", result, err)
+	}
+	occurrences, err := db.OriginalOccurrences(ctx, mediaID)
+	if err != nil || len(occurrences) != 1 || occurrences[0].PublicationID == fault.originalID {
+		t.Fatal("retry did not attach a new verified original", occurrences, err)
+	}
+	s.Catalog = fault
+	result, err = s.Execute(ctx, claimLibraryWork(t, db, "media.import", request))
+	if err != nil || result.(ImportResult).Items[0].State != "failed" || fault.originalID != occurrences[0].PublicationID {
+		t.Fatal("shared duplicate receipt failure not observed", result, err)
+	}
+	if err := s.Artifacts.Verify(ctx, fault.originalID); err != nil {
+		t.Fatal("existing occurrence lost its original", err)
 	}
 }
