@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
+	"github.com/shruggietech/insonic/internal/qualificationtiming"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,7 +20,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 type secrets map[string][]byte
@@ -192,7 +192,7 @@ func TestS3MultipartRecovery(t *testing.T) {
 	}
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), qualificationtiming.Duration("request_seconds"))
 			defer cancel()
 			var first, last, listed, initiated atomic.Int64
 			var complete, restartSaved atomic.Bool

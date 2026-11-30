@@ -197,6 +197,7 @@
         "internal/app/work_test.go",
         "internal/app/workers_test.go",
         "internal/artifact/failure_test.go",
+        "internal/artifact/s3_test.go",
         "internal/artifact/source_unix_test.go",
         "internal/assistance/assistance_test.go",
         "internal/assistance/provider_errors_test.go",
