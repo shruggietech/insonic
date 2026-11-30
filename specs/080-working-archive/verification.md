@@ -6,6 +6,7 @@
 - The elected object route authenticated using the Insonic environment pair. Unsigned reads of a generated probe object were denied for both supported addressing forms.
 - The local data checks include source-identity mismatch, named occurrence replay, stale evidence revisions, invalid cue references, and a larger exact Cue JSON document. The 32 MiB document bound is separate from the existing child-process output and HTTP acquisition bounds.
 - A single-track float WAV rejected during bulk admission imported in an isolated Windows library after packet-copy support was added. The exact original export, playback sample hash, accepted cue fields and source clock matched. A generated 48 kHz fixture checked packet hashes and timestamps.
+- Two failed multipart journals still had byte-verified staging files while the provider reported the upload and exact object absent. The signed TLS fixture now checks exact request bytes and checksums across a transient retry, one replacement upload under the same key, cancellation, and preservation of an uncertain completion journal.
 - Live migration exposed a paged assertion receipt and a SQLite writer conflict during answer retrieval. The paged receipt regression checks all source assertion IDs across three result pages. The SQLite regression checks that a candidate read sees the last committed revision while another transaction holds the writer, then sees the new revision after commit. The local two-family request reached synthesis on its first work generation with the read fix.
 
 ## Generated dialogue

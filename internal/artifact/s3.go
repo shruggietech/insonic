@@ -25,6 +25,23 @@ import (
 
 const partSize int64 = 8 << 20
 
+// multipartBody keeps the staged section rewindable for the S3 client's retries.
+type multipartBody struct {
+	ctx     context.Context
+	section *io.SectionReader
+}
+
+func (b multipartBody) Read(p []byte) (int, error) {
+	return contextReader{b.ctx, b.section}.Read(p)
+}
+
+func (b multipartBody) Seek(offset int64, whence int) (int64, error) {
+	if b.ctx.Err() != nil {
+		return 0, contracts.Fail("cancelled")
+	}
+	return b.section.Seek(offset, whence)
+}
+
 type S3Config struct {
 	Endpoint        string `json:"endpoint"`
 	Bucket          string `json:"bucket"`
@@ -244,21 +261,17 @@ func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source
 	if p.PartSize == 0 {
 		p.PartSize = max(partSize, (p.Size+9999)/10000)
 	}
-	if p.UploadID == "" {
-		p.UploadID, e = s.core.NewMultipartUpload(ctx, s.bucket, key, opts)
-		if e != nil {
-			return p, redact(ctx, e)
-		}
-		p, e = save(p)
-		if e != nil {
-			return p, e
-		}
-	}
+	startUpload := p.UploadID == ""
 	known := map[int]minio.ObjectPart{}
-	if len(p.Parts) > 0 {
+	if !startUpload {
 		for marker := 0; ; {
 			listed, err := s.core.ListObjectParts(ctx, s.bucket, key, p.UploadID, marker, 1000)
 			if err != nil {
+				response := minio.ToErrorResponse(err)
+				if ctx.Err() == nil && response.StatusCode == http.StatusNotFound && response.Code == "NoSuchUpload" && !p.CompletionRequested {
+					startUpload = true
+					break
+				}
 				return p, redact(ctx, err)
 			}
 			for _, part := range listed.ObjectParts {
@@ -271,6 +284,24 @@ func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source
 				return p, contracts.Fail("unavailable")
 			}
 			marker = listed.NextPartNumberMarker
+		}
+	}
+	if startUpload {
+		if p.CompletionRequested {
+			return p, contracts.Fail("unavailable")
+		}
+		id, err := s.core.NewMultipartUpload(ctx, s.bucket, key, opts)
+		if err != nil {
+			return p, redact(ctx, err)
+		}
+		if id == "" || id == p.UploadID {
+			return p, contracts.Fail("unavailable")
+		}
+		p.UploadID = id
+		p.Parts = nil
+		p, e = save(p)
+		if e != nil {
+			return p, e
 		}
 	}
 	var complete []minio.CompletePart
@@ -289,7 +320,8 @@ func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source
 		if _, e = copyContext(ctx, io.MultiWriter(md, sh), io.NewSectionReader(source, off, count)); e != nil {
 			return p, redact(ctx, e)
 		}
-		part, e := s.core.PutObjectPart(ctx, s.bucket, key, p.UploadID, number, contextReader{ctx, io.NewSectionReader(source, off, count)}, count, minio.PutObjectPartOptions{Md5Base64: base64.StdEncoding.EncodeToString(md.Sum(nil)), Sha256Hex: hex.EncodeToString(sh.Sum(nil))})
+		body := multipartBody{ctx, io.NewSectionReader(source, off, count)}
+		part, e := s.core.PutObjectPart(ctx, s.bucket, key, p.UploadID, number, body, count, minio.PutObjectPartOptions{Md5Base64: base64.StdEncoding.EncodeToString(md.Sum(nil)), Sha256Hex: hex.EncodeToString(sh.Sum(nil))})
 		if e != nil {
 			return p, redact(ctx, e)
 		}
