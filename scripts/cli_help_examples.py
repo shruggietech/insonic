@@ -341,10 +341,20 @@ def qualify(invoke, supplied, workspace, version, help_pages, *, executable=None
                 value.update(expected_revision=current_record['revision'], source_revision=current_record['source_revision'],
                              document_digest=current_record['document_digest'])
                 write('input.json', value)
-            elif name == 'evidence extract':
+            elif name in ['evidence extract', 'evidence import']:
                 current_record = call(['recordings', 'show', ids['MEDIA_UUID']])['result']['recording']
                 value['expected_revision'] = current_record['revision']
                 value['document_digest'] = current_record['document_digest']
+                if name == 'evidence import':
+                    extraction = call(['evidence', 'show', ids['MEDIA_UUID']])['result']
+                    value['expected_extraction_revision'] = extraction['revision']
+                    document = current_record['document']
+                    if isinstance(document, str):
+                        document = json.loads(document)
+                    cue = document['cues'][0]
+                    for assertion in value['assertions']:
+                        assertion['cue_ids'] = [cue['id']]
+                        assertion['source_text'] = cue['payload']['plain_text']
                 write('input.json', value)
             elif name == 'media import':
                 replacements['FILE'] = audio
@@ -532,6 +542,12 @@ def qualify(invoke, supplied, workspace, version, help_pages, *, executable=None
                 failure = completed.get('error')
                 if failure and failure['code'] not in expected.get(name, set()):
                     raise ValueError('Unexpected emitted-example completion failure: ' + name + ': ' + json.dumps(failure))
+                if name == 'evidence import':
+                    imported = completed['result']['result']
+                    expected_sources = {item['source_id'] for item in value['assertions']}
+                    imported_sources = {item['source_id'] for item in imported['assertion_ids']}
+                    if imported['state'] != 'accepted' or imported_sources != expected_sources:
+                        raise ValueError('Actual evidence import example lost exact source identities')
             entry = {'command': name, 'example': actual, **example_outcome(result, error, completed=completed, materialized=materialized)}
             if error or (completed or {}).get('error'):
                 if completed is not None:

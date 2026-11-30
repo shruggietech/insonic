@@ -206,6 +206,7 @@
         "internal/backup/graph_integration_test.go",
         "internal/backup/historical_test.go",
         "internal/backup/service_test.go",
+        "internal/catalog/answer_evidence_test.go",
         "internal/catalog/artifact_expiry_test.go",
         "internal/catalog/artifact_race_test.go",
         "internal/catalog/artifacts_test.go",
