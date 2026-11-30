@@ -103,6 +103,13 @@ func TestOllamaAnswerSynthesisRequiresCompactCitations(t *testing.T) {
 	if err := ValidateAnswerSynthesis([]byte(full)); err != nil {
 		t.Fatal(err)
 	}
+	unsupported := fmt.Sprintf(`{"version":%q,"package_id":%q,"state":"insufficient","claims":[
+		{"id":"one","kind":"paraphrase","text":"Unknown","support":"unsupported",
+		"uncertainty":"No matching evidence.","citations":[]}
+	]}`, contracts.Version, id)
+	if err := ValidateOllamaAnswerSynthesis([]byte(unsupported)); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ name, body string }{
 		{"full reference", full},
 		{"null reference", strings.Replace(body, `"evidence_id":`, `"reference":null,"evidence_id":`, 1)},
@@ -111,6 +118,7 @@ func TestOllamaAnswerSynthesisRequiresCompactCitations(t *testing.T) {
 		{"missing kind", strings.Replace(body, `"kind":"quote",`, "", 1)},
 		{"null claim", strings.Replace(body, `"claims":[`, `"claims":[null,`, 1)},
 		{"no supported citations", strings.Replace(body, `[{"evidence_id":"e-1","quote":"Monday"}]`, "[]", 1)},
+		{"missing citations array for unsupported claim", strings.Replace(unsupported, `,"citations":[]`, "", 1)},
 		{"cancelled state", strings.Replace(body, `"state":"complete"`, `"state":"cancelled"`, 1)},
 		{"wrong limitations type", strings.Replace(body, `"claims":[`, `"limitations":null,"claims":[`, 1)},
 	} {

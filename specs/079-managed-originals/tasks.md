@@ -12,7 +12,7 @@
   `cmd/insonic` (FR-003, SC-001, SC-002).
 - [x] T005 Amend the original-retirement contract and document the changed
   import, metadata, export and restore behavior (FR-002, FR-003, FR-004).
-- [ ] T006 Verify root, Go, native package and applicable backend behavior
+- [x] T006 Verify root, Go, native package and applicable backend behavior
   (FR-004, SC-004).
-- [ ] T007 Run the real CLI candidate and restore, retain sanitized receipts
+- [x] T007 Run the real CLI candidate and restore, retain sanitized receipts
   and commit the locally verified scope (FR-005, SC-002, SC-003).

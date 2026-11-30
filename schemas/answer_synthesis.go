@@ -46,6 +46,7 @@ func answerSynthesisSchemaBytes(packageID string, compactCitations bool) ([]byte
 	claim := defs["claim"].(map[string]any)
 	claim["required"] = append(claim["required"].([]any), "kind")
 	if compactCitations {
+		claim["required"] = append(claim["required"].([]any), "citations")
 		citation := defs["citation"].(map[string]any)
 		delete(citation["properties"].(map[string]any), "reference")
 		citation["required"] = slices.DeleteFunc(citation["required"].([]any), func(field any) bool {
