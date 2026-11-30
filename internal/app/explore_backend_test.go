@@ -151,16 +151,24 @@ func exploreBackendSuite(t *testing.T, a *App, g graph.Adapter) {
 	}
 	actual := response.Result.(explore.Result)
 	if len(actual.Rows) != 1 || actual.Rows[0].DocumentDigest != next.DocumentDigest {
-		t.Fatal("replacement not published", actual)
+		t.Fatal("replacement not searchable", actual)
+	}
+	if published := realRequest(a, "graph.publish", "", nil); published.Error != nil {
+		t.Fatal("publish current graph", published.Error)
 	}
 	refs, e := g.ReadRefs(a.ctx, a.Workspace.Config.WorkspaceID)
 	if e != nil {
 		t.Fatal(e)
 	}
+	current := false
 	for _, n := range refs.Nodes {
 		if n.Kind == "cue" && n.ID == "cue:"+entry.ID+":"+rec.DocumentDigest+":"+actual.Rows[0].CueID {
 			t.Fatal("old cue remained")
 		}
+		current = current || (n.Kind == "cue" && n.ID == actual.Rows[0].ID)
+	}
+	if !current {
+		t.Fatal("current cue absent from explicit graph publication")
 	}
 	rebuilt := realRequest(a, "graph.rebuild", "", nil)
 	if rebuilt.Error != nil {

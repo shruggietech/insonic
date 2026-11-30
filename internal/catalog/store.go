@@ -24,10 +24,11 @@ import (
 const SchemaVersion = 13
 
 type Store struct {
-	db        *sql.DB
-	workspace string
-	backend   string
-	schema    string
+	db         *sql.DB
+	workspace  string
+	backend    string
+	schema     string
+	sqlitePath string
 }
 
 func (s *Store) Close() error    { return s.db.Close() }
@@ -92,7 +93,7 @@ func OpenSQLite(ctx context.Context, path, id string) (*Store, error) {
 		return nil, sanitize(e)
 	}
 	db.SetMaxOpenConns(4)
-	s := &Store{db: db, workspace: id, backend: "sqlite"}
+	s := &Store{db: db, workspace: id, backend: "sqlite", sqlitePath: path}
 	if e = s.migrate(ctx); e != nil {
 		db.Close()
 		return nil, e

@@ -27,7 +27,8 @@ func OpenLadybug(path string) (Adapter, error) {
 		return nil, contracts.Fail("unavailable")
 	}
 	config := lbug.DefaultSystemConfig()
-	config.BufferPoolSize = 128 << 20
+	// A full projection and its indexes are replaced in one write transaction.
+	config.BufferPoolSize = 512 << 20
 	config.MaxNumThreads = 2
 	db, e := lbug.OpenDatabase(path, config)
 	if e != nil {

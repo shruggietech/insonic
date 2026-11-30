@@ -97,15 +97,19 @@ func (a *App) publishGraph(ctx context.Context) (graph.Adapter, explore.Corpus, 
 		return g, explore.Corpus{}, e
 	}
 	for attempt := 0; attempt < 3; attempt++ {
-		snap, e := a.Catalog.Export(ctx)
+		revision, records, e := a.Catalog.ExplorationRecords(ctx)
 		if e != nil {
 			return g, explore.Corpus{}, e
 		}
-		c, e := explore.Build(snap)
+		workspaceID := a.Workspace.Config.WorkspaceID
+		c, e := explore.Build(catalog.Snapshot{WorkspaceID: workspaceID, Revision: revision, Records: records})
 		if e != nil {
 			return g, c, e
 		}
-		existing, e := g.ReadRefs(ctx, snap.WorkspaceID)
+		if !contracts.GraphSnapshotWithinRowLimits(len(c.Refs.Nodes), len(c.Refs.Edges)) {
+			return g, c, contracts.Fail("input_limit")
+		}
+		existing, e := g.ReadRefs(ctx, workspaceID)
 		if e != nil {
 			return g, c, e
 		}
@@ -114,8 +118,8 @@ func (a *App) publishGraph(ctx context.Context) (graph.Adapter, explore.Corpus, 
 		if string(old) == string(current) {
 			return g, c, nil
 		}
-		event, _ := json.Marshal(graph.Change{Kind: "refresh", CatalogRevision: snap.Revision, Nodes: c.Refs.Nodes, Edges: c.Refs.Edges})
-		_, e = a.Catalog.EnqueueGraphRefresh(ctx, contracts.ID(), snap.Revision, event)
+		event, _ := json.Marshal(graph.Change{Kind: "refresh", CatalogRevision: revision, Nodes: c.Refs.Nodes, Edges: c.Refs.Edges})
+		_, e = a.Catalog.EnqueueGraphRefresh(ctx, contracts.ID(), revision, event)
 		if typed, ok := e.(*contracts.Error); ok && typed.Code == "conflict" {
 			continue
 		}

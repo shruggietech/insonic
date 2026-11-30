@@ -13,6 +13,7 @@ All notable changes to this project will be documented here. The format follows 
 - Support `INSONIC_S3_ACCESSKEY` and `INSONIC_S3_SECRETKEY` as a required pair in S3 environment authentication. Existing `AWS_*` credentials work when both Insonic variables are unset.
 - Accept archived occurrence names and expected source byte identities in media manifests. Refuse changed inputs before accepting an occurrence. Support elementary AMR's sample-zero clock and larger local Cue JSON documents.
 - Import accepted assertions against the current recording and cue IDs with a durable request and retained source provenance.
+- Register explicitly selected local model directories for offline acquisition and accept the text and JSON vocabulary formats used by faster-whisper models.
 
 ### Changed
 
@@ -33,6 +34,7 @@ All notable changes to this project will be documented here. The format follows 
 ### Fixed
 
 - Read each answer-evidence page without reserving the SQLite writer, so concurrent work can renew its lease during retrieval.
+- Run phrase lookup on a consistent catalog read. Allow larger atomic graph rebuilds with a separate maintenance deadline.
 - Keep recognized words when the pinned diarizer has no usable training
   embeddings and returns its empty-cluster placeholder. Mark speaker
   clustering unresolved for that interval and leave the speaker unknown.

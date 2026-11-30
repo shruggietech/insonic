@@ -598,9 +598,16 @@ type recordReader interface {
 }
 
 func (s *Store) readRecords(ctx context.Context, reader recordReader, selected ...string) (Records, error) {
+	return s.readRecordFields(ctx, reader, nil, selected...)
+}
+
+func (s *Store) readRecordFields(ctx context.Context, reader recordReader, fields map[string]bool, selected ...string) (Records, error) {
 	var out Records
 	v := reflect.ValueOf(&out).Elem()
 	for _, d := range domains {
+		if fields != nil && !fields[d.field] {
+			continue
+		}
 		if len(selected) != 0 && d.field != selected[0] {
 			continue
 		}

@@ -137,6 +137,7 @@ type Catalog interface {
 	NamedSetting(context.Context, string) (json.RawMessage, int64, error)
 	PutNamedSetting(context.Context, string, string, int64, json.RawMessage) (Receipt, error)
 	Settings(context.Context) ([]Setting, error)
+	ExplorationRecords(context.Context) (int64, Records, error)
 	Export(context.Context) (Snapshot, error)
 	Restore(context.Context, Snapshot) error
 	StartJob(context.Context, string, string, int, time.Duration) (Attempt, error)

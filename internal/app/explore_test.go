@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"github.com/shruggietech/insonic/internal/evidence"
+	"github.com/shruggietech/insonic/internal/explore"
 	"github.com/shruggietech/insonic/internal/qualificationtiming"
 	"github.com/shruggietech/insonic/schemas"
 	"os"
@@ -88,15 +89,23 @@ func TestPortableSearchRemainsAvailableWithoutGraphAndSavedMismatch(t *testing.T
 	a := configuredApp(t)
 	entry := desktopMedia(t, a, false)
 	doc, _ := os.ReadFile("../subtitles/testdata/source.cueson.json")
-	desktopRecording(t, a, entry, 0, doc)
+	recording := desktopRecording(t, a, entry, 0, doc)
 	a.Workspace.Config.Profiles.Graph.Adapter = "unavailable"
-	response := realRequest(a, "query.run", "", map[string]any{"definition": map[string]any{"mode": "normalized", "operation": "text-search"}})
+	response := realRequest(a, "query.run", "", map[string]any{"definition": map[string]any{
+		"mode": "normalized", "operation": "text-search", "filters": map[string]any{"text": "research source"},
+	}})
 	if response.Error != nil {
 		t.Fatal(response.Error)
 	}
-	value, _ := json.Marshal(response.Result)
-	if !strings.Contains(string(value), "current-catalog-fallback") {
-		t.Fatal(string(value))
+	result, ok := response.Result.(explore.Result)
+	if !ok || result.Basis != "current-catalog-references" || result.GraphError != "" || result.Total != 1 || len(result.Rows) != 1 {
+		t.Fatalf("unexpected catalog text search result: %#v", response.Result)
+	}
+	row := result.Rows[0]
+	if row.MediaID != entry.ID || row.RecordingRevision != recording.Revision || row.DocumentDigest != recording.DocumentDigest ||
+		row.CueID != "cue-000000" || row.Text != "Research source." || row.StartUS != "0" || row.EndUS != "1000000" ||
+		row.SeekSeconds == nil || *row.SeekSeconds != 0 {
+		t.Fatalf("catalog text search lost current source identity or clock: %#v", row)
 	}
 	a.Workspace.Config.Profiles.Graph.Adapter = "ladybugdb"
 	id := contracts.ID()

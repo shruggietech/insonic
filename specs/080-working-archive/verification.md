@@ -15,6 +15,12 @@ Word error rate was 6.58 percent in Insonic and 4.61 percent in the direct tuned
 
 One elected hosted text request consumed only the generated reference cues. Five accepted assertions resolved to the expected cue identities and timestamps. The generated hosted test is independent of the private transferred corpus.
 
+## Archive-sized graph fixture
+
+The frozen inventory exposed an internal graph size limit. A generated Windows SQLite and LadybugDB test rebuilt a 155,874,059-byte graph with 192,000 nodes and 285,000 links. The 128 MiB database buffer exhausted during insertion. With a 512 MiB buffer, the rebuild committed in about four and a half minutes, followed by about two minutes for paged readback and exact checkpoint verification.
+
+The graph maintenance commands have their own deadline. Ordinary phrase search reads current catalog records and keeps its cue IDs, playback clocks, speaker filters and pagination independently of graph publication. The catalog read, corpus build and evaluator took 11.13 seconds on a disposable test catalog with 1.55 GB of replicated transcript documents. This timing excludes CLI startup and transport. These scale tests are separate from the full live and recovered archive.
+
 ## Verification scope
 
 The proving batch is evidence of the transfer path. Full collection reconciliation, live-package daily use and independent full recovery must establish their own completion.

@@ -28,7 +28,16 @@ const MaxWorkPayload = 8 << 20
 
 // MaxGraphSnapshot bounds the internal immutable reference snapshot path. It is
 // not a runtime request/work payload: a whole library can exceed a single job.
-const MaxGraphSnapshot = 128 << 20
+const (
+	MaxGraphSnapshot      = 256 << 20
+	MaxGraphSnapshotNodes = 300_000
+	MaxGraphSnapshotEdges = 500_000
+)
+
+// GraphSnapshotWithinRowLimits checks the internal projection's two row ceilings.
+func GraphSnapshotWithinRowLimits(nodes, edges int) bool {
+	return nodes <= MaxGraphSnapshotNodes && edges <= MaxGraphSnapshotEdges
+}
 
 func ID() string {
 	var b [16]byte
