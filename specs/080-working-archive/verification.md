@@ -66,3 +66,9 @@ headers. The backup worker retries the object, verifies its full length and
 SHA-256, and keeps one conditional copy. Exhaustion, cancellation, missing
 objects, authorization errors, checksum errors, size errors and precondition
 failures exercise terminal behavior.
+
+The shared-SQLite restore fixture holds the catalog writer while the old
+transfer lease reaches its original expiry. It verifies that a second
+connection cannot acquire the writer during the import and that the
+transaction extends the original fence or hands it to the activation
+generation. Caller cancellation rolls the selected catalog back.

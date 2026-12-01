@@ -595,6 +595,17 @@
         "internal/backup/s3.go",
         "internal/diagnostics/backup_s3.go"
       ]
+    },
+    {
+      "id": "s080-sqlite-restore-transfer",
+      "disposition": "existing-product-lease-safe-handoff",
+      "origin": "the shared SQLite writer transaction",
+      "parent": "caller cancellation and the current transfer generation",
+      "effective": "existing 30-second transfer lease and atomic handoff across the catalog import; deterministic clock and write contention exercise",
+      "files": [
+        "internal/catalog/snapshot.go",
+        "internal/catalog/sqlite_restore_transfer_test.go"
+      ]
     }
   ],
   "workflow_owners": {

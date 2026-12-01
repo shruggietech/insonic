@@ -202,6 +202,20 @@ func transfer(ctx context.Context, store *catalog.Store, owner string) (context.
 	work, cancel := context.WithCancel(catalog.WithTransfer(ctx, lease))
 	done := make(chan struct{})
 	stop := make(chan struct{})
+	renewal := make(chan struct{}, 1)
+	renewal <- struct{}{}
+	replaced := false // Access while holding the renewal gate.
+	work = catalog.WithSQLiteRestoreTransfer(work, store, lease, func(ctx context.Context) (func(bool), error) {
+		select {
+		case <-ctx.Done():
+			return nil, contracts.Fail("cancelled")
+		case <-renewal:
+			return func(successor bool) {
+				replaced = successor
+				renewal <- struct{}{}
+			}, nil
+		}
+	})
 	go func() {
 		defer close(done)
 		ticker := time.NewTicker(5 * time.Second)
@@ -213,7 +227,19 @@ func transfer(ctx context.Context, store *catalog.Store, owner string) (context.
 			case <-work.Done():
 				return
 			case <-ticker.C:
-				if err := store.RenewTransfer(work, lease, 30*time.Second); err != nil {
+				select {
+				case <-stop:
+					return
+				case <-work.Done():
+					return
+				case <-renewal:
+				}
+				if replaced {
+					renewal <- struct{}{}
+					return
+				}
+				err := store.RenewTransfer(work, lease, 30*time.Second)
+				if err != nil {
 					class := "local"
 					switch {
 					case work.Err() != nil:
@@ -222,9 +248,11 @@ func transfer(ctx context.Context, store *catalog.Store, owner string) (context.
 						class = "conflict"
 					}
 					cancel()
+					renewal <- struct{}{}
 					diagnostics.TraceBackupS3Failure(work, "transfer-renew", class, 0)
 					return
 				}
+				renewal <- struct{}{}
 			}
 		}
 	}()
