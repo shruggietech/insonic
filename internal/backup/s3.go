@@ -18,6 +18,7 @@ import (
 	"github.com/shruggietech/insonic/internal/artifact"
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
+	"github.com/shruggietech/insonic/internal/diagnostics"
 	"github.com/shruggietech/insonic/internal/workspace"
 )
 
@@ -101,6 +102,7 @@ func openS3Bundle(ctx context.Context, w *workspace.Workspace, provider contract
 }
 
 func (b *s3Bundle) open(ctx context.Context, key string) (io.ReadCloser, error) {
+	ctx = diagnostics.WithBackupS3Side(ctx, "bundle")
 	p := catalog.Publication{Key: key}
 	stat, err := b.store.Stat(ctx, p)
 	if err != nil {
@@ -163,7 +165,7 @@ func InspectS3(ctx context.Context, w *workspace.Workspace, provider contracts.S
 		objects = append(objects, object)
 	}
 	return m, eachCloudObject(ctx, len(objects), func(ctx context.Context, index int) error {
-		return artifact.Verify(ctx, b.store, objects[index])
+		return artifact.Verify(diagnostics.WithBackupS3Side(ctx, "bundle"), b.store, objects[index])
 	})
 }
 
@@ -318,6 +320,7 @@ func prepareS3Capture(ctx context.Context, w *workspace.Workspace, store *catalo
 
 func (b *s3Bundle) putMetadata(ctx context.Context, key string, data []byte) error {
 	h := sha256.Sum256(data)
+	ctx = diagnostics.WithBackupS3Side(ctx, "destination")
 	return b.store.PutBackupMarker(ctx, catalog.Publication{Key: key, Size: int64(len(data)), Digest: hex.EncodeToString(h[:])}, data)
 }
 
@@ -406,9 +409,18 @@ func retryCloudObject(ctx context.Context, index int, work func(context.Context,
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
 		}
-		err := work(ctx, index)
-		if attempt == len(delays) || !artifact.IsTransientS3Failure(err) ||
-			contracts.SafeError(err).Reason == "backup_cleanup" {
+		attemptContext := diagnostics.WithBackupS3Object(ctx, index+1, attempt+1)
+		err := work(attemptContext, index)
+		if err == nil {
+			return nil
+		}
+		retryable := artifact.IsTransientS3Failure(err) && contracts.SafeError(err).Reason != "backup_cleanup"
+		if attempt == len(delays) || !retryable {
+			class := "terminal"
+			if retryable {
+				class = "exhausted"
+			}
+			diagnostics.TraceBackupS3Failure(attemptContext, "object", class, 0)
 			return err
 		}
 		select {
@@ -428,16 +440,18 @@ type s3BundleTransfer struct {
 func (t *s3BundleTransfer) copy(ctx context.Context, source artifact.Store, original catalog.Publication, destination artifact.Store, target catalog.Publication) (catalog.Publication, error) {
 	target, err := loadRestoreProgress(t.progress, t.bundle, t.destination, target)
 	if err != nil {
+		diagnostics.TraceBackupS3Failure(ctx, "local-progress", "local", 0)
 		return target, err
 	}
 	if target.UploadID != "" {
-		stat, err := destination.Stat(ctx, target)
+		targetContext := diagnostics.WithBackupS3Side(ctx, "destination")
+		stat, err := destination.Stat(targetContext, target)
 		if err == nil {
 			if target.Version == "" {
 				target.Version = stat.Version
 			}
 			target.State = "available"
-			return target, artifact.Verify(ctx, destination, target)
+			return target, artifact.Verify(targetContext, destination, target)
 		}
 		if contracts.SafeError(err).Reason != "artifact_missing" {
 			return target, err
@@ -464,41 +478,53 @@ func (t *s3BundleTransfer) copy(ctx context.Context, source artifact.Store, orig
 
 func (t *s3BundleTransfer) stage(ctx context.Context, source artifact.Store, original catalog.Publication, destination artifact.Store, target catalog.Publication) (out catalog.Publication, err error) {
 	out = target
-	body, err := source.OpenRange(ctx, original, 0, original.Size)
+	body, err := source.OpenRange(diagnostics.WithBackupS3Side(ctx, "source"), original, 0, original.Size)
 	if err != nil {
 		return out, err
 	}
 	defer body.Close()
 	file, err := t.files.createTemp(t.control, ".s3-backup-object-*")
 	if err != nil {
+		diagnostics.TraceBackupS3Failure(ctx, "local-spool", "local", 0)
 		return out, fail(err)
 	}
 	defer func() {
 		err = cleanupError(err, t.files.closeFile(file))
 		err = cleanupError(err, t.files.remove(file.Name()))
+		if err != nil && contracts.SafeError(err).Reason == "backup_cleanup" {
+			diagnostics.TraceBackupS3Failure(ctx, "local-spool", "local", 0)
+		}
 	}()
 	if err := hashStream(ctx, outputWriter{t.files, file}, body, original.Size, original.Digest); err != nil {
 		return out, err
 	}
 	if err := t.files.syncFile(file); err != nil {
+		diagnostics.TraceBackupS3Failure(ctx, "local-spool", "local", 0)
 		return out, fail(err)
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		diagnostics.TraceBackupS3Failure(ctx, "local-spool", "local", 0)
 		return out, fail(err)
 	}
 	publish := destination.PublishImmutable
 	if s3, ok := destination.(*artifact.S3); ok {
 		publish = s3.PublishBackupImmutable
 	}
-	out, err = publish(ctx, target, file, func(p catalog.Publication) (catalog.Publication, error) {
-		return saveRestoreProgressWithIO(t.files, t.progress, t.bundle, t.destination, p)
-	})
+	save := func(p catalog.Publication) (catalog.Publication, error) {
+		saved, err := saveRestoreProgressWithIO(t.files, t.progress, t.bundle, t.destination, p)
+		if err != nil {
+			diagnostics.TraceBackupS3Failure(ctx, "local-progress", "local", 0)
+		}
+		return saved, err
+	}
+	targetContext := diagnostics.WithBackupS3Side(ctx, "destination")
+	out, err = publish(targetContext, target, file, save)
 	if err != nil {
 		return out, err
 	}
 	out.State = "available"
-	if err := artifact.Verify(ctx, destination, out); err != nil {
+	if err := artifact.Verify(targetContext, destination, out); err != nil {
 		return out, err
 	}
-	return saveRestoreProgressWithIO(t.files, t.progress, t.bundle, t.destination, out)
+	return save(out)
 }

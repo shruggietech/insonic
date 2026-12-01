@@ -21,6 +21,7 @@ import (
 	"github.com/shruggietech/insonic/internal/artifact"
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
+	"github.com/shruggietech/insonic/internal/diagnostics"
 	"github.com/shruggietech/insonic/internal/workspace"
 	"github.com/shruggietech/insonic/schemas"
 )
@@ -212,8 +213,16 @@ func transfer(ctx context.Context, store *catalog.Store, owner string) (context.
 			case <-work.Done():
 				return
 			case <-ticker.C:
-				if store.RenewTransfer(work, lease, 30*time.Second) != nil {
+				if err := store.RenewTransfer(work, lease, 30*time.Second); err != nil {
+					class := "local"
+					switch {
+					case work.Err() != nil:
+						class = "cancelled"
+					case contracts.SafeError(err).Code == "conflict":
+						class = "conflict"
+					}
 					cancel()
+					diagnostics.TraceBackupS3Failure(work, "transfer-renew", class, 0)
 					return
 				}
 			}

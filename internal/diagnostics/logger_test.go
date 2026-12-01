@@ -2,6 +2,7 @@
 package diagnostics
 
 import (
+	"context"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"os"
 	"path/filepath"
@@ -9,6 +10,43 @@ import (
 	"syscall"
 	"testing"
 )
+
+func TestBackupS3LogsRequireDebugAndAllowlistedDetail(t *testing.T) {
+	for _, level := range []string{"info", "debug"} {
+		t.Run(level, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "backup.jsonl")
+			log, err := Open(path, level)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { log.Close() })
+			command := Event{Operation: "backup.restore"}
+			ctx := WithBackupS3Trace(context.Background(), log, command)
+			ctx = WithBackupS3Object(ctx, 41, 2)
+			ctx = WithBackupS3Side(ctx, "source")
+			TraceBackupS3Failure(ctx, "head", "service", 503)
+			TraceBackupS3Failure(ctx, "private-stage-secret", "service", 503)
+			TraceBackupS3Failure(ctx, "head", "private-class-secret", 503)
+			TraceBackupS3Failure(WithBackupS3Side(ctx, "private-side-secret"), "head", "service", 503)
+			if err := log.Close(); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			actual := string(raw)
+			if level == "info" && actual != "" {
+				t.Fatal("S3 detail was written without an elected debug log")
+			}
+			if level == "debug" && (strings.Count(actual, `"backup_s3"`) != 1 ||
+				!strings.Contains(actual, `"stage":"head","side":"source","class":"service","http_status":503,"object_ordinal":41,"attempt":2`) ||
+				strings.Contains(actual, "secret")) {
+				t.Fatalf("debug details did not preserve their allowlist: %s", actual)
+			}
+		})
+	}
+}
 
 func TestPrivateBoundedLogsAndWhitelistedContext(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "operator.jsonl")

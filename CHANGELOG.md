@@ -15,6 +15,7 @@ All notable changes to this project will be documented here. The format follows 
 - Import accepted assertions against the current recording and cue IDs with a durable request and retained source provenance.
 - Register explicitly selected local model directories for offline acquisition and accept the text and JSON vocabulary formats used by faster-whisper models.
 - Create, inspect, verify and restore self-contained backups directly through an S3 URI. Verify copied objects, publish the manifest last, and restore into a separate S3 prefix with a local catalog.
+- Include the failing storage stage and a classified cause in elected S3 backup and restore debug logs.
 
 ### Changed
 

@@ -196,6 +196,11 @@ For a library with an S3 storage profile, use `s3://BUCKET/PREFIX` as the backup
 
 Keep local space for the catalog, its validation database, the manifest and up to one artifact while a streamed copy is staged. Size that scratch space for the largest artifact in the bundle. Live and backup objects in the same provider account share the risk of account-wide outages or deletion. To release pins from an abandoned S3 capture, run `backup release BACKUP_UUID` with the original request ID.
 
+For an interrupted S3 command, add `--log-level debug --log-file FILE` when
+retrying. The private log records the storage stage, classified cause, HTTP
+status when available, and the object's sequence number and attempt. The
+sequence number applies within the selected backup command.
+
 Use `backup create BACKUP_DIRECTORY --mode reference-only` only when retaining the original artifact store. That bundle records exact object versions and source dependency, and persistent backup-owned references block ordinary cleanup. Provider retention remains independently necessary. `backup release BACKUP_DIRECTORY` releases that backup's catalog pins; it does not imply the original store is available or remove the bundle directory. Missing bytes, invalid hashes or relations, unsafe paths, incompatible schemas and nonempty restore targets fail without replacing accepted target authority. Credentials and engine scratch are not backup assets; configure destination access separately.
 
 An interrupted preparation can leave retained pins before a completed bundle exists. Use `backup release BACKUP_UUID` with the original request ID to release that receipt-proven backup's references. Arbitrary manual retention IDs are not accepted as backup recovery identities. A completed same-ID retry reconciles the self-contained capture pins; reference-only pins remain until explicit release.

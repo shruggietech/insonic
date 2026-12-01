@@ -73,7 +73,11 @@ type s3ResponseReader struct {
 
 func (r s3ResponseReader) Read(p []byte) (int, error) {
 	n, err := r.body.Read(p)
-	if err == nil || err == io.EOF || r.ctx.Err() != nil {
+	if err == nil || err == io.EOF {
+		return n, err
+	}
+	traceS3Failure(r.ctx, "get-body", err)
+	if r.ctx.Err() != nil {
 		return n, err
 	}
 	var op *net.OpError

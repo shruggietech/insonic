@@ -5,17 +5,22 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/shruggietech/insonic/internal/artifact"
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
+	"github.com/shruggietech/insonic/internal/diagnostics"
 )
 
 func TestS3BackupRecognizesOverlappingPrefixes(t *testing.T) {
@@ -58,6 +63,13 @@ func TestS3CloudObjectRetriesInterruptedReadback(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
+			path := filepath.Join(t.TempDir(), "backup.jsonl")
+			log, err := diagnostics.Open(path, "debug")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { log.Close() })
+			ctx = diagnostics.WithBackupS3Trace(ctx, log, diagnostics.Event{Operation: "backup.restore"})
 			var lock sync.Mutex
 			var reads, writes int
 			exists := test.name != "interrupted" && test.name != "missing" && test.name != "precondition"
@@ -94,7 +106,7 @@ func TestS3CloudObjectRetriesInterruptedReadback(t *testing.T) {
 					reads++
 					if test.name == "auth" {
 						w.WriteHeader(http.StatusForbidden)
-						io.WriteString(w, `<Error><Code>AccessDenied</Code></Error>`)
+						io.WriteString(w, `<Error><Code>AccessDenied</Code><Message>wire-echo-secret</Message></Error>`)
 						return
 					}
 				}
@@ -136,7 +148,7 @@ func TestS3CloudObjectRetriesInterruptedReadback(t *testing.T) {
 			hash := sha256.Sum256([]byte(payload))
 			publication := catalog.Publication{Key: "audio", Size: int64(len(payload)), Digest: hex.EncodeToString(hash[:])}
 			attempts := 0
-			err := eachCloudObject(ctx, 1, func(ctx context.Context, index int) error {
+			err = eachCloudObject(ctx, 1, func(ctx context.Context, index int) error {
 				attempts++
 				_, err := artifact.CopyVerified(ctx, source, publication, target, publication)
 				if test.name == "cancelled" {
@@ -163,6 +175,45 @@ func TestS3CloudObjectRetriesInterruptedReadback(t *testing.T) {
 			defer lock.Unlock()
 			if attempts != test.attempts || reads != test.reads || writes != test.writes {
 				t.Errorf("attempts/reads/writes = %d/%d/%d, want %d/%d/%d", attempts, reads, writes, test.attempts, test.reads, test.writes)
+			}
+			if err := log.Close(); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, text := range []string{"wire-echo-secret", server.URL, "/archive/target/audio", publication.Digest} {
+				if strings.Contains(string(raw), text) {
+					t.Fatal("diagnostics retained data from the signed request or provider")
+				}
+			}
+			var traces []diagnostics.BackupS3Failure
+			for _, row := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+				if row == "" {
+					continue
+				}
+				var event diagnostics.Event
+				if err := json.Unmarshal([]byte(row), &event); err != nil || event.BackupS3 == nil {
+					t.Fatalf("invalid trace event: %v", err)
+				}
+				traces = append(traces, *event.BackupS3)
+			}
+			switch test.name {
+			case "interrupted":
+				want := diagnostics.BackupS3Failure{Stage: "get-body", Side: "destination", Class: "interrupted", ObjectOrdinal: 1, Attempt: 1}
+				if len(traces) != 1 || traces[0] != want {
+					t.Fatalf("unexpected failure detail: %+v", traces)
+				}
+			case "auth":
+				want := diagnostics.BackupS3Failure{Stage: "get", Side: "destination", Class: "auth", HTTPStatus: 403, ObjectOrdinal: 1, Attempt: 1}
+				if len(traces) != 2 || traces[0] != want || traces[1].Stage != "object" || traces[1].Class != "terminal" {
+					t.Fatalf("unexpected authorization detail: %+v", traces)
+				}
+			case "exhausted":
+				if len(traces) != 4 || traces[3].Stage != "object" || traces[3].Class != "exhausted" || traces[3].Attempt != 3 {
+					t.Fatalf("unexpected exhaustion detail: %+v", traces)
+				}
 			}
 		})
 	}

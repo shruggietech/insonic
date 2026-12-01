@@ -10,6 +10,7 @@ import (
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"github.com/shruggietech/insonic/internal/credentialcmd"
+	"github.com/shruggietech/insonic/internal/diagnostics"
 	"github.com/shruggietech/insonic/internal/secrets"
 	"github.com/shruggietech/insonic/internal/workspace"
 )
@@ -75,6 +76,9 @@ func backupCommand(ctx context.Context, w *workspace.Workspace, args []string, r
 	}
 	if parsed.s3 && w.Config.Profiles.Storage.Adapter != "s3" {
 		return respond(nil, contracts.Fail("unsupported_capability"))
+	}
+	if parsed.s3 {
+		ctx = diagnostics.WithBackupS3Trace(ctx, activeLog, diagnosticEvent(""))
 	}
 	if parsed.action == "show" && !parsed.s3 {
 		manifest, err := backup.Inspect(ctx, parsed.directory)

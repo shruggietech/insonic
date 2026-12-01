@@ -17,16 +17,17 @@ import (
 const MaxBytes = 1 << 20
 
 type Event struct {
-	Time            string  `json:"time"`
-	Operation       string  `json:"operation,omitempty"`
-	RequestID       string  `json:"request_id,omitempty"`
-	WorkspaceID     string  `json:"workspace_id,omitempty"`
-	Code            string  `json:"code,omitempty"`
-	Reason          string  `json:"reason,omitempty"`
-	State           string  `json:"state,omitempty"`
-	DurationMS      int64   `json:"duration_ms,omitempty"`
-	FailureStage    string  `json:"failure_stage,omitempty"`
-	SystemErrorCode *uint32 `json:"system_error_code,omitempty"`
+	Time            string           `json:"time"`
+	Operation       string           `json:"operation,omitempty"`
+	RequestID       string           `json:"request_id,omitempty"`
+	WorkspaceID     string           `json:"workspace_id,omitempty"`
+	Code            string           `json:"code,omitempty"`
+	Reason          string           `json:"reason,omitempty"`
+	State           string           `json:"state,omitempty"`
+	DurationMS      int64            `json:"duration_ms,omitempty"`
+	FailureStage    string           `json:"failure_stage,omitempty"`
+	SystemErrorCode *uint32          `json:"system_error_code,omitempty"`
+	BackupS3        *BackupS3Failure `json:"backup_s3,omitempty"`
 }
 type Logger struct {
 	mu    sync.Mutex
@@ -147,6 +148,9 @@ func (l *Logger) Write(level string, event Event) error {
 	if event.Operation != "desktop.startup" || !validStartupStage(event.FailureStage) {
 		event.FailureStage = ""
 		event.SystemErrorCode = nil
+	}
+	if event.BackupS3 != nil && !event.BackupS3.valid(event.Operation) {
+		event.BackupS3 = nil
 	}
 	if !operationPattern.MatchString(event.Operation) {
 		event.Operation = ""

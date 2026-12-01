@@ -175,6 +175,7 @@ func (s *S3) Stat(ctx context.Context, p catalog.Publication) (Object, error) {
 	}
 	o, e := s.core.StatObject(ctx, s.bucket, k, minio.StatObjectOptions{VersionID: p.Version})
 	if e != nil {
+		traceS3Failure(ctx, "head", e)
 		return Object{}, physicalS3Error(ctx, e)
 	}
 	return Object{o.Size, o.VersionID, o.ETag}, nil
@@ -199,6 +200,7 @@ func (s *S3) OpenRange(ctx context.Context, p catalog.Publication, offset, lengt
 	}
 	body, info, header, e := s.core.GetObject(ctx, s.bucket, k, opts)
 	if e != nil {
+		traceS3Failure(ctx, "get", e)
 		return nil, physicalS3Error(ctx, e)
 	}
 	if info.Size != length {
@@ -245,6 +247,7 @@ func (s *S3) publishImmutable(ctx context.Context, p catalog.Publication, source
 	} else {
 		code := minio.ToErrorResponse(e).Code
 		if code != "NoSuchKey" && code != "NoSuchVersion" && code != "NotFound" {
+			traceS3Failure(ctx, "head", e)
 			return p, redact(ctx, markTransientS3Failure(ctx, e))
 		}
 	}
@@ -261,6 +264,7 @@ func (s *S3) publishImmutable(ctx context.Context, p catalog.Publication, source
 		source.Seek(0, 0)
 		info, e := s.core.Client.PutObject(ctx, s.bucket, key, contextReader{ctx, source}, p.Size, opts)
 		if e != nil {
+			traceS3Failure(ctx, "put", e)
 			if createOnly {
 				return s.reconcileBackupWrite(ctx, p, e)
 			}
@@ -280,6 +284,7 @@ func (s *S3) publishImmutable(ctx context.Context, p catalog.Publication, source
 		for marker := 0; ; {
 			listed, err := s.core.ListObjectParts(ctx, s.bucket, key, p.UploadID, marker, 1000)
 			if err != nil {
+				traceS3Failure(ctx, "multipart-list", err)
 				response := minio.ToErrorResponse(err)
 				if ctx.Err() == nil && response.StatusCode == http.StatusNotFound && response.Code == "NoSuchUpload" && !p.CompletionRequested {
 					startUpload = true
@@ -305,6 +310,7 @@ func (s *S3) publishImmutable(ctx context.Context, p catalog.Publication, source
 		}
 		id, err := s.core.NewMultipartUpload(ctx, s.bucket, key, opts)
 		if err != nil {
+			traceS3Failure(ctx, "multipart-init", err)
 			return p, redact(ctx, err)
 		}
 		if id == "" || id == p.UploadID {
@@ -336,6 +342,7 @@ func (s *S3) publishImmutable(ctx context.Context, p catalog.Publication, source
 		body := multipartBody{ctx, io.NewSectionReader(source, off, count)}
 		part, e := s.core.PutObjectPart(ctx, s.bucket, key, p.UploadID, number, body, count, minio.PutObjectPartOptions{Md5Base64: base64.StdEncoding.EncodeToString(md.Sum(nil)), Sha256Hex: hex.EncodeToString(sh.Sum(nil))})
 		if e != nil {
+			traceS3Failure(ctx, "multipart-part", e)
 			return p, redact(ctx, e)
 		}
 		record := catalog.UploadPart{Number: number, ETag: part.ETag, Size: count}
@@ -361,6 +368,7 @@ func (s *S3) publishImmutable(ctx context.Context, p catalog.Publication, source
 	}
 	info, e := s.core.CompleteMultipartUpload(ctx, s.bucket, key, p.UploadID, complete, opts)
 	if e != nil {
+		traceS3Failure(ctx, "multipart-complete", e)
 		if createOnly {
 			return s.reconcileBackupWrite(ctx, p, e)
 		}

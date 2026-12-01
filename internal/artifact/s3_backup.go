@@ -16,6 +16,7 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
+	"github.com/shruggietech/insonic/internal/diagnostics"
 )
 
 // CopyVerified copies between independent S3 keys using the destination's
@@ -33,11 +34,13 @@ func CopyVerified(ctx context.Context, source Store, from catalog.Publication, d
 		!validBackupObject(target) || from.Size != target.Size || from.Digest != target.Digest {
 		return target, contracts.Fail("invalid_request")
 	}
-	verified, err := dst.verifiedBackupObject(ctx, target)
+	targetContext := diagnostics.WithBackupS3Side(ctx, "destination")
+	verified, err := dst.verifiedBackupObject(targetContext, target)
 	if !backupObjectMissing(err) {
 		return verified, err
 	}
-	stat, err := src.Stat(ctx, from)
+	sourceContext := diagnostics.WithBackupS3Side(ctx, "source")
+	stat, err := src.Stat(sourceContext, from)
 	if err != nil {
 		return target, err
 	}
@@ -48,6 +51,7 @@ func CopyVerified(ctx context.Context, source Store, from catalog.Publication, d
 		return target, contracts.AssetFailure("artifact_identity", "artifact", "object")
 	}
 	if stat.ETag == "" || strings.ContainsAny(stat.ETag, "\"\r\n") {
+		diagnostics.TraceBackupS3Failure(sourceContext, "head", "protocol", 0)
 		return target, contracts.Fail("unavailable")
 	}
 	// Core accepts both preconditions as signed request headers. The source
@@ -57,7 +61,10 @@ func CopyVerified(ctx context.Context, source Store, from catalog.Publication, d
 		"X-Amz-Copy-Source-If-Match": `"` + stat.ETag + `"`,
 	}
 	_, copyErr := dst.core.CopyObject(ctx, src.bucket, sourceKey, dst.bucket, targetKey, headers, minio.CopySrcOptions{VersionID: url.QueryEscape(stat.Version)}, minio.PutObjectOptions{})
-	verified, err = dst.verifiedBackupObject(ctx, target)
+	if copyErr != nil {
+		traceS3Failure(targetContext, "copy", copyErr)
+	}
+	verified, err = dst.verifiedBackupObject(targetContext, target)
 	if copyErr == nil || !backupObjectMissing(err) {
 		return verified, err
 	}
@@ -88,6 +95,9 @@ func (s *S3) PutBackupMarker(ctx context.Context, target catalog.Publication, ra
 	// trailer. The known SHA-256 remains in the standard signing header.
 	md5sum := md5.Sum(raw)
 	_, putErr := s.core.PutObject(ctx, s.bucket, key, bytes.NewReader(raw), target.Size, base64.StdEncoding.EncodeToString(md5sum[:]), target.Digest, options)
+	if putErr != nil {
+		traceS3Failure(ctx, "put", putErr)
+	}
 	if err = Verify(ctx, s, target); putErr != nil && backupObjectMissing(err) {
 		return physicalS3Error(ctx, putErr)
 	}

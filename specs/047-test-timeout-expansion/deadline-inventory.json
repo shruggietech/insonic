@@ -590,8 +590,10 @@
       "parent": "caller context and existing S3 transport timeouts",
       "effective": "at most three attempts per object; 100ms and 250ms retry delays; no operation deadline increase",
       "files": [
+        "internal/artifact/s3_diagnostics.go",
         "internal/artifact/s3_retry.go",
-        "internal/backup/s3.go"
+        "internal/backup/s3.go",
+        "internal/diagnostics/backup_s3.go"
       ]
     }
   ],
