@@ -106,7 +106,7 @@ A portable input is `{"definition":{"mode":"normalized","operation":"text-search
 
 `search` and normalized `query run` with `text-search` read one accepted catalog revision directly. The same wording, filters, source clocks and pagination rules apply when the graph is unavailable. Graph traversal and native queries use the configured graph.
 
-Internal publication uses an immutable reference snapshot with limits of 256 MiB, 300,000 nodes and 500,000 edges. Work inputs have a separate 8 MiB budget. The embedded LadybugDB uses a 512 MiB buffer pool per workspace. `graph publish` and `graph rebuild` allow up to ten minutes for the command response. Reference reads use pages of up to 1,000 rows in one consistent read transaction, with smaller pages for large individual references. Facts, receipt and checkpoint commit atomically. A snapshot that exceeds a limit is rejected as a whole.
+Internal publication uses an immutable reference snapshot with limits of 256 MiB, 300,000 nodes and 500,000 edges. Work inputs have a separate 8 MiB budget. The embedded LadybugDB uses a 1 GiB buffer pool per open workspace. `graph publish` and `graph rebuild` allow up to ten minutes for the command response. Reference reads use pages of up to 1,000 rows in one consistent read transaction, with smaller pages for large individual references. Facts, receipt and checkpoint commit atomically. A snapshot that exceeds a limit is rejected as a whole.
 
 After interrupted index maintenance, use `graph status` to inspect pending events. Run `graph publish` to resume the queued updates from the last committed checkpoint.
 

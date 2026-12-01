@@ -96,6 +96,16 @@ ledger and reconciled all native and original-only records, accepted claims,
 speaker mappings and both evidence archives with the legacy Windows folders
 outside the recovery process's filesystem view.
 
-The ordinary graph rebuild reported an owner mismatch on the empty index
-created during provisioning. The catalog and full restore receipt remained
-usable for the graph handoff and daily-use checks.
+The ordinary graph rebuild first reported an owner mismatch on the empty
+index created during provisioning. The guarded handoff opened that same file
+under the recovered identity and queued the rebuild. The first full
+publication then exceeded the native 512 MiB pool while inserting the
+188,845th node. An isolated derivative of the same graph committed the
+214,247-node, 292,890-link change with a 1 GiB pool. The accepted catalog and
+full restore receipt supported subsequent graph and daily-use checks.
+
+The isolated Linux candidate exported two independent originals with the
+expected lengths and SHA-256 digests. Phrase and named-speaker lookup
+returned the current cue. The preserved local answer matched its live
+receipt, both quotations validated against recovered cues, and both cited
+passages played through verified retrieval leases.
