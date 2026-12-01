@@ -12,7 +12,9 @@
 
 ## Generated dialogue
 
-The 145-second generated noisy dialogue exercised CUDA recognition and diarization through five windows. Cancelling preserved the first window. One retry persisted the other four windows and returned a finalization error. The next retry reused all five checkpoints, completed and exported subtitles. The cause of the intermediate failure was not established.
+The 145-second generated noisy dialogue exercised CUDA recognition and diarization through five windows. A precommit executable saved the four remaining windows on retry, then failed before launching Cueson. Binary inspection confirmed that it passed a 32 MiB capture limit to the subtitle subprocess launcher, which accepts up to 16 MiB. The qualified Windows package keeps this subprocess limit at 16 MiB and accepts stored local Cueson documents up to 32 MiB.
+
+The portable Windows CLI package from CI run `46495945312` repeated the interrupted generated case. Cancellation committed one window. The first retry kept that checkpoint and its digest, processed exactly the four missing windows, accepted a transcript and exported a 2,550-byte SRT. The run used a fresh verified original with identical audio samples and the same pinned local workers and models.
 
 Word error rate was 6.58 percent in Insonic and 4.61 percent in the direct tuned recognition baseline. All ten measured name, number and place anchors survived. Both versions included the phrase spanning a window boundary once. Timed labels covered all 16 generated turns. Ten window-local labels remained for two recurring voices. Recognition and diarization consumed about 137 and 105 seconds of stage wall time respectively. The direct batched recognition baseline took about seven seconds.
 
@@ -24,6 +26,20 @@ The frozen inventory exposed an internal graph size limit. A generated Windows S
 
 The graph maintenance commands have their own deadline. Ordinary phrase search reads current catalog records and keeps its cue IDs, playback clocks, speaker filters and pagination independently of graph publication. The catalog read, corpus build and evaluator took 11.13 seconds on a disposable test catalog with 1.55 GB of replicated transcript documents. This timing excludes CLI startup and transport. These scale tests are separate from the full live and recovered archive.
 
+## Small recovery rehearsal
+
+A self-contained Windows bundle with 33 managed artifacts restored using the exact Ubuntu CLI from the same CI run. The restore process saw the selected bundle read-only and had no Windows drive mounts, Windows interop or network access. `backup verify` reported `dependency: none`. The restored graph rebuilt, a phrase resolved at its expected source clock, and both original exports matched their verified byte lengths and SHA-256 digests. A separate Windows restore from this bundle also resolved both stored answer citations and decoded both cited passages. These are sample recovery checks.
+
+## Live adoption ledger
+
+The read-only Recordings inventory contains 3,081 source records and 4,436 source occurrences. Ordinary admission verified 3,034 originals with 4,345 occurrences. Another 45 verified exact originals with 86 occurrences are linked as source evidence with an explicit playback limitation. These are 34 proprietary voice files, three corrupt AMR streams, four AAC streams with a corrupt opening frame, and four WAV headers with no audio chunk. Existing verified derivatives and original timing observations remain together in the source evidence. The two pending valid originals account for five occurrences. The provider denied retirement of the staged copies with the elected credential. Both records have pending receipts with that cause.
+
+The other read-only inventory contains 118 source records. All 118 verified originals have native occurrences with linked metadata. The imported 20,826 accepted claims and 405 speaker mappings reconcile to current cue and source identities. Transfer verification compared the retained identities, literal text, timestamps and links. Two original-format evidence archives are attached through native managed publications.
+
+The exact Windows CLI listed and exported two distinct live originals with matching lengths and SHA-256 values. Phrase and named-speaker lookup resolved the expected current cue at 40 milliseconds. The latest graph contains 214,248 nodes and 292,890 links. Its first final refresh returned `operation_failed` with a saved pending event, which replayed successfully in a private copy with the same LadybugDB library. Publishing the saved update advanced the live checkpoint. The newly attached transfer-ledger artifact added a second update, which completed on a subsequent publish. Live status reports an available graph with zero pending events.
+
+The saved local preset produced a complete live answer on its first work generation. Its two supported quotations resolved against the current cues of two independent originals, and both cited times decoded through the packaged playback path. The portable transfer ledger was published as managed evidence and its bytes independently read back from the elected object store.
+
 ## Verification scope
 
-The proving batch is evidence of the transfer path. Full collection reconciliation, live-package daily use and independent full recovery must establish their own completion.
+The live ledger and Windows package checks establish transfer and daily use for the accepted live records. Independent full recovery remains pending. The recovered sample checks used a separate small bundle.
