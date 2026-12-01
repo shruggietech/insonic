@@ -8,5 +8,5 @@
 - [x] T006 Build and run private source readers and transfer runner with checksummed field and identity receipts. Verify read-only access and retained raw artifacts.
 - [x] T007 Run the live proving batch, reconcile replay and continue through both approved snapshots.
 - [x] T008 Qualify the native Windows package, fresh audio checkpoint and hosted generated-text stages.
-- [ ] T009 Verify full recovery and daily lookup/export/cited playback. Audit the current operator manual and visuals.
+- [x] T009 Verify full recovery and daily lookup/export/cited playback. Audit the current operator manual and visuals.
 - [ ] T010 Converge the implementation against the specification, run affected checks, and take the product-only change through two total Codex review rounds and green CI.

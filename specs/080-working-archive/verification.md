@@ -112,8 +112,18 @@ statement with an elapsed-time deadline and the existing native interrupt.
 The native fixture exercises an earlier caller deadline and a successful
 next statement on the same connection.
 
-The isolated Linux candidate exported two independent originals with the
-expected lengths and SHA-256 digests. Phrase and named-speaker lookup
-returned the current cue. The preserved local answer matched its live
-receipt, both quotations validated against recovered cues, and both cited
-passages played through verified retrieval leases.
+The exact Linux product package from CI run `46680821230` resumed the
+activated recovery in its original isolated workspace. The ordinary graph
+publish advanced the checkpoint from 3719 to 3727. A subsequent publish
+drained the final saved event and reached checkpoint 3728. The rebuilt index
+reported available and fresh with zero pending events. The verified media
+stayed in the dedicated S4 recovery prefix.
+
+The same package exported two independent originals with the expected
+lengths and SHA-256 digests. Phrase and named-speaker lookup returned the
+current cue. The preserved local answer matched its live receipt, both
+quotations validated against recovered cues, and both cited passages played
+through verified retrieval leases. The verified Windows and Linux CLI
+packages contained 1,682 and 1,445 files respectively. The private operator
+guide and recovery diagram identify the local catalog and graph, the working
+and backup locations, credential setup, and the recovery receipt.
