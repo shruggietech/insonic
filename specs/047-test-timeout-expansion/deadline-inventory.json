@@ -239,6 +239,7 @@
         "internal/diagnostics/logger_test.go",
         "internal/evidence/http_test.go",
         "internal/graph/arcade_test.go",
+        "internal/graph/ladybug_test.go",
         "internal/library/acquisition_limits_test.go",
         "internal/library/acquisition_test.go",
         "internal/library/admission_test.go",

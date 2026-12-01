@@ -104,6 +104,14 @@ publication then exceeded the native 512 MiB pool while inserting the
 214,247-node, 292,890-link change with a 1 GiB pool. The accepted catalog and
 full restore receipt supported subsequent graph and daily-use checks.
 
+A monitored Linux replay recorded a native interruption during a 137 ms
+statement. The workspace's graph lease still had 2.8 seconds remaining, the
+application had issued no native interrupt, and the wall clock stepped
+backward during the statement. The embedded adapter now bounds each
+statement with an elapsed-time deadline and the existing native interrupt.
+The native fixture exercises an earlier caller deadline and a successful
+next statement on the same connection.
+
 The isolated Linux candidate exported two independent originals with the
 expected lengths and SHA-256 digests. Phrase and named-speaker lookup
 returned the current cue. The preserved local answer matched its live

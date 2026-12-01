@@ -42,6 +42,7 @@ All notable changes to this project will be documented here. The format follows 
 - Keep the SQLite transfer lease valid while restore imports a large catalog in one transaction and activates the recovered library.
 - Rebuild a freshly provisioned LadybugDB index under the restored workspace identity using the verified provisioning and activation records.
 - Increase the LadybugDB buffer available to atomic archive-sized graph publication.
+- Enforce LadybugDB statement deadlines with elapsed time so wall-clock adjustments preserve active queries and cancellation.
 - Show an initialized S3 profile as configured and unprobed in processing readiness.
 - Keep recognized words when the pinned diarizer has no usable training
   embeddings and returns its empty-cluster placeholder. Mark speaker
