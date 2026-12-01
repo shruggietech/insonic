@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"github.com/shruggietech/insonic/internal/backendsetup"
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"github.com/shruggietech/insonic/internal/explore"
@@ -17,7 +18,26 @@ func (a *App) openGraph(ctx context.Context) (graph.Adapter, error) {
 	}
 	g, e := graph.Initialize(ctx, a.Workspace, a.secrets, nil)
 	if e != nil {
-		return nil, e
+		if contracts.SafeError(e).Code != "workspace_mismatch" || a.Workspace.Config.Profiles.Graph.Adapter != "ladybugdb" {
+			return nil, e
+		}
+		prior, proofErr := backendsetup.RestoredGraphPredecessor(a.Workspace)
+		if proofErr != nil {
+			return nil, e
+		}
+		repairErr := a.Catalog.WithRestoredGraphProof(ctx, a.Workspace, prior, func() error {
+			var reassignErr error
+			g, reassignErr = graph.ReassignProvisionedLadybug(ctx, a.Workspace, prior.Config.WorkspaceID)
+			return reassignErr
+		})
+		if repairErr != nil {
+			switch contracts.SafeError(repairErr).Code {
+			case "workspace_mismatch", "not_found", "conflict", "invalid_request":
+				return nil, e
+			default:
+				return nil, repairErr
+			}
+		}
 	}
 	a.Graph = g
 	return g, nil

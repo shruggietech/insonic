@@ -42,9 +42,7 @@ The exact Windows CLI listed and exported two distinct live originals with match
 
 The saved local preset produced a complete live answer on its first work generation. Its two supported quotations resolved against the current cues of two independent originals, and both cited times decoded through the packaged playback path. The portable transfer ledger was published as managed evidence and its bytes independently read back from the elected object store.
 
-## Verification scope
-
-The live ledger and Windows package checks establish transfer and daily use for the accepted live records. The operator selected a self-contained full backup stored at a private S3 bundle URI. Full backup verification and restore into a separate S3 working prefix with local SQLite are in progress. The recovered sample checks used a separate small bundle.
+## Provider and fault fixtures
 
 The S4 provider probe verified conditional server-side copy, exact destination
 readback, rejection of unauthorized reads, and rejection of changed source
@@ -52,14 +50,8 @@ identity or repeated destination creation. The native cloud commands then
 created and replayed a self-contained bundle for a generated 79,638-byte
 artifact. After the synthetic source was retired, a fresh S4 and local SQLite
 workspace verified the bundle, restored it into a separate prefix, and read the
-original SHA-256 and length back. The full archive capture remains in progress.
-
-The first full capture returned a generic storage-unavailable error after the
-provider showed 6,089 of 9,548 unique payloads and 311.79 GB. The same backup
-request reopened its frozen preparation record on the Windows CI package.
-All visible byte lengths matched the manifest, and the next eight source
-objects answered signed metadata requests. That provider inspection did not
-identify the cause of the first failure.
+original SHA-256 and length back. The isolated Linux package also verified and
+restored the generated S4 object.
 
 An HTTP fault fixture interrupts the body after sending successful response
 headers. The backup worker retries the object, verifies its full length and
@@ -72,3 +64,38 @@ transfer lease reaches its original expiry. It verifies that a second
 connection cannot acquire the writer during the import and that the
 transaction extends the original fence or hands it to the activation
 generation. Caller cancellation rolls the selected catalog back.
+
+A native fixture provisions an empty LadybugDB index, restores a portable
+catalog, and runs the ordinary graph rebuild. The rebuilt index retains the
+restored workspace owner and exposes the accepted speaker after reopening.
+Separate fixtures reject mismatched provenance and graphs with existing data.
+
+## Full S4 backup and isolated recovery
+
+The first two full backup attempts returned a generic unavailable result
+after 6,089 and 9,018 unique payloads had appeared in S4. Their visible object
+lengths matched the frozen manifest and the next eight source objects
+answered signed metadata requests in each case. The Windows candidate with
+object retries resumed the same URI and request ID, verified 9,548 unique
+payloads totaling 477,102,941,145 bytes, and committed the manifest. The
+portable catalog snapshot was 2,176,131,734 bytes.
+
+The matching provider held the backup and a separate recovery prefix. A
+filesystem-isolated Linux candidate verified the manifest, catalog, byte
+length and full SHA-256 of all 9,552 restored publications. The recovered
+publications totaled 477,134,347,573 bytes. Bundle verification was performed
+as part of the native full restore. The small provider fixture separately
+exercised the standalone verification command.
+
+The earlier restore made all expected objects visible and returned
+unavailable before activating the catalog. With the SQLite fence handoff,
+the import held one writer beyond the preceding lease expiry, then activated
+a 2,226,647,040-byte SQLite catalog. A read-only observer recorded 759 samples
+with zero SQLite errors. The restored transfer ledger matched the committed
+ledger and reconciled all native and original-only records, accepted claims,
+speaker mappings and both evidence archives with the legacy Windows folders
+outside the recovery process's filesystem view.
+
+The ordinary graph rebuild reported an owner mismatch on the empty index
+created during provisioning. The catalog and full restore receipt remained
+usable for the graph handoff and daily-use checks.

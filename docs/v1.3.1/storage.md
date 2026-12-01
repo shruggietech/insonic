@@ -184,7 +184,6 @@ For a library with an S3 storage profile, use `s3://BUCKET/PREFIX` as the backup
    $backupId = (New-Guid).Guid
    $backup = "s3://private-backup-bucket/library-backups/$backupId"
    insonic --workspace $library --request-id $backupId backup create $backup --mode self-contained --json
-   insonic --workspace $library backup verify $backup --json
    ```
 
 2. [Provision an empty library](#configure-and-preflight-backends) at a fresh local path with SQLite and an S3 storage profile. Choose a new working bucket or prefix separate from both the live and backup prefixes. Its endpoint and region must be able to read the backup URI, and its configured credentials need read access to the backup and write access to the restored working prefix. Run `backup restore` with that library selected. Insonic verifies the restored storage before activating the local catalog. Use the original export and phrase lookup from the preceding procedure to check the restored library.
@@ -193,6 +192,9 @@ For a library with an S3 storage profile, use `s3://BUCKET/PREFIX` as the backup
    $restored = 'C:\Restored Audio Library'
    insonic --workspace $restored backup restore $backup --json
    ```
+
+Run `backup verify` for a standalone integrity check of the stored bundle.
+The restore itself verifies the manifest, catalog, and every copied object.
 
 Keep local space for the catalog, its validation database, the manifest and up to one artifact while a streamed copy is staged. Size that scratch space for the largest artifact in the bundle. Live and backup objects in the same provider account share the risk of account-wide outages or deletion. To release pins from an abandoned S3 capture, run `backup release BACKUP_UUID` with the original request ID.
 

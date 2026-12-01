@@ -67,6 +67,7 @@ type Catalog interface {
 	OriginalOccurrence(context.Context, string) (OriginalOccurrence, error)
 	FindRetainedOriginal(context.Context, string, int64, string, int64) (Publication, bool, error)
 	GraphTarget() string
+	WithRestoredGraphProof(context.Context, *workspace.Workspace, *workspace.Workspace, func() error) error
 	EnqueueGraphRebuild(context.Context, string) (Receipt, error)
 	AdvanceOutboxGeneration(context.Context, string, int64, time.Duration) error
 	GraphStatus(context.Context) (map[string]int64, error)

@@ -970,8 +970,12 @@ func PortableDestinationDigest(w *workspace.Workspace) (string, error) {
 
 // RestoredPortableWorkspace reconciles only the exact configured destination.
 func (s *Store) RestoredPortableWorkspace(ctx context.Context, digest string, w *workspace.Workspace) (bool, error) {
+	return s.restoredPortableWorkspace(ctx, digest, w, s.db.QueryRowContext)
+}
+
+func (s *Store) restoredPortableWorkspace(ctx context.Context, digest string, w *workspace.Workspace, query func(context.Context, string, ...any) *sql.Row) (bool, error) {
 	var proof, raw string
-	e := s.db.QueryRowContext(ctx, s.query("SELECT digest,result FROM operation_receipt WHERE workspace_id=? AND id=?"), s.workspace, operationID("portable-restore", digest)).Scan(&proof, &raw)
+	e := query(ctx, s.query("SELECT digest,result FROM operation_receipt WHERE workspace_id=? AND id=?"), s.workspace, operationID("portable-restore", digest)).Scan(&proof, &raw)
 	if e == sql.ErrNoRows {
 		return false, nil
 	}

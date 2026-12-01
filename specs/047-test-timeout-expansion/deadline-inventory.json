@@ -603,6 +603,7 @@
       "parent": "caller cancellation and the current transfer generation",
       "effective": "existing 30-second transfer lease and atomic handoff across the catalog import; deterministic clock and write contention exercise",
       "files": [
+        "internal/catalog/restore_graph_test.go",
         "internal/catalog/snapshot.go",
         "internal/catalog/sqlite_restore_transfer_test.go"
       ]
