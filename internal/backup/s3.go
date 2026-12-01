@@ -151,20 +151,24 @@ func InspectS3(ctx context.Context, w *workspace.Workspace, provider contracts.S
 	if err != nil {
 		return m, err
 	}
+	return m, b.verifyArtifacts(ctx, m)
+}
+
+func (b *s3Bundle) verifyArtifacts(ctx context.Context, m Manifest) error {
 	var objects []catalog.Publication
 	seen := map[string]int64{}
 	for _, entry := range m.Artifacts {
 		object := backupPublication(entry)
 		if size, ok := seen[object.Digest]; ok {
 			if size != object.Size {
-				return m, contracts.Fail("conflict")
+				return contracts.Fail("conflict")
 			}
 			continue
 		}
 		seen[object.Digest] = object.Size
 		objects = append(objects, object)
 	}
-	return m, eachCloudObject(ctx, len(objects), func(ctx context.Context, index int) error {
+	return eachCloudObject(ctx, len(objects), func(ctx context.Context, index int) error {
 		return artifact.Verify(diagnostics.WithBackupS3Side(ctx, "bundle"), b.store, objects[index])
 	})
 }
@@ -196,7 +200,11 @@ func CreateS3(ctx context.Context, w *workspace.Workspace, store *catalog.Store,
 		if err != nil || m.ID != o.ID || m.WorkspaceID != w.Config.WorkspaceID {
 			return m, contracts.Fail("conflict")
 		}
-		// The committed marker is written only after verified object publication.
+		// A marker records the earlier commit. Recheck the stored bytes before
+		// reporting the bundle as usable or releasing any remaining source pins.
+		if err := b.verifyArtifacts(ctx, m); err != nil {
+			return m, err
+		}
 		if err := store.ReleaseBackupID(ctx, m.ID); err != nil {
 			return m, err
 		}

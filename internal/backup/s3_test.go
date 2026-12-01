@@ -43,6 +43,125 @@ func TestS3BackupRecognizesOverlappingPrefixes(t *testing.T) {
 	}
 }
 
+func TestS3CreateReplayVerifiesBundleBeforeReleasingSourcePins(t *testing.T) {
+	ctx := t.Context()
+	w, source, service := fixture(t)
+	payloads := make(map[string]string)
+	for _, body := range []string{"first accepted object", "second accepted object"} {
+		p := publish(t, service, body, "canonical-audio")
+		payloads[p.Digest] = body
+	}
+	options := CreateOptions{ID: contracts.ID(), Directory: "s3://capture-fixture/bundle", Mode: "self-contained"}
+	manifest, snapshot, publications, _, err := captureBackup(ctx, w, source, options)
+	if err != nil || len(manifest.Artifacts) != len(payloads) {
+		t.Fatalf("fixture did not capture both pinned objects: %v", err)
+	}
+	catalogBytes, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checksum := sha256.Sum256(catalogBytes)
+	manifest.CatalogSHA256 = hex.EncodeToString(checksum[:])
+	manifest.Digest, err = manifestDigest(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifestBytes, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalogKey, err := s3CatalogKey(manifest.CatalogSHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const prefix = "/capture-fixture/bundle/"
+	objects := map[string]string{
+		prefix + "manifest.json": string(manifestBytes),
+		prefix + catalogKey:      string(catalogBytes),
+	}
+	for _, item := range manifest.Artifacts {
+		objects[prefix+item.File] = payloads[item.Publication.Digest]
+	}
+	var lock sync.Mutex
+	bodyReads := map[string]int{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lock.Lock()
+		defer lock.Unlock()
+		if r.Method != http.MethodHead && r.Method != http.MethodGet {
+			t.Error("committed replay attempted to modify the provider")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		body, exists := objects[r.URL.Path]
+		if !exists {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		w.Header().Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
+		w.Header().Set("ETag", `"fixture"`)
+		if r.Method == http.MethodGet {
+			bodyReads[r.URL.Path]++
+			io.WriteString(w, body)
+		}
+	}))
+	defer server.Close()
+	current := *w
+	current.Config.Profiles.Storage.Adapter = "s3"
+	current.Config.Profiles.Storage.Configuration = map[string]any{
+		"endpoint": server.URL, "bucket": "live-fixture", "prefix": "library",
+		"region": "us-east-1", "addressing_style": "path", "authentication": "anonymous",
+	}
+	assertPins := func(want bool) {
+		t.Helper()
+		for _, original := range publications {
+			p, err := source.Publication(ctx, original.ID)
+			if err != nil || p.References[options.ID] != want {
+				t.Fatalf("source pin did not equal %t: %v", want, err)
+			}
+		}
+	}
+	assertPins(true)
+	damaged := prefix + manifest.Artifacts[1].File
+	exact := objects[damaged]
+	for _, test := range []struct {
+		body, reason string
+	}{
+		{reason: "artifact_missing"},
+		{body: strings.Repeat("x", len(exact)), reason: "asset_hash"},
+	} {
+		lock.Lock()
+		if test.body == "" {
+			delete(objects, damaged)
+		} else {
+			objects[damaged] = test.body
+		}
+		lock.Unlock()
+		_, err := CreateS3(ctx, &current, source, nil, options)
+		safe := contracts.SafeError(err)
+		if safe.Code != "checksum_mismatch" || safe.Reason != test.reason {
+			t.Fatalf("incomplete bundle reported as usable: %v (wanted %s)", err, test.reason)
+		}
+		assertPins(true)
+	}
+	lock.Lock()
+	objects[damaged] = exact
+	clear(bodyReads)
+	lock.Unlock()
+	replayed, err := CreateS3(ctx, &current, source, nil, options)
+	if err != nil || replayed.Digest != manifest.Digest {
+		t.Fatalf("exact committed bundle did not replay: %v", err)
+	}
+	assertPins(false)
+	lock.Lock()
+	defer lock.Unlock()
+	for _, item := range manifest.Artifacts {
+		if bodyReads[prefix+item.File] != 1 {
+			t.Fatal("replay did not read every unique managed payload exactly once")
+		}
+	}
+}
+
 func TestS3CloudObjectRetriesInterruptedReadback(t *testing.T) {
 	const payload = "exact audio"
 	for _, test := range []struct {

@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -23,6 +25,30 @@ func TestNativeExportPreservesBoundedLargeDocument(t *testing.T) {
 	retained, err := driver.Export(context.Background(), data, "cueson", false)
 	if err != nil || !bytes.Equal(retained.Bytes, data) {
 		t.Fatal("native export did not retain the validated large document", err)
+	}
+}
+
+func TestNativeIngestEncodesBoundedLargeDocument(t *testing.T) {
+	driver := nativeDriver(t)
+	const cueCount = 64
+	payload := strings.Repeat("x", 64<<10)
+	var source strings.Builder
+	for i := range cueCount {
+		start, end := i, i+1
+		fmt.Fprintf(&source, "%d\n00:%02d:%02d,000 --> 00:%02d:%02d,000\n", i+1, start/60, start%60, end/60, end%60)
+		source.WriteString(payload)
+		source.WriteString("\n\n")
+	}
+	data, err := driver.Ingest(context.Background(), []byte(source.String()), "srt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) <= 16<<20 || len(data) > MaxDocumentBytes {
+		t.Fatalf("fixture encoded to %d bytes, want a valid document beyond capture capacity", len(data))
+	}
+	var document semanticDocument
+	if err := json.Unmarshal(data, &document); err != nil || len(document.Cues) != cueCount {
+		t.Fatalf("native encode returned %d of %d cues: %v", len(document.Cues), cueCount, err)
 	}
 }
 

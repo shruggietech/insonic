@@ -248,6 +248,11 @@ Standalone transcript items use `record` plus `transcript`, creating no second m
 
 Exact packaged Cueson 1.0.0 and 1.1.0 documents validate under their original schemas, then undergo a lossless identity upgrade to 1.2.0. Current 1.2.0 documents validate directly. Unknown versions report the supported versions; input schema URLs are never fetched. Admission preserves native/source payloads, exact integers, cues and supplied assignments; JSON whitespace may be compacted by catalog serialization.
 
+Insonic accepts an encoded Cue JSON document up to 32 MiB. Native subtitle
+encoding uses a private temporary file so the document limit is separate from
+the subprocess diagnostic limit. `recordings document` reads the entire
+accepted document in bounded pages.
+
 `--attribution auto` preserves any complete or partial assignments. Only a document with zero assignments derives recording-scoped untimed participation from structured native/heuristic speaker observations. `native` restricts derivation to native observations, and `off` preserves without deriving assignments. `diarize` requires `--diarization-model-id`, explicitly runs configured diarization and bypasses recognition for supplied text. Labels alone never create timed acoustic evidence or a known-person identity.
 
 `--diarization-model-id` and JSON/CSV `diarization_model_id` accept the shared

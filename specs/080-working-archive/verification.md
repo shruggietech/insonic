@@ -127,3 +127,19 @@ through verified retrieval leases. The verified Windows and Linux CLI
 packages contained 1,682 and 1,445 files respectively. The private operator
 guide and recovery diagram identify the local catalog and graph, the working
 and backup locations, credential setup, and the recovery receipt.
+
+## Second review regressions
+
+A 5,877,483-byte generated SRT produced 26,823,277 bytes of Cue JSON in
+pinned Cueson. The preceding Windows package returned `output_limit` in its
+transcript import job. Pinned Cueson now writes into private scratch. The
+native regression accepts every cue and preserves the separate diagnostic
+limit. The same local acquisition limit applies to per-item settings and
+manifest defaults. The page contract accepts offsets through the document
+limit while keeping the existing 64 KiB response page size.
+
+A completed S3 create replay now reads each unique stored object before
+releasing capture pins. A signed provider fixture confirmed that a missing
+object and same-length corruption each fail verification and retain the
+pins. An intact replay rereads both verified objects, releases the pins, and
+does not rewrite the bundle.

@@ -9,4 +9,7 @@
 - [x] T007 Run the live proving batch, reconcile replay and continue through both approved snapshots.
 - [x] T008 Qualify the native Windows package, fresh audio checkpoint and hosted generated-text stages.
 - [x] T009 Verify full recovery and daily lookup/export/cited playback. Audit the current operator manual and visuals.
-- [ ] T010 Converge the implementation against the specification, run affected checks, and take the product-only change through two total Codex review rounds and green CI.
+- [x] T010 Converge the product changes against the specification, run the affected local checks, and address findings from two total Codex review rounds.
+
+The [pull request](https://github.com/shruggietech/insonic/pull/270) records
+the final CI checks and review-thread disposition for merge.

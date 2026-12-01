@@ -350,7 +350,15 @@ export function Library({ client, run }: Props) {
           onSubmit={(e) => {
             e.preventDefault();
             run(async () => {
-              if ((transcriptMax!==''&&(!/^\d+$/.test(transcriptMax)||Number(transcriptMax)<1||Number(transcriptMax)>16777216)) || (transcriptTimeout!==''&&(!/^\d+$/.test(transcriptTimeout)||Number(transcriptTimeout)<1||Number(transcriptTimeout)>600000)) || (embeddedIndex!=='' && (!/^\d+$/.test(embeddedIndex) || !Number.isSafeInteger(Number(embeddedIndex))))) throw new Error('Enter valid transcript limits and a nonnegative stream index.');
+              const invalidTranscriptMax = transcriptMax !== '' &&
+                (!/^\d+$/.test(transcriptMax) || Number(transcriptMax) < 1 || Number(transcriptMax) > 32 * 1024 * 1024);
+              const invalidTranscriptTimeout = transcriptTimeout !== '' &&
+                (!/^\d+$/.test(transcriptTimeout) || Number(transcriptTimeout) < 1 || Number(transcriptTimeout) > 600000);
+              const invalidStreamIndex = embeddedIndex !== '' &&
+                (!/^\d+$/.test(embeddedIndex) || !Number.isSafeInteger(Number(embeddedIndex)));
+              if (invalidTranscriptMax || invalidTranscriptTimeout || invalidStreamIndex) {
+                throw new Error('Enter valid transcript limits and a nonnegative stream index.');
+              }
               const admitted=await client.call('media.import', '', {
                 kind: 'import-manifest',
                 schema_version: '1.3.1',

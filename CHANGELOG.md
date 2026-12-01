@@ -39,6 +39,9 @@ All notable changes to this project will be documented here. The format follows 
 - Run phrase lookup on a consistent catalog read. Allow larger atomic graph rebuilds with a separate maintenance deadline.
 - Retry interrupted S3 multipart requests from the same staged bytes. Replace a confirmed missing upload when completion was never requested.
 - Retry transient S3 backup and restore transfers within the affected object. Keep exact length and SHA-256 verification on every accepted copy.
+- Verify stored copies before accepting a replay of a completed S3 backup.
+- Import native subtitles whose encoded Cue JSON fits the document limit by
+  writing the encoder output to a private file.
 - Keep the SQLite transfer lease valid while restore imports a large catalog in one transaction and activates the recovered library.
 - Rebuild a freshly provisioned LadybugDB index under the restored workspace identity using the verified provisioning and activation records.
 - Increase the LadybugDB buffer available to atomic archive-sized graph publication.

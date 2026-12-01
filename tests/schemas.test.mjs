@@ -181,6 +181,8 @@ test('recording read, mapping and export requests enforce typed argument bounds'
   assert.equal(master({...base,operation:'recordings.show'}),true);
   assert.equal(master({...base,operation:'recordings.show',data:{}}),false);
   assert.equal(master({...base,operation:'recordings.document',data:{offset:0,limit:65536,document_digest:'a'.repeat(64)}}),true);
+  assert.equal(master({...base,operation:'recordings.document',data:{offset:33554432,limit:65536}}),true);
+  assert.equal(master({...base,operation:'recordings.document',data:{offset:33554433,limit:65536}}),false);
   assert.equal(master({...base,operation:'recordings.document',data:{offset:0,limit:65537}}),false);
   assert.equal(master({...base,operation:'recordings.mappings',data:{limit:100}}),true);
   const segment={segment_id:'33333333-3333-4333-8333-333333333333',segment_revision:1};
@@ -425,6 +427,11 @@ test('media and standalone transcript manifest shapes agree with runtime', () =>
  const base=example('import-manifest');const record='11111111-1111-4111-8111-111111111111';
  for(const item of [{source:'audio.flac'},{source:'audio.flac',transcript:'cue.json'},{source:'audio.flac',subtitle:'cue.srt'},{record,transcript:'cue.json'},{record,subtitle:'cue.srt'},{record,source:'cue.json'},{record,transcript:'cue.json',expected_revision:1,expected_recording_revision:0}]) assert.equal(master({...base,items:[item]}),true,JSON.stringify(item));
  for(const item of [{record},{transcript:'cue.json'},{source:'audio.flac',record,transcript:'cue.json'},{source:'audio.flac',record,subtitle:'cue.srt'},{record,transcript:'cue.json',subtitle:'cue.srt'},{source:'audio.flac',transcript:'cue.json',subtitle:'cue.srt'},{source:'audio.flac',expected_revision:1}]) assert.equal(master({...base,items:[item]}),false,JSON.stringify(item));
+ const transcript = {record, transcript: 'local.srt'};
+ assert.equal(master({...base, defaults: {transcript_max_bytes: 33554432}, items: [transcript]}), true);
+ assert.equal(master({...base, items: [{...transcript, transcript_max_bytes: 33554432}]}), true);
+ assert.equal(master({...base, defaults: {transcript_max_bytes: 33554433}, items: [transcript]}), false);
+ assert.equal(master({...base, items: [{...transcript, transcript_max_bytes: 33554433}]}), false);
 });
 
 test('current portable snapshots retain strict immutable historical model documents', () => {
