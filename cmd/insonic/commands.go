@@ -121,7 +121,7 @@ var commandDefinitions = func() []commandDefinition {
 		if a == "create" {
 			opts = "--mode"
 		}
-		operand := "DIRECTORY"
+		operand := "DIRECTORY_OR_S3_URI"
 		if a == "release" {
 			operand = "DIRECTORY_OR_BACKUP_UUID"
 		}
@@ -709,7 +709,7 @@ func commandHelp(path []string) string {
 			}
 			if strings.HasPrefix(p, "backup ") || strings.HasPrefix(p, "catalog ") {
 				if p == "backup show" {
-					b.WriteString("Maintenance: show only reads the backup manifest and does not require exclusive ownership.\n")
+					b.WriteString("Maintenance: local show can run alongside the runtime. S3 show verifies the backup bytes and requires exclusive ownership.\n")
 				} else if strings.HasPrefix(p, "backup ") || p == "catalog restore" || p == "catalog migrate" {
 					b.WriteString("Maintenance: exclusive ownership is required; stop clients and wait for the runtime owner to exit before this operation.\n")
 				}

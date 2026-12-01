@@ -16,6 +16,7 @@ import (
 
 type backupArguments struct {
 	action, directory, mode string
+	s3                      bool
 }
 
 func parseBackup(args []string) (backupArguments, error) {
@@ -41,6 +42,13 @@ func parseBackup(args []string) (backupArguments, error) {
 	default:
 		return backupArguments{}, contracts.Fail("invalid_request")
 	}
+	if backup.IsS3Bundle(result.directory) {
+		if result.action == "release" || result.mode != "self-contained" {
+			return backupArguments{}, contracts.Fail("invalid_request")
+		}
+		result.s3 = true
+		return result, nil
+	}
 	if result.action == "release" && contracts.ValidID(result.directory) {
 		return result, nil
 	}
@@ -65,7 +73,10 @@ func backupCommand(ctx context.Context, w *workspace.Workspace, args []string, r
 		}
 		return output(contracts.Response{Kind: "runtime-response", Version: contracts.Version, WorkspaceID: w.Config.WorkspaceID, Result: result}, nil, machine)
 	}
-	if parsed.action == "show" {
+	if parsed.s3 && w.Config.Profiles.Storage.Adapter != "s3" {
+		return respond(nil, contracts.Fail("unsupported_capability"))
+	}
+	if parsed.action == "show" && !parsed.s3 {
 		manifest, err := backup.Inspect(ctx, parsed.directory)
 		return respond(manifest, err)
 	}
@@ -92,7 +103,15 @@ func backupCommand(ctx context.Context, w *workspace.Workspace, args []string, r
 	}
 	defer provider.Close()
 	if parsed.action == "restore" {
-		manifest, err := backup.RestoreWorkspace(ctx, w, provider, parsed.directory)
+		restore := backup.RestoreWorkspace
+		if parsed.s3 {
+			restore = backup.RestoreS3
+		}
+		manifest, err := restore(ctx, w, provider, parsed.directory)
+		return respond(manifest, err)
+	}
+	if parsed.s3 && (parsed.action == "show" || parsed.action == "verify") {
+		manifest, err := backup.InspectS3(ctx, w, provider, parsed.directory)
 		return respond(manifest, err)
 	}
 	if parsed.action == "verify" {
@@ -113,6 +132,10 @@ func backupCommand(ctx context.Context, w *workspace.Workspace, args []string, r
 		}
 		return respond(map[string]any{"released": err == nil}, err)
 	}
-	manifest, err := backup.Create(ctx, w, store, provider, backup.CreateOptions{ID: requestID, Directory: parsed.directory, Mode: parsed.mode})
+	create := backup.Create
+	if parsed.s3 {
+		create = backup.CreateS3
+	}
+	manifest, err := create(ctx, w, store, provider, backup.CreateOptions{ID: requestID, Directory: parsed.directory, Mode: parsed.mode})
 	return respond(manifest, err)
 }

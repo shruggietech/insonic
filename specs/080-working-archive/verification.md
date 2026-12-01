@@ -32,14 +32,24 @@ A self-contained Windows bundle with 33 managed artifacts restored using the exa
 
 ## Live adoption ledger
 
-The read-only Recordings inventory contains 3,081 source records and 4,436 source occurrences. Ordinary admission verified 3,034 originals with 4,345 occurrences. Another 45 verified exact originals with 86 occurrences are linked as source evidence with an explicit playback limitation. These are 34 proprietary voice files, three corrupt AMR streams, four AAC streams with a corrupt opening frame, and four WAV headers with no audio chunk. Existing verified derivatives and original timing observations remain together in the source evidence. The two pending valid originals account for five occurrences. The provider denied retirement of the staged copies with the elected credential. Both records have pending receipts with that cause.
+The read-only Recordings inventory contains 3,081 source records and 4,436 source occurrences. Ordinary admission verified 3,036 originals with 4,350 occurrences, including two previously pending recordings and their five occurrences after recovery. Another 45 verified exact originals with 86 occurrences are linked as source evidence with an explicit playback limitation. These are 34 proprietary voice files, three corrupt AMR streams, four AAC streams with a corrupt opening frame, and four WAV headers with no audio chunk. Existing verified derivatives and original timing observations remain together in the source evidence.
 
 The other read-only inventory contains 118 source records. All 118 verified originals have native occurrences with linked metadata. The imported 20,826 accepted claims and 405 speaker mappings reconcile to current cue and source identities. Transfer verification compared the retained identities, literal text, timestamps and links. Two original-format evidence archives are attached through native managed publications.
 
-The exact Windows CLI listed and exported two distinct live originals with matching lengths and SHA-256 values. Phrase and named-speaker lookup resolved the expected current cue at 40 milliseconds. The latest graph contains 214,248 nodes and 292,890 links. Its first final refresh returned `operation_failed` with a saved pending event, which replayed successfully in a private copy with the same LadybugDB library. Publishing the saved update advanced the live checkpoint. The newly attached transfer-ledger artifact added a second update, which completed on a subsequent publish. Live status reports an available graph with zero pending events.
+The reconciled ledger accounts for all 3,199 source records and 4,554 occurrences across the two inventories. It contains 3,154 native recordings with 4,468 occurrences and 45 original-only records with 86 occurrences. No transfer record remains pending.
+
+The exact Windows CLI listed and exported two distinct live originals with matching lengths and SHA-256 values. Phrase and named-speaker lookup resolved the expected current cue at 40 milliseconds. The live qualification built a graph with 214,248 nodes and 292,890 links. Its first final refresh returned `operation_failed` with a saved pending event, which replayed successfully in a private copy with the same LadybugDB library. Publishing the saved update advanced the live checkpoint. The attached transfer-ledger artifact added a second update, which completed on a subsequent publish. Live status then reported an available graph with zero pending events.
 
 The saved local preset produced a complete live answer on its first work generation. Its two supported quotations resolved against the current cues of two independent originals, and both cited times decoded through the packaged playback path. The portable transfer ledger was published as managed evidence and its bytes independently read back from the elected object store.
 
 ## Verification scope
 
-The live ledger and Windows package checks establish transfer and daily use for the accepted live records. Independent full recovery remains pending. The recovered sample checks used a separate small bundle.
+The live ledger and Windows package checks establish transfer and daily use for the accepted live records. The operator selected a self-contained full backup stored at a private S3 bundle URI. Full backup verification and restore into a separate S3 working prefix with local SQLite are in progress. The recovered sample checks used a separate small bundle.
+
+The S4 provider probe verified conditional server-side copy, exact destination
+readback, rejection of unauthorized reads, and rejection of changed source
+identity or repeated destination creation. The native cloud commands then
+created and replayed a self-contained bundle for a generated 79,638-byte
+artifact. After the synthetic source was retired, a fresh S4 and local SQLite
+workspace verified the bundle, restored it into a separate prefix, and read the
+original SHA-256 and length back. The full archive capture remains in progress.

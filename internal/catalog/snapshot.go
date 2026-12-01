@@ -105,10 +105,10 @@ func (s *Store) Export(ctx context.Context) (Snapshot, error) {
 	return out, e
 }
 func (s *Store) Restore(ctx context.Context, snap Snapshot) error {
-	return s.restoreSnapshot(ctx, snap, nil)
+	return s.restoreSnapshot(ctx, snap, nil, nil)
 }
 
-func (s *Store) restoreSnapshot(ctx context.Context, snap Snapshot, activate func(*sql.Tx) error) error {
+func (s *Store) restoreSnapshot(ctx context.Context, snap Snapshot, provisioned *workspace.Workspace, activate func(*sql.Tx) error) error {
 	if !contracts.SupportedDocumentVersion(snap.Version) || (snap.CatalogSchema != SchemaVersion && snap.CatalogSchema != 1 && snap.CatalogSchema != 2 && snap.CatalogSchema != 5 && snap.CatalogSchema != 6 && snap.CatalogSchema != 7 && snap.CatalogSchema != 8 && snap.CatalogSchema != 9 && snap.CatalogSchema != 10 && snap.CatalogSchema != 11 && snap.CatalogSchema != 12) {
 		return contracts.Fail("incompatible_version")
 	}
@@ -186,29 +186,18 @@ func (s *Store) restoreSnapshot(ctx context.Context, snap Snapshot, activate fun
 		return contracts.Fail("invalid_request")
 	}
 	return s.write(ctx, func(tx *sql.Tx, rev int64) error {
-		if rev != 0 {
-			return contracts.Fail("conflict")
+		_, owned := ctx.Value(transferContextKey{}).(transferAuthority)
+		if e := s.checkRestoreDestination(ctx, tx, rev, provisioned, owned); e != nil {
+			return e
 		}
-		for _, table := range stateTables {
-			var n int
-			q := "SELECT count(*) FROM " + table.name + " WHERE workspace_id=?"
-			if _, owned := ctx.Value(transferContextKey{}).(transferAuthority); owned && table.name == "workspace_lease" {
-				q += " AND role<>'portable-transfer'"
-			}
-			if e := s.row(ctx, tx, q, s.workspace).Scan(&n); e != nil {
+		if rev == 1 {
+			// The check above proved these rows are only provisioning state.
+			// Portable activation re-registers the selected destination profiles.
+			if _, e := s.exec(ctx, tx, "DELETE FROM profile_revision WHERE workspace_id=?", s.workspace); e != nil {
 				return e
 			}
-			if n != 0 {
-				return contracts.Fail("conflict")
-			}
-		}
-		for _, d := range domains {
-			var n int
-			if e := s.row(ctx, tx, "SELECT count(*) FROM "+d.name+" WHERE workspace_id=?", s.workspace).Scan(&n); e != nil {
+			if _, e := s.exec(ctx, tx, "DELETE FROM operation_receipt WHERE workspace_id=?", s.workspace); e != nil {
 				return e
-			}
-			if n != 0 {
-				return contracts.Fail("conflict")
 			}
 		}
 		for i, table := range stateTables {
@@ -223,7 +212,7 @@ func (s *Store) restoreSnapshot(ctx context.Context, snap Snapshot, activate fun
 				if len(r) != len(cols) {
 					return contracts.Fail("invalid_request")
 				}
-				if _, owned := ctx.Value(transferContextKey{}).(transferAuthority); owned && table.name == "workspace_lease" {
+				if owned && table.name == "workspace_lease" {
 					var role string
 					if strict(r[0], &role) != nil {
 						return contracts.Fail("invalid_request")

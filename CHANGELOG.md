@@ -14,6 +14,7 @@ All notable changes to this project will be documented here. The format follows 
 - Accept archived occurrence names and expected source byte identities in media manifests. Refuse changed inputs before accepting an occurrence. Support elementary AMR's sample-zero clock, exact float WAV playback copies, and larger local Cue JSON documents.
 - Import accepted assertions against the current recording and cue IDs with a durable request and retained source provenance.
 - Register explicitly selected local model directories for offline acquisition and accept the text and JSON vocabulary formats used by faster-whisper models.
+- Create, inspect, verify and restore self-contained backups directly through an S3 URI. Verify copied objects, publish the manifest last, and restore into a separate S3 prefix with a local catalog.
 
 ### Changed
 

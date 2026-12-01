@@ -36,6 +36,19 @@ func TestBackupCLIIntentAndModeValidation(t *testing.T) {
 			t.Fatalf("invalid backup intent accepted: %v", args)
 		}
 	}
+
+	locator := "s3://backup-bucket/library-backups/backup-1"
+	for _, action := range []string{"create", "show", "verify", "restore"} {
+		got, err := parseBackup([]string{action, locator})
+		if err != nil || got.action != action || !got.s3 || got.directory != locator || got.mode != "self-contained" {
+			t.Fatalf("%s: %#v %v", action, got, err)
+		}
+	}
+	for _, args := range [][]string{{"create", locator, "--mode", "reference-only"}, {"release", locator}} {
+		if _, err := parseBackup(args); err == nil {
+			t.Fatalf("invalid S3 backup intent accepted: %v", args)
+		}
+	}
 }
 
 func TestBackupCLIMachineRoundTripAndNoOverwrite(t *testing.T) {

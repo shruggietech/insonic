@@ -226,11 +226,18 @@ func physicalS3Error(ctx context.Context, err error) error {
 	return redact(ctx, err)
 }
 func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source *os.File, save func(catalog.Publication) (catalog.Publication, error)) (catalog.Publication, error) {
+	return s.publishImmutable(ctx, p, source, save, false)
+}
+
+func (s *S3) publishImmutable(ctx context.Context, p catalog.Publication, source *os.File, save func(catalog.Publication) (catalog.Publication, error), createOnly bool) (catalog.Publication, error) {
 	key, e := s.key(p)
 	if e != nil {
 		return p, e
 	}
 	if st, e := s.core.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{VersionID: p.Version}); e == nil {
+		if createOnly && p.Version != "" && st.VersionID != p.Version {
+			return p, contracts.AssetFailure("artifact_identity", "artifact", "object")
+		}
 		p.Version = st.VersionID
 		return p, Verify(ctx, s, p)
 	} else if ctx.Err() != nil {
@@ -243,6 +250,9 @@ func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source
 	}
 	opts := minio.PutObjectOptions{ContentType: "application/octet-stream", DisableMultipart: true}
 	if p.Size <= partSize {
+		if createOnly {
+			opts.SetMatchETagExcept("*")
+		}
 		p.CompletionRequested = true
 		p, e = save(p)
 		if e != nil {
@@ -251,6 +261,9 @@ func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source
 		source.Seek(0, 0)
 		info, e := s.core.Client.PutObject(ctx, s.bucket, key, contextReader{ctx, source}, p.Size, opts)
 		if e != nil {
+			if createOnly {
+				return s.reconcileBackupWrite(ctx, p, e)
+			}
 			return p, redact(ctx, e)
 		}
 		p.Version = info.VersionID
@@ -338,6 +351,9 @@ func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source
 		complete = append(complete, minio.CompletePart{PartNumber: number, ETag: part.ETag})
 	}
 	opts.DisableMultipart = false
+	if createOnly {
+		opts.SetMatchETagExcept("*")
+	}
 	p.CompletionRequested = true
 	p, e = save(p)
 	if e != nil {
@@ -345,6 +361,9 @@ func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source
 	}
 	info, e := s.core.CompleteMultipartUpload(ctx, s.bucket, key, p.UploadID, complete, opts)
 	if e != nil {
+		if createOnly {
+			return s.reconcileBackupWrite(ctx, p, e)
+		}
 		return p, redact(ctx, e)
 	}
 	p.Version = info.VersionID

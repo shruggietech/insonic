@@ -173,6 +173,29 @@ Use the CLI to back up and recover a library. These maintenance commands take ex
 
 Self-contained bundles carry a logical catalog snapshot, exact immutable artifact identities and verified digest-addressed bytes. They retain canonical audio, current embedded Cue JSON, external mappings, intentional rosters, model references and durable trained output lineage. Historical receipts needed to validate provenance remain, while transient inference inputs and superseded derived byte payloads are excluded. This differs from `catalog export`, which copies catalog data only.
 
+### Back up and restore directly through S3
+
+For a library with an S3 storage profile, use `s3://BUCKET/PREFIX` as the backup location. The selected profile supplies the endpoint, signing region and credentials. The bucket and prefix in the URI select where the backup is stored, outside the live library's managed storage prefix. Keep the backup bucket or prefix private and give its configured credentials access to the required objects. An S3 bundle is self-contained.
+
+1. Choose a fresh backup prefix. Save its URI and request UUID together so you can retry with the same values. The command writes the catalog and artifact copies, verifies each copy by reading its full length and SHA-256, and publishes the immutable manifest last. `backup verify` and `backup show` both verify an S3 bundle's stored bytes and require exclusive workspace ownership.
+
+   ```powershell
+   $library = 'C:\Audio Library'
+   $backupId = (New-Guid).Guid
+   $backup = "s3://private-backup-bucket/library-backups/$backupId"
+   insonic --workspace $library --request-id $backupId backup create $backup --mode self-contained --json
+   insonic --workspace $library backup verify $backup --json
+   ```
+
+2. [Provision an empty library](#configure-and-preflight-backends) at a fresh local path with SQLite and an S3 storage profile. Choose a new working bucket or prefix separate from both the live and backup prefixes. Its endpoint and region must be able to read the backup URI, and its configured credentials need read access to the backup and write access to the restored working prefix. Run `backup restore` with that library selected. Insonic verifies the restored storage before activating the local catalog. Use the original export and phrase lookup from the preceding procedure to check the restored library.
+
+   ```powershell
+   $restored = 'C:\Restored Audio Library'
+   insonic --workspace $restored backup restore $backup --json
+   ```
+
+Keep local space for the catalog, its validation database, the manifest and up to one artifact while a streamed copy is staged. Size that scratch space for the largest artifact in the bundle. Live and backup objects in the same provider account share the risk of account-wide outages or deletion. To release pins from an abandoned S3 capture, run `backup release BACKUP_UUID` with the original request ID.
+
 Use `backup create BACKUP_DIRECTORY --mode reference-only` only when retaining the original artifact store. That bundle records exact object versions and source dependency, and persistent backup-owned references block ordinary cleanup. Provider retention remains independently necessary. `backup release BACKUP_DIRECTORY` releases that backup's catalog pins; it does not imply the original store is available or remove the bundle directory. Missing bytes, invalid hashes or relations, unsafe paths, incompatible schemas and nonempty restore targets fail without replacing accepted target authority. Credentials and engine scratch are not backup assets; configure destination access separately.
 
 An interrupted preparation can leave retained pins before a completed bundle exists. Use `backup release BACKUP_UUID` with the original request ID to release that receipt-proven backup's references. Arbitrary manual retention IDs are not accepted as backup recovery identities. A completed same-ID retry reconciles the self-contained capture pins; reference-only pins remain until explicit release.
