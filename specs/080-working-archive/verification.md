@@ -53,3 +53,16 @@ created and replayed a self-contained bundle for a generated 79,638-byte
 artifact. After the synthetic source was retired, a fresh S4 and local SQLite
 workspace verified the bundle, restored it into a separate prefix, and read the
 original SHA-256 and length back. The full archive capture remains in progress.
+
+The first full capture returned a generic storage-unavailable error after the
+provider showed 6,089 of 9,548 unique payloads and 311.79 GB. The same backup
+request reopened its frozen preparation record on the Windows CI package.
+All visible byte lengths matched the manifest, and the next eight source
+objects answered signed metadata requests. That provider inspection did not
+identify the cause of the first failure.
+
+An HTTP fault fixture interrupts the body after sending successful response
+headers. The backup worker retries the object, verifies its full length and
+SHA-256, and keeps one conditional copy. Exhaustion, cancellation, missing
+objects, authorization errors, checksum errors, size errors and precondition
+failures exercise terminal behavior.

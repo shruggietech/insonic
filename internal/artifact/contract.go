@@ -109,6 +109,9 @@ func redact(ctx context.Context, e error) error {
 	if ctx.Err() != nil {
 		return contracts.Fail("cancelled")
 	}
+	if IsTransientS3Failure(e) {
+		return e
+	}
 	var original *contracts.Error
 	if errors.As(e, &original) {
 		return original

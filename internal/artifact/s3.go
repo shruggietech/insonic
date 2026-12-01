@@ -213,7 +213,7 @@ func (s *S3) OpenRange(ctx context.Context, p catalog.Publication, offset, lengt
 		body.Close()
 		return nil, contracts.AssetFailure("artifact_range", "artifact", "object")
 	}
-	return sectionCloser{contextReader{ctx, io.LimitReader(body, length)}, body}, nil
+	return sectionCloser{contextReader{ctx, io.LimitReader(s3ResponseReader{ctx, body}, length)}, body}, nil
 }
 
 func physicalS3Error(ctx context.Context, err error) error {
@@ -223,7 +223,7 @@ func physicalS3Error(ctx context.Context, err error) error {
 			return contracts.AssetFailure("artifact_missing", "artifact", "object")
 		}
 	}
-	return redact(ctx, err)
+	return redact(ctx, markTransientS3Failure(ctx, err))
 }
 func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source *os.File, save func(catalog.Publication) (catalog.Publication, error)) (catalog.Publication, error) {
 	return s.publishImmutable(ctx, p, source, save, false)
@@ -245,7 +245,7 @@ func (s *S3) publishImmutable(ctx context.Context, p catalog.Publication, source
 	} else {
 		code := minio.ToErrorResponse(e).Code
 		if code != "NoSuchKey" && code != "NoSuchVersion" && code != "NotFound" {
-			return p, contracts.Fail("unavailable")
+			return p, redact(ctx, markTransientS3Failure(ctx, e))
 		}
 	}
 	opts := minio.PutObjectOptions{ContentType: "application/octet-stream", DisableMultipart: true}
@@ -285,7 +285,7 @@ func (s *S3) publishImmutable(ctx context.Context, p catalog.Publication, source
 					startUpload = true
 					break
 				}
-				return p, redact(ctx, err)
+				return p, redact(ctx, markTransientS3Failure(ctx, err))
 			}
 			for _, part := range listed.ObjectParts {
 				known[part.PartNumber] = part

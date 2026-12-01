@@ -177,7 +177,7 @@ Self-contained bundles carry a logical catalog snapshot, exact immutable artifac
 
 For a library with an S3 storage profile, use `s3://BUCKET/PREFIX` as the backup location. The selected profile supplies the endpoint, signing region and credentials. The bucket and prefix in the URI select where the backup is stored, outside the live library's managed storage prefix. Keep the backup bucket or prefix private and give its configured credentials access to the required objects. An S3 bundle is self-contained.
 
-1. Choose a fresh backup prefix. Save its URI and request UUID together so you can retry with the same values. The command writes the catalog and artifact copies, verifies each copy by reading its full length and SHA-256, and publishes the immutable manifest last. `backup verify` and `backup show` both verify an S3 bundle's stored bytes and require exclusive workspace ownership.
+1. Choose a fresh backup prefix. Save its URI and request UUID together so you can retry with the same values. The command writes the catalog and artifact copies, verifies each copy by reading its full length and SHA-256, and publishes the immutable manifest last. Cloud transfers retry transient interruptions within the affected object. `backup verify` and `backup show` both verify an S3 bundle's stored bytes and require exclusive workspace ownership.
 
    ```powershell
    $library = 'C:\Audio Library'

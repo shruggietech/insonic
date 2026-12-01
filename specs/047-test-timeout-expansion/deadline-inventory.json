@@ -582,6 +582,17 @@
         "internal/app/answer_synthesis_test.go",
         "scripts/cli_catalog_startup_qualification.py"
       ]
+    },
+    {
+      "id": "s080-s3-object-retry",
+      "disposition": "new-bounded-product-contract",
+      "origin": "one transient S3 object-transfer failure",
+      "parent": "caller context and existing S3 transport timeouts",
+      "effective": "at most three attempts per object; 100ms and 250ms retry delays; no operation deadline increase",
+      "files": [
+        "internal/artifact/s3_retry.go",
+        "internal/backup/s3.go"
+      ]
     }
   ],
   "workflow_owners": {

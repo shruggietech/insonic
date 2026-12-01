@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/shruggietech/insonic/internal/artifact"
 	"github.com/shruggietech/insonic/internal/catalog"
@@ -379,7 +380,7 @@ func eachCloudObject(ctx context.Context, count int, work func(context.Context, 
 	for range min(4, count) {
 		workers.Go(func() {
 			for index := range queue {
-				if err := work(ctx, index); err != nil {
+				if err := retryCloudObject(ctx, index, work); err != nil {
 					cancel(err)
 					return
 				}
@@ -397,6 +398,25 @@ send:
 	close(queue)
 	workers.Wait()
 	return context.Cause(ctx)
+}
+
+func retryCloudObject(ctx context.Context, index int, work func(context.Context, int) error) error {
+	delays := [...]time.Duration{100 * time.Millisecond, 250 * time.Millisecond}
+	for attempt := 0; ; attempt++ {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		err := work(ctx, index)
+		if attempt == len(delays) || !artifact.IsTransientS3Failure(err) ||
+			contracts.SafeError(err).Reason == "backup_cleanup" {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-time.After(delays[attempt]):
+		}
+	}
 }
 
 type s3BundleTransfer struct {
