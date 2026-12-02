@@ -39,6 +39,8 @@ All notable changes to this project will be documented here. The format follows 
 - Accept previously supported base-model manifests during registration,
   acquisition, model selection and catalog transfer while retaining their
   original versions and digests.
+- Save retained media and processing tool settings through the current
+  desktop contract after upgrading a library.
 - Read each answer-evidence page without reserving the SQLite writer, so concurrent work can renew its lease during retrieval.
 - Run phrase lookup on a consistent catalog read. Allow larger atomic graph rebuilds with a separate maintenance deadline.
 - Retry interrupted S3 multipart requests from the same staged bytes. Replace a confirmed missing upload when completion was never requested.

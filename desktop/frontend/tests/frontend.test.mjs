@@ -1399,6 +1399,67 @@ test('explicit media overrides are intentional and resetting rereads relocated p
   assert.equal(document.body.textContent.includes('/package-A'), false);
   await unmount();
 });
+test('saved tool settings reopen and save under the current contract', async () => {
+  const bridge = mock();
+  const original = bridge.Operate;
+  const currentMedia = mediaToolFixture('/retained');
+  const media = { ...currentMedia, schema_version: '1.3.1' };
+  const processing = {
+    kind: 'processing-tools',
+    schema_version: '1.3.1',
+    cueson: {
+      executable: '/retained/cueson.exe',
+      executable_sha256: '9'.repeat(64),
+    },
+    processing: { threads: 2 },
+  };
+  const currentProcessing = { ...processing, schema_version: currentMedia.schema_version };
+  const mediaRevision = 'a'.repeat(64);
+  const processingRevision = 'b'.repeat(64);
+  bridge.Operate = async (request) => {
+    const response = await original(request);
+    if (request.operation === 'settings.show') {
+      response.result.sections.media_tools = {
+        origin: 'workspace',
+        revision: mediaRevision,
+        value: media,
+      };
+      response.result.sections.processing_tools = {
+        origin: 'workspace',
+        revision: processingRevision,
+        value: processing,
+      };
+    }
+    return response;
+  };
+  await mount(bridge);
+  try {
+    await click('Settings');
+    assert.equal(field('ffprobe executable path').value, media.ffprobe.path);
+    assert.equal(field('Cueson executable path').value, processing.cueson.executable);
+    const advancedMedia = JSON.parse(field('Advanced media tool contract').value);
+    const advancedProcessing = JSON.parse(field('Advanced processing tool contract').value);
+    await fill('ffprobe executable path', '/relocated/ffprobe.exe');
+    await click('Save media tools');
+    await click('Save processing tools');
+    const saves = bridge.calls.filter((c) => c.operation === 'settings.set');
+    assert.deepEqual(saves.map((c) => c.data), [
+      {
+        section: 'media_tools',
+        revision: mediaRevision,
+        value: {
+          ...currentMedia,
+          ffprobe: { ...currentMedia.ffprobe, path: '/relocated/ffprobe.exe' },
+        },
+      },
+      { section: 'processing_tools', revision: processingRevision, value: currentProcessing },
+    ]);
+    assert.deepEqual(advancedMedia, currentMedia);
+    assert.deepEqual(advancedProcessing, currentProcessing);
+  } finally {
+    await unmount();
+  }
+});
 test('processing tool reset uses the observed workspace revision and clears explicit editor paths', async () => {
   const bridge = mock(),
     original = bridge.Operate;

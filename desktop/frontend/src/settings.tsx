@@ -104,14 +104,14 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup }: Props)
       ? (s.sections.processing_tools.value ?? {})
       : {};
     const mediaEditor = {
+      ...media,
       kind: 'media-tools',
       schema_version: '1.4.0',
-      ...media,
     };
     const processingEditor = {
+      ...processing,
       kind: 'processing-tools',
       schema_version: '1.4.0',
-      ...processing,
     };
     setMediaOverride(mediaExplicit);
     setProcessingOverride(processingExplicit);

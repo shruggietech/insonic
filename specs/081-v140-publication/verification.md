@@ -53,3 +53,10 @@ The regression exercise reproduced the original failure and then verified
 registration and acquisition of each of the eight earlier supported releases.
 The response and source catalog tests also passed with the published v1.3.1
 manifest and rejected altered or unsupported documents.
+
+The [second PR review](https://github.com/shruggietech/insonic/pull/272#discussion_r4775500109)
+found that the desktop submitted the previous schema version when saving
+retained tool settings. Both editors now use the current schema version
+and preserve the saved values and revision. The frontend fixture opens
+v1.3.1 settings, edits and saves media tools, and saves processing tools
+without changing their fields. Both saves succeeded with the correct revision.
