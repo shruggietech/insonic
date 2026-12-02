@@ -27,7 +27,7 @@
             "description": "Exact source-local selector; unique within this catalog."
           },
           "manifest": {
-            "$ref": "base-model-manifest.schema.json",
+            "$ref": "common.schema.json#/$defs/supportedBaseModelManifest",
             "description": "Complete pinned model bundle with all required files."
           }
         },

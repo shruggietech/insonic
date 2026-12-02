@@ -42,7 +42,16 @@ func TestHistoricalManifestAdmittedIntoCurrentRuntimeRequest(t *testing.T) {
 }
 
 func TestHistoricalModelManifestKeepsDigestThroughCurrentAdmission(t *testing.T) {
-	m := models.Manifest{Kind: "base-model-manifest", Version: "1.0.0", Name: "historical", ModelVersion: "1", Revision: "immutable", License: "fixture", Capabilities: []string{"transcription"}, Files: []models.File{{Role: "weights", Size: 1, SHA256: strings.Repeat("a", 64), URL: "https://example.org/weights"}}}
+	for _, version := range []string{"1.0.0", "1.0.1", "1.0.2", "1.0.3", "1.1.0", "1.2.0", "1.3.0", "1.3.1", contracts.Version} {
+		t.Run(version, func(t *testing.T) {
+			checkModelManifestAdmission(t, version)
+		})
+	}
+}
+
+func checkModelManifestAdmission(t *testing.T, version string) {
+	t.Helper()
+	m := models.Manifest{Kind: "base-model-manifest", Version: version, Name: "historical", ModelVersion: "1", Revision: "immutable", License: "fixture", Capabilities: []string{"transcription"}, Files: []models.File{{Role: "weights", Size: 1, SHA256: strings.Repeat("a", 64), URL: "https://example.org/weights"}}}
 	original, e := json.Marshal(m)
 	if e != nil {
 		t.Fatal(e)
@@ -72,7 +81,7 @@ func TestHistoricalModelManifestKeepsDigestThroughCurrentAdmission(t *testing.T)
 			t.Fatal("historical model rejected at IPC admission", e)
 		}
 		var request models.Request
-		if e = json.Unmarshal(data, &request); e != nil || request.Manifest.Digest() != m.Digest() || request.LocalDirectory != test.directory {
+		if e = json.Unmarshal(data, &request); e != nil || request.Manifest.Version != m.Version || request.Manifest.Digest() != m.Digest() || request.LocalDirectory != test.directory {
 			t.Fatal("model manifest or acquisition selection changed", e)
 		}
 	}

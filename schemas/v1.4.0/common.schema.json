@@ -587,6 +587,38 @@
       ],
       "description": "Portable source configuration without credential values."
     },
+    "supportedBaseModelManifest": {
+      "description": "Current or supported immutable historical base-model manifest. Its declared version and original digest are retained.",
+      "anyOf": [
+        {
+          "$ref": "base-model-manifest.schema.json"
+        },
+        {
+          "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.0.0/schemas/v1.0.0/base-model-manifest.schema.json"
+        },
+        {
+          "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.0.1/schemas/v1.0.1/base-model-manifest.schema.json"
+        },
+        {
+          "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.0.2/schemas/v1.0.2/base-model-manifest.schema.json"
+        },
+        {
+          "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.0.3/schemas/v1.0.3/base-model-manifest.schema.json"
+        },
+        {
+          "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.1.0/schemas/v1.1.0/base-model-manifest.schema.json"
+        },
+        {
+          "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.2.0/schemas/v1.2.0/base-model-manifest.schema.json"
+        },
+        {
+          "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.3.0/schemas/v1.3.0/base-model-manifest.schema.json"
+        },
+        {
+          "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.3.1/schemas/v1.3.1/base-model-manifest.schema.json"
+        }
+      ]
+    },
     "modelResolution": {
       "type": "object",
       "properties": {
@@ -612,7 +644,7 @@
           "description": "Exact consumer selection, operation-neutral acquisition selection or explicitly unresolved missing diagnosis."
         },
         "manifest": {
-          "$ref": "base-model-manifest.schema.json",
+          "$ref": "#/$defs/supportedBaseModelManifest",
           "description": "Exact complete pinned base bundle when applicable."
         },
         "manifest_digest": {

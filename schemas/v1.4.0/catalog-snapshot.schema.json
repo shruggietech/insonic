@@ -1681,36 +1681,8 @@
                 "type": "string"
               },
               "manifest": {
-                "description": "Exact selected downloaded-model manifest, separate from speaker-trained model lineage. Supported immutable historical documents retain their declared version and original digest.",
-                "anyOf": [
-                  {
-                    "$ref": "base-model-manifest.schema.json"
-                  },
-                  {
-                    "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.0.0/schemas/v1.0.0/base-model-manifest.schema.json"
-                  },
-                  {
-                    "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.0.1/schemas/v1.0.1/base-model-manifest.schema.json"
-                  },
-                  {
-                    "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.0.2/schemas/v1.0.2/base-model-manifest.schema.json"
-                  },
-                  {
-                    "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.0.3/schemas/v1.0.3/base-model-manifest.schema.json"
-                  },
-                  {
-                    "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.1.0/schemas/v1.1.0/base-model-manifest.schema.json"
-                  },
-                  {
-                    "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.2.0/schemas/v1.2.0/base-model-manifest.schema.json"
-                  },
-                  {
-                    "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.3.0/schemas/v1.3.0/base-model-manifest.schema.json"
-                  },
-                  {
-                    "$ref": "https://raw.githubusercontent.com/shruggietech/insonic/v1.3.1/schemas/v1.3.1/base-model-manifest.schema.json"
-                  }
-                ]
+                "$ref": "common.schema.json#/$defs/supportedBaseModelManifest",
+                "description": "Exact selected downloaded-model manifest, separate from speaker-trained model lineage. Supported immutable historical documents retain their declared version and original digest."
               },
               "publication_ids": {
                 "type": "array",

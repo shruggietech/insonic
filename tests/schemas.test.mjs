@@ -470,6 +470,37 @@ test('current portable snapshots retain original v1.0.1 model authority', () => 
   assert.equal(master(snapshot), false, 'historical documents retain field and credential constraints');
 });
 
+test('model selections and source catalogs retain published base-model manifests', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../schemas/v1.3.1/base-model-manifest.schema.json', import.meta.url), 'utf8')).examples[0];
+  const id = '33333333-3333-4333-8333-333333333333';
+  const response = example('runtime-response');
+  delete response.error;
+  response.result = {model_selections: [{
+    reference: 'base:' + id,
+    target: {kind: 'base', id, operation: 'transcription'},
+    manifest,
+    manifest_digest: 'a'.repeat(64),
+    upstream_revision: manifest.upstream_revision,
+    state: 'available',
+    compatible: true,
+    diagnostics: [],
+  }]};
+  const source = example('model-catalog');
+  source.entries = [{selector: 'published', manifest}];
+  for (const document of [response, source]) {
+    assert.equal(master(document), true, JSON.stringify(master.errors));
+  }
+  manifest.schema_version = '9.9.9';
+  for (const document of [response, source]) {
+    assert.equal(master(document), false, 'unsupported versions remain rejected');
+  }
+  manifest.schema_version = '1.3.1';
+  manifest.files[0].unknown = 'fixture';
+  for (const document of [response, source]) {
+    assert.equal(master(document), false, 'retained manifests keep their declared field constraints');
+  }
+});
+
 test('managed worker closure validates and publishes both document alternatives',()=>{
  const closure=JSON.parse(readFileSync(new URL('../internal/workers/assets/catalog.json',import.meta.url),'utf8'));
  assert.equal(master(closure),true,JSON.stringify(master.errors));

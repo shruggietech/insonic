@@ -38,3 +38,18 @@
 The [S080 verification record](../080-working-archive/verification.md)
 retains the archive-scale recovery evidence. S081 qualification uses
 disposable local files and owned service fixtures.
+
+## Review correction
+
+The [first PR review](https://github.com/shruggietech/insonic/pull/272#discussion_r4775373895)
+found that valid historical base-model manifests reached CLI decoding but
+failed the current runtime request schema. Registration, acquisition, model
+selections, model catalogs, and portable snapshots now share the retained
+manifest schema. Admission keeps each model's original version and digest.
+The release generator retains the preceding manifest schema on future
+version changes.
+
+The regression exercise reproduced the original failure and then verified
+registration and acquisition of each of the eight earlier supported releases.
+The response and source catalog tests also passed with the published v1.3.1
+manifest and rejected altered or unsupported documents.
