@@ -660,24 +660,6 @@
           "type": "string",
           "maxLength": 4096,
           "description": "Reported speech attribution; never independent corroboration."
-        },
-        "source_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 512,
-          "description": "Stable identity of a previously accepted imported statement."
-        },
-        "source_text": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096,
-          "description": "Exact previously accepted statement text."
-        },
-        "source_modality": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096,
-          "description": "Original modality label retained alongside its normalized projection."
         }
       },
       "required": [

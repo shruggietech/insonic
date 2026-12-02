@@ -4,6 +4,8 @@ All notable changes to this project will be documented here. The format follows 
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-02
+
 ### Added
 
 - Preserve byte-exact inputs on media import, reuse verified original
@@ -19,7 +21,6 @@ All notable changes to this project will be documented here. The format follows 
 
 ### Changed
 
-- 2026-11-08: Publish v1.3.1 from reviewed merged source, promote its matching documentation and independently verify all ten public files, the complete deployed site and eight sampled browser layouts. Retain fresh packaged seven-case answer proof and original deployment recovery evidence.
 - 2026-11-20: Adopt the Workflowy maintainer skill and project opt-in for
   project lookup, working notes and handoffs through the connected Desktop MCP.
 
@@ -58,6 +59,10 @@ All notable changes to this project will be documented here. The format follows 
   in Insonic. Validate each model quote against its visible source cue.
 
 ## [1.3.1] - 2026-11-08
+
+### Changed
+
+- 2026-11-08: Publish v1.3.1 from reviewed merged source, promote its matching documentation and independently verify all ten public files, the complete deployed site and eight sampled browser layouts. Retain fresh packaged seven-case answer proof and original deployment recovery evidence.
 
 ### Fixed
 
@@ -630,7 +635,7 @@ All notable changes to this project will be documented here. The format follows 
 - Preserve closed GitHub Projects when rerunning repository setup.
 - Cover root schema-validation dependencies in grouped Dependabot updates and correct contributor installation guidance.
 
-[Unreleased]: https://github.com/shruggietech/insonic/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/shruggietech/insonic/compare/v1.4.0...HEAD
 
 ## Decisions (2026-10-08)
 
@@ -659,3 +664,5 @@ All notable changes to this project will be documented here. The format follows 
 [1.3.0]: https://github.com/shruggietech/insonic/compare/v1.2.0...v1.3.0
 
 [1.3.1]: https://github.com/shruggietech/insonic/compare/v1.3.0...v1.3.1
+
+[1.4.0]: https://github.com/shruggietech/insonic/compare/v1.3.1...v1.4.0
