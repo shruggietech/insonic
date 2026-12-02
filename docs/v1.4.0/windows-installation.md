@@ -132,6 +132,90 @@ A result of 0 means the selected operation succeeded. Windows Installer can also
 For a new library, [optional setup](setup.md) guides location selection,
 backend configuration and elected processing.
 
+## Installer page walkthrough
+
+Windows Installer rendered these pages on a disposable Windows Server 2022 runner, build 20348, in English (United States). The capture session selected the illustrated clients, integrations, program path and Launch option. See the installation steps above for defaults and Windows policy prompts.
+
+![Native installer welcome page explains per-user installation and no prerequisite downloads](../screenshots/v1.4.0/installer-01-welcome.png)
+
+Figure 1. Welcome to per-user installation. Select Next to read the license before choosing clients and integrations.
+
+![Native license page shows Apache 2.0 text and an initially unchecked acceptance control](../screenshots/v1.4.0/installer-02-license.png)
+
+Figure 2. Read the Apache License 2.0. Select I accept the Apache License 2.0 to enable Next.
+
+![Native client page shows Desktop application and CLI integrations selected with optional shortcuts](../screenshots/v1.4.0/installer-03-choices.png)
+
+Figure 3. The fixture selects both clients and optional integrations. Choose the clients you want. Desktop-only retains the shared runtime, and CLI-only omits the GUI.
+
+![Native location page shows a generic writable program path and Browse control](../screenshots/v1.4.0/installer-04-location.png)
+
+Figure 4. The fixture shows a per-user program directory. Keep the default or select Browse to choose another writable program directory. Keep library data outside this directory.
+
+![Native ready page explains prerequisite verification and offers Install](../screenshots/v1.4.0/installer-05-ready.png)
+
+Figure 5. Check your choices, install missing official prerequisites if requested, then select Install.
+
+![Native maintenance page offers change, repair and removal while preserving user data](../screenshots/v1.4.0/installer-06-maintenance.png)
+
+Figure 6. Close affected clients and finish/cancel work before changing features, repairing or removing this installation.
+
+![Native completion page shows independent client launch and documentation choices with one Finish control](../screenshots/v1.4.0/installer-07-finish.png)
+
+Figure 7. The refreshed native completion fixture shows checked client launch and unchecked Open documentation as independent choices. Select either, both or neither, then Finish. Maintenance and terminal failure/cancellation results suppress these choices.
+
+## Actual transaction outcomes
+
+These captures show completed Windows Installer sessions in an ordinary user account on a disposable CI runner. Progress follows Windows Installer events. The installation image uses the exact packaged payload. Maintenance, upgrade and rollback use test packages built with the same installer definitions.
+
+![Native installation progress shows an advancing bar and the current engine phase](../screenshots/v1.4.0/installer-08-progress-exact-install.png)
+
+Figure 8. Installation displays actual engine progress and phase text. Cancel requests cancellation while the operation remains cancellable; rollback can take time before setup closes.
+
+![Native repair completion has an operation-specific heading and one Finish action](../screenshots/v1.4.0/installer-09-finish-repair.png)
+
+Figure 9. Successful repair restores the owned program bytes and ends with insonic repaired. Fresh-install client and documentation choices are absent.
+
+![Native removal completion explains retained user data and has one Finish action](../screenshots/v1.4.0/installer-10-finish-remove.png)
+
+Figure 10. Successful removal ends with insonic removed. Libraries, media, settings, models and credentials remain outside program removal.
+
+![Native cancellation result uses Close after the execution transaction rolls back](../screenshots/v1.4.0/installer-11-cancelled-execution-cancel.png)
+
+Figure 11. Cancellation during execution returns code 1602. Setup cancelled appears after rollback restores the prior registration and program files. Use the setup EXE for coordinated upgrade recovery.
+
+![Native controlled failure shows Setup could not finish and a single Close action](../screenshots/v1.4.0/installer-12-fatalerror-failed-upgrade.png)
+
+Figure 12. The controlled failed upgrade returns code 1603 and restores prior program files. Raw MSI registration can still appear after this failure. Use the setup EXE for coordinated restoration.
+
+![Native feature-change completion says insonic changed](../screenshots/v1.4.0/installer-13-finish-change.png)
+
+Figure 13. A successful feature change ends with its own heading and one Finish action.
+
+![Native upgrade completion says insonic updated](../screenshots/v1.4.0/installer-14-finish-upgrade.png)
+
+Figure 14. A successful upgrade ends with insonic updated. Client launch and documentation choices belong to successful fresh interactive installation.
+
+## Application walkthrough
+
+These images show the compiled desktop interface using a test library in headless Chromium. The capture receipts record the browser, viewport, source and image checksums. See the installation steps above for Edge, SmartScreen and UAC prompts.
+
+![Optional setup showing an editable library location and capacity preview](../screenshots/v1.4.0/setup-location.png)
+
+Figure 15. Optional setup previews an editable library location outside program files. Keep the default or enter your chosen separate library directory, preview capacity, then save the location and continue.
+
+![Backend choices for a fresh library with local defaults and protected credential inputs](../screenshots/v1.4.0/setup-backends.png)
+
+Figure 16. Keep local backend defaults or explicitly choose the three storage roles before creating a library. Choose local defaults or complete the elected backend fields. Preflight before provisioning; service credentials remain transient protected inputs.
+
+![Optional processing stage with task readiness and existing pipeline choices](../screenshots/v1.4.0/setup-processing.png)
+
+Figure 17. After creating a library, set up processing if you want Insonic to transcribe new recordings. You can import recordings and existing subtitles immediately without downloading a model.
+
+![Ordinary Library controls remain available after optional setup is deferred](../screenshots/v1.4.0/library-ready.png)
+
+Figure 18. Deferring setup leaves the ordinary Library controls available. Use ordinary Import controls without completing optional stages.
+
 ## Support checklist
 
 Record Windows edition/build, browser/version, selected package/version, exact warning or error text and available controls. Include whether the failure occurred during download, setup/MSI launch, prerequisite installation, maintenance or application first use. Omit private paths, account identifiers, keys and secrets. [Open a GitHub issue](https://github.com/shruggietech/insonic/issues) with those details and the relevant package identity.
