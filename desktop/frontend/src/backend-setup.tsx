@@ -35,6 +35,7 @@ export function BackendSetup({bridge,run,path,name,onConfigured,initialPlan,init
    {fields[p.adapter_id].map((key:string)=>enums[key]?<Select key={key} label={role+' '+key.replaceAll('_',' ')} value={p.configuration[key]??enums[key][0]} options={enums[key]} onChange={v=>update(role,key,v)}/>:<Input key={key} label={role+' '+key.replaceAll('_',' ')} type={key==='port'?'number':'text'} value={String(p.configuration[key]??'')} onChange={v=>update(role,key,key==='port'?Number(v):v)}/>)}
    <Input label={role+' expected backend version'} value={p.expected_backend_version??''} onChange={v=>{invalidate();setRoles(x=>({...x,[role]:{...x[role],expected_backend_version:v}}))}}/>
    {['postgresql','arcadedb'].includes(p.adapter_id)&&<Check label={role+' uses a protected credential'} value={Boolean(credential[role])} onChange={v=>{invalidate();setCredential(x=>({...x,[role]:v}))}}/>}
+   {p.adapter_id==='s3'&&p.configuration.authentication==='environment'&&<p>Set both <code>INSONIC_S3_ACCESSKEY</code> and <code>INSONIC_S3_SECRETKEY</code> in the environment that launches Insonic.</p>}
    {(p.configuration.authentication==='credential'||credential[role])&&<>
     <p>Enter new values for this role. An opaque reference is generated automatically; values are sent through the protected native channel and cleared after each attempt.</p>
     <Input label={role+' credential reference (optional existing ID)'} value={p.configuration.credential_id??''} onChange={v=>update(role,'credential_id',v)}/>

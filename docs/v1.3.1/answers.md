@@ -2,7 +2,7 @@
 
 Evidence preparation collects current source spans for a question, explains their selection and provenance, and fits source-preserving extracts into an explicit context budget. `answers prepare` does not call an inference provider. `answers request` uses the elected provider to produce a structured answer, checks its citations against the exact visible context and current source authority, and retains verified answer bytes. Citation validity and faithful quotations do not establish that a quotation logically proves a paraphrased claim.
 
-These commands are available in builds containing the evidence/context capability. Published package availability follows the [release notes](changelog.md). Dedicated desktop controls follow; the shared runtime already accepts the same requests as the CLI. Ordinary [search and graph queries](graph.md) remain available independently.
+Use the CLI to prepare evidence, request an answer, inspect its citations and export it. Use [search and graph queries](graph.md) when you want to look up the source passages directly.
 
 ## Request a grounded answer
 

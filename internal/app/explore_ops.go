@@ -70,6 +70,8 @@ func (a *App) exploreDispatch(req contracts.Request) (any, error) {
 		return a.runQuery(a.ctx, q, req.Operation)
 	case "evidence.extract":
 		return a.submitExtraction(req)
+	case "evidence.import":
+		return a.submitEvidenceImport(req)
 	case "evidence.show":
 		if len(req.Data) > 0 {
 			return nil, contracts.Fail("invalid_request")

@@ -4,8 +4,10 @@ package catalog
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shruggietech/insonic/internal/answers"
 	"github.com/shruggietech/insonic/internal/contracts"
@@ -124,6 +126,40 @@ func answerEvidenceSuite(t *testing.T, s *Store) {
 	}
 }
 func TestSQLiteAnswerEvidence(t *testing.T) { answerEvidenceSuite(t, localStore(t, contracts.ID())) }
+
+func TestSQLiteAnswerCandidatesReadWhileWriterHoldsTransaction(t *testing.T) {
+	ctx := context.Background()
+	s := localStore(t, contracts.ID())
+	_, recording, _ := evidenceRecording(t, s)
+	writer, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err = writer.ExecContext(ctx, "UPDATE current_recording SET revision=revision+1 WHERE workspace_id=? AND id=?", s.workspace, recording.ID); err != nil {
+		t.Fatal(err)
+	}
+	request := AnswerPageRequest{RecordingID: recording.ID, Limit: 1, MaxBytes: 1 << 20}
+	readContext, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	readRevision := func(ctx context.Context) string {
+		t.Helper()
+		page, err := s.AnswerCandidates(ctx, request)
+		if err != nil || len(page.Items) != 1 {
+			t.Fatalf("candidate page: %v, %d items", err, len(page.Items))
+		}
+		return page.Items[0].Reference.RecordingRevision
+	}
+	if before := readRevision(readContext); before != strconv.FormatInt(recording.Revision, 10) {
+		t.Fatalf("candidate page read uncommitted revision %q", before)
+	}
+	if err = writer.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if after := readRevision(ctx); after != strconv.FormatInt(recording.Revision+1, 10) {
+		t.Fatalf("candidate page did not observe committed revision %q", after)
+	}
+}
 
 func answerNeighborBoundarySuite(t *testing.T, s *Store) {
 	ctx := context.Background()

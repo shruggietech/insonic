@@ -10,8 +10,12 @@ import (
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"github.com/shruggietech/insonic/internal/models"
+	"github.com/shruggietech/insonic/internal/subtitles"
 	"github.com/shruggietech/insonic/internal/workspace"
+	"unicode"
 )
+
+const defaultTranscriptMaxBytes int64 = 16 << 20
 
 type PinnedFile struct {
 	Path   string `json:"path"`
@@ -80,6 +84,9 @@ type Item struct {
 	AcceptedReceipt           string   `json:"accepted_receipt,omitempty"`
 
 	Source             string `json:"source,omitempty"`
+	SourceFilename     string `json:"source_filename,omitempty"`
+	SourceSHA256       string `json:"source_sha256,omitempty"`
+	SourceSize         *int64 `json:"source_size_bytes,omitempty"`
 	Subtitle           string `json:"subtitle,omitempty"`
 	Title              string `json:"title,omitempty"`
 	CredentialID       string `json:"credential_id,omitempty"`
@@ -262,7 +269,7 @@ func validOptions(o Options) bool {
 			return false
 		}
 	}
-	if o.TranscriptMaxBytes != nil && (*o.TranscriptMaxBytes < 1 || *o.TranscriptMaxBytes > 16<<20) || o.TranscriptTimeoutMS != nil && (*o.TranscriptTimeoutMS < 1 || *o.TranscriptTimeoutMS > 600000) || o.SubtitleStreamIndex != nil && *o.SubtitleStreamIndex < 0 {
+	if o.TranscriptMaxBytes != nil && (*o.TranscriptMaxBytes < 1 || *o.TranscriptMaxBytes > subtitles.MaxDocumentBytes) || o.TranscriptTimeoutMS != nil && (*o.TranscriptTimeoutMS < 1 || *o.TranscriptTimeoutMS > 600000) || o.SubtitleStreamIndex != nil && *o.SubtitleStreamIndex < 0 {
 		return false
 	}
 	if o.Attribution != "" && o.Attribution != "auto" && o.Attribution != "native" && o.Attribution != "off" && o.Attribution != "diarize" {
@@ -347,6 +354,9 @@ func prepareImport(r ImportRequest, resolved bool) (ImportRequest, error) {
 		if err := validateReplacementItem(*item, effective); !pendingPreset && err != nil {
 			return r, err
 		}
+		if err := validateSourceIdentity(*item); err != nil {
+			return r, err
+		}
 
 		if (r.Items[i].Source == "" && (r.Items[i].Record == "" || r.Items[i].Transcript == "" && r.Items[i].Subtitle == "")) || !validOptions(r.Items[i].Options) || (r.Items[i].CredentialID != "" && !contracts.ValidID(r.Items[i].CredentialID)) {
 			return r, contracts.Fail("invalid_request")
@@ -373,6 +383,9 @@ func prepareImport(r ImportRequest, resolved bool) (ImportRequest, error) {
 			return r, contracts.Fail("invalid_request")
 		}
 		if !pendingPreset && hasRemoteScheme(item.Transcript) {
+			if effective.TranscriptMaxBytes != nil && *effective.TranscriptMaxBytes > defaultTranscriptMaxBytes {
+				return r, contracts.Fail("invalid_request")
+			}
 			if _, e := contracts.SourceURL(item.Transcript); e != nil {
 				return r, e
 			}
@@ -391,6 +404,27 @@ func prepareImport(r ImportRequest, resolved bool) (ImportRequest, error) {
 		return r, contracts.Fail("output_limit")
 	}
 	return r, nil
+}
+
+func validateSourceIdentity(item Item) error {
+	if item.SourceFilename == "" && item.SourceSHA256 == "" && item.SourceSize == nil {
+		return nil
+	}
+	if item.Source == "" || item.Kind == "transcript" || item.SourceSize != nil && *item.SourceSize < 0 {
+		return contracts.Fail("invalid_request")
+	}
+	if name := item.SourceFilename; name != "" && (!contracts.ValidTextLength(name, 1, 1024) || name == "." || name == ".." || strings.ContainsAny(name, `/\`) || strings.IndexFunc(name, unicode.IsControl) >= 0) {
+		return contracts.Fail("invalid_request")
+	}
+	if digest := item.SourceSHA256; digest != "" {
+		if len(digest) != 64 || strings.ToLower(digest) != digest {
+			return contracts.Fail("invalid_request")
+		}
+		if _, err := hex.DecodeString(digest); err != nil {
+			return contracts.Fail("invalid_request")
+		}
+	}
+	return nil
 }
 
 // Recognize the scheme independently of URL parsing so malformed escapes do
@@ -412,7 +446,7 @@ func hasRemoteScheme(source string) bool {
 }
 
 func transcriptOptions(options Options) Options {
-	max, timeout := int64(16<<20), int64(120000)
+	max, timeout := defaultTranscriptMaxBytes, int64(120000)
 	if options.TranscriptMaxBytes != nil {
 		max = *options.TranscriptMaxBytes
 	}

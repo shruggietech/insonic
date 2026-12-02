@@ -128,7 +128,7 @@ inspection also checks its explicitly selected stage adapter.
 
 The current local adapters require contract version `1`. `faster-whisper`
 consumes Whisper/CTranslate2 files named `config.json`, `model.bin`,
-`tokenizer.json` and `vocabulary.txt`. `pyannote` consumes Pyannote/Torch files
+`tokenizer.json` and either `vocabulary.txt` or `vocabulary.json`. `pyannote` consumes Pyannote/Torch files
 named `config.yaml`, `embedding/pytorch_model.bin`,
 `segmentation/pytorch_model.bin`, `plda/plda.npz` and
 `plda/xvec_transform.npz`. Matching is case-sensitive and role paths are confined.
@@ -153,6 +153,8 @@ insonic models show MODEL_ID --json
 insonic models verify MODEL_ID --json
 insonic models materialize MODEL_ID --json
 ```
+
+When the exact manifest files already exist in an offline snapshot, acquire them with `insonic models acquire model.json --local-directory ABSOLUTE_DIRECTORY --json`. Acquisition verifies every file's length and SHA-256 against the manifest before publication. The shared acquisition keeps the source selected by its first submission.
 
 Processing/import elections resolve references once, validate compatibility and
 freeze exact IDs, complete manifest digests, upstream/adapter identities and

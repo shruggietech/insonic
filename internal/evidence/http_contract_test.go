@@ -67,7 +67,14 @@ func TestHTTPRejectsOtherChunkForeignCueAndSpoofedClocks(t *testing.T) {
 	}
 }
 func TestHTTPResponseShape(t *testing.T) {
-	for _, raw := range []string{`{"contract_version":"1"}`, `{"contract_version":"1","assertions":null}`, `{"contract_version":"1","assertions":[],"assertions":[]}`, `{"contract_version":"1","assertions":[],"source_start_us":"0"}`, `{"contract_version":"1","assertions":[]}`} {
+	for _, raw := range []string{
+		`{"contract_version":"1"}`,
+		`{"contract_version":"1","assertions":null}`,
+		`{"contract_version":"1","assertions":[],"assertions":[]}`,
+		`{"contract_version":"1","assertions":[],"source_start_us":"0"}`,
+		`{"contract_version":"1","assertions":[{"source_id":""}]}`,
+		`{"contract_version":"1","assertions":[]}`,
+	} {
 		t.Run(raw, func(t *testing.T) {
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(raw)) }))
 			defer s.Close()

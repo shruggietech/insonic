@@ -270,12 +270,12 @@ type delayedAssistanceCatalog struct {
 	delay time.Duration
 }
 
-func (c *delayedAssistanceCatalog) Export(ctx context.Context) (catalog.Snapshot, error) {
+func (c *delayedAssistanceCatalog) ExplorationRecords(ctx context.Context) (int64, catalog.Records, error) {
 	select {
 	case <-ctx.Done():
-		return catalog.Snapshot{}, contracts.Fail("cancelled")
+		return 0, catalog.Records{}, contracts.Fail("cancelled")
 	case <-time.After(c.delay):
-		return c.Catalog.Export(ctx)
+		return c.Catalog.ExplorationRecords(ctx)
 	}
 }
 func TestAssistanceSharesQueryBudgetAcrossContextAndExecution(t *testing.T) {

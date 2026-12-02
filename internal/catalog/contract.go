@@ -67,6 +67,7 @@ type Catalog interface {
 	OriginalOccurrence(context.Context, string) (OriginalOccurrence, error)
 	FindRetainedOriginal(context.Context, string, int64, string, int64) (Publication, bool, error)
 	GraphTarget() string
+	WithRestoredGraphProof(context.Context, *workspace.Workspace, *workspace.Workspace, func() error) error
 	EnqueueGraphRebuild(context.Context, string) (Receipt, error)
 	AdvanceOutboxGeneration(context.Context, string, int64, time.Duration) error
 	GraphStatus(context.Context) (map[string]int64, error)
@@ -74,6 +75,7 @@ type Catalog interface {
 	RenewOutbox(context.Context, OutboxClaim, time.Duration) (OutboxClaim, error)
 	Extraction(context.Context, string) (Extraction, error)
 	CommitExtraction(context.Context, Work, Extraction) (Extraction, error)
+	CommitImportedExtraction(context.Context, Work, Extraction, int64) (Extraction, error)
 	AcceptedExtractionWork(context.Context, string, string) (json.RawMessage, bool, error)
 	SavedQueries(context.Context, string) ([]SavedQuery, error)
 	PutSavedQuery(context.Context, string, int64, SavedQuery) (SavedQuery, error)
@@ -136,6 +138,7 @@ type Catalog interface {
 	NamedSetting(context.Context, string) (json.RawMessage, int64, error)
 	PutNamedSetting(context.Context, string, string, int64, json.RawMessage) (Receipt, error)
 	Settings(context.Context) ([]Setting, error)
+	ExplorationRecords(context.Context) (int64, Records, error)
 	Export(context.Context) (Snapshot, error)
 	Restore(context.Context, Snapshot) error
 	StartJob(context.Context, string, string, int, time.Duration) (Attempt, error)

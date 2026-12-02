@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"github.com/shruggietech/insonic/internal/explore"
 	"github.com/shruggietech/insonic/internal/graph"
@@ -26,6 +27,9 @@ func (a *App) lockGraph(ctx context.Context) error {
 func (a *App) runQuery(ctx context.Context, q contracts.QueryInput, operation string) (any, error) {
 	if e := q.Validate(); e != nil {
 		return nil, e
+	}
+	if operation == "query.run" && q.Definition.Mode == "normalized" && q.Definition.Operation == "text-search" {
+		return a.runCatalogQuery(ctx, q)
 	}
 	if e := a.lockGraph(ctx); e != nil {
 		return nil, e
@@ -81,4 +85,20 @@ func (a *App) runQuery(ctx context.Context, q contracts.QueryInput, operation st
 		return nil, contracts.Fail("cancelled")
 	}
 	return out, e
+}
+
+func (a *App) runCatalogQuery(ctx context.Context, q contracts.QueryInput) (explore.Result, error) {
+	revision, records, err := a.Catalog.ExplorationRecords(ctx)
+	if err != nil {
+		return explore.Result{}, err
+	}
+	c, err := explore.Build(catalog.Snapshot{Records: records, Revision: revision})
+	if err != nil {
+		return explore.Result{}, err
+	}
+	out, err := explore.Query(c, c.Refs, q)
+	if ctx.Err() != nil {
+		return explore.Result{}, contracts.Fail("cancelled")
+	}
+	return out, err
 }

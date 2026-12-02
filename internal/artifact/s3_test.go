@@ -2,12 +2,21 @@
 package artifact
 
 import (
+	"bytes"
 	"context"
+	"crypto/md5"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
+	"github.com/shruggietech/insonic/internal/qualificationtiming"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -42,6 +51,79 @@ func TestS3RangeAndSigning(t *testing.T) {
 	}
 	if !signed {
 		t.Fatal("explicit credentials not signed")
+	}
+}
+
+func TestS3EnvironmentCredentials(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "aws-fixture-access")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "aws-fixture-secret")
+	t.Setenv("AWS_SESSION_TOKEN", "aws-fixture-token")
+	for _, key := range []string{"INSONIC_S3_ACCESSKEY", "INSONIC_S3_SECRETKEY"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		name       string
+		env        map[string]string
+		wantAccess string
+		wantToken  string
+	}{
+		{
+			name:       "insonic pair takes precedence",
+			env:        map[string]string{"INSONIC_S3_ACCESSKEY": "insonic-fixture-access", "INSONIC_S3_SECRETKEY": "insonic-fixture-secret"},
+			wantAccess: "insonic-fixture-access",
+		},
+		{
+			name:       "fallback preserves AWS session token",
+			wantAccess: "aws-fixture-access",
+			wantToken:  "aws-fixture-token",
+		},
+		{
+			name: "missing Insonic access key",
+			env:  map[string]string{"INSONIC_S3_SECRETKEY": "insonic-fixture-secret"},
+		},
+		{
+			name: "missing Insonic secret key",
+			env:  map[string]string{"INSONIC_S3_ACCESSKEY": "insonic-fixture-access"},
+		},
+		{
+			name: "empty Insonic key prevents fallback",
+			env:  map[string]string{"INSONIC_S3_ACCESSKEY": ""},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for key, value := range tc.env {
+				t.Setenv(key, value)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !strings.Contains(r.Header.Get("Authorization"), "Credential="+tc.wantAccess+"/") {
+					t.Error("bucket request was not signed with the expected access key")
+				}
+				if r.Header.Get("X-Amz-Security-Token") != tc.wantToken {
+					t.Error("bucket request did not use the expected session token")
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+			ctx := context.Background()
+			store, err := NewS3(ctx, S3Config{Endpoint: server.URL, Bucket: "fixture", Region: "us-east-1", AddressingStyle: "path", Authentication: "environment"}, nil, nil)
+			if tc.wantAccess == "" {
+				if err == nil || contracts.SafeError(err).Code != "unavailable" {
+					t.Fatal("incomplete environment credentials were accepted", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			if exists, err := store.ProbeBucket(ctx); !exists || err != nil {
+				t.Fatal("bucket probe failed", err)
+			}
+		})
 	}
 }
 
@@ -93,6 +175,145 @@ func TestS3UnknownCompletionAbortStaysPending(t *testing.T) {
 		t.Fatal("bounded visibility observations absent")
 	}
 }
+
+func TestS3MultipartRecovery(t *testing.T) {
+	data := append(bytes.Repeat([]byte{0xa5}, int(partSize)), []byte("distinct last part")...)
+	scenarios := []struct {
+		name       string
+		transient  bool
+		cancel     bool
+		stale      bool
+		completion bool
+	}{
+		{name: "retry", transient: true},
+		{name: "cancel", transient: true, cancel: true},
+		{name: "restart absent upload", stale: true},
+		{name: "preserve uncertain completion", stale: true, completion: true},
+	}
+	for _, scenario := range scenarios {
+		t.Run(scenario.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), qualificationtiming.Duration("request_seconds"))
+			defer cancel()
+			var first, last, listed, initiated atomic.Int64
+			var complete, restartSaved atomic.Bool
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/fixture/objects/retry" {
+					t.Error("multipart request changed the object key")
+				}
+				values := r.URL.Query()
+				switch {
+				case r.Method == http.MethodHead && !complete.Load():
+					w.WriteHeader(http.StatusNotFound)
+				case r.Method == http.MethodGet && values.Get("uploadId") == "expired-upload":
+					listed.Add(1)
+					w.WriteHeader(http.StatusNotFound)
+					io.WriteString(w, `<Error><Code>NoSuchUpload</Code></Error>`)
+				case r.Method == http.MethodHead || r.Method == http.MethodGet:
+					w.Header().Set("Content-Length", fmt.Sprint(len(data)))
+					w.Header().Set("ETag", `"object"`)
+					w.Header().Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
+					w.Header().Set("X-Amz-Version-Id", "test-version")
+					if r.Method == http.MethodGet {
+						w.Write(data)
+					}
+				case r.Method == http.MethodPost && values.Has("uploads"):
+					initiated.Add(1)
+					io.WriteString(w, `<InitiateMultipartUploadResult><UploadId>test-upload</UploadId></InitiateMultipartUploadResult>`)
+				case r.Method == http.MethodPut && values.Get("uploadId") == "test-upload":
+					if scenario.stale && !restartSaved.Load() {
+						t.Error("replacement upload sent bytes before its reset journal was saved")
+					}
+					var want []byte
+					var fail bool
+					switch values.Get("partNumber") {
+					case "1":
+						first.Add(1)
+						want = data[:partSize]
+					case "2":
+						fail = last.Add(1) == 1 && scenario.transient
+						want = data[partSize:]
+					default:
+						t.Error("unexpected part number")
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					got, err := io.ReadAll(r.Body)
+					md, sha := md5.Sum(want), sha256.Sum256(want)
+					if err != nil || !bytes.Equal(got, want) || r.ContentLength != int64(len(want)) ||
+						r.Header.Get("Content-MD5") != base64.StdEncoding.EncodeToString(md[:]) ||
+						r.Header.Get("X-Amz-Content-Sha256") != hex.EncodeToString(sha[:]) {
+						t.Errorf("upload changed part %s bytes, length or checksums", values.Get("partNumber"))
+					}
+					if fail {
+						if scenario.cancel {
+							cancel()
+						}
+						w.WriteHeader(http.StatusServiceUnavailable)
+						io.WriteString(w, `<Error><Code>SlowDown</Code></Error>`)
+						return
+					}
+					w.Header().Set("ETag", `"part-`+values.Get("partNumber")+`"`)
+				case r.Method == http.MethodPost && values.Get("uploadId") == "test-upload":
+					complete.Store(true)
+					w.Header().Set("X-Amz-Version-Id", "test-version")
+					io.WriteString(w, `<CompleteMultipartUploadResult><Bucket>fixture</Bucket><Key>objects/retry</Key><ETag>object</ETag></CompleteMultipartUploadResult>`)
+				default:
+					t.Errorf("unexpected fixture request: %s", r.Method)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			credential, _ := json.Marshal(S3Credentials{"fixture-access", "fixture-secret", ""})
+			store, err := NewS3(ctx, S3Config{Endpoint: server.URL, Bucket: "fixture", Region: "us-east-1", Authentication: "credential", CredentialID: "fixture", AddressingStyle: "path"}, secrets{"fixture": credential}, server.Client().Transport)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			digest := sha256.Sum256(data)
+			p := catalog.Publication{ID: contracts.ID(), Key: "objects/retry", Size: int64(len(data)), Digest: hex.EncodeToString(digest[:]), State: "pending"}
+			if scenario.stale {
+				p.UploadID = "expired-upload"
+				p.PartSize = partSize
+				p.Parts = []catalog.UploadPart{{Number: 1, Size: partSize, ETag: "expired-part"}}
+				p.CompletionRequested = scenario.completion
+			}
+			var saves int
+			got, err := store.PublishImmutable(ctx, p, bytesFile(t, data), func(next catalog.Publication) (catalog.Publication, error) {
+				saves++
+				if next.ID != p.ID || next.Key != p.Key || next.Digest != p.Digest || next.Size != p.Size {
+					t.Error("publication intent changed")
+				}
+				if scenario.stale && saves == 1 && next.UploadID == "test-upload" && len(next.Parts) == 0 && !next.CompletionRequested {
+					restartSaved.Store(true)
+				}
+				return next, nil
+			})
+			if scenario.completion {
+				if err == nil || contracts.SafeError(err).Code != "unavailable" || listed.Load() != 1 || initiated.Load() != 0 || saves != 0 || complete.Load() || got.UploadID != p.UploadID || len(got.Parts) != 1 || got.Parts[0] != p.Parts[0] || !got.CompletionRequested {
+					t.Fatalf("uncertain completion changed the existing upload: listed=%d initiated=%d saved=%d error=%v", listed.Load(), initiated.Load(), saves, err)
+				}
+				return
+			}
+			if scenario.cancel {
+				if err == nil || contracts.SafeError(err).Code != "cancelled" || first.Load() != 1 || last.Load() != 1 || len(got.Parts) != 1 || complete.Load() || got.CompletionRequested {
+					t.Fatalf("cancelled upload retried or published: first=%d last=%d journal=%d error=%v", first.Load(), last.Load(), len(got.Parts), err)
+				}
+				return
+			}
+			wantLast := int64(1)
+			if scenario.transient {
+				wantLast = 2
+			}
+			if err != nil || first.Load() != 1 || last.Load() != wantLast || initiated.Load() != 1 || len(got.Parts) != 2 || !complete.Load() || !got.CompletionRequested || got.Version != "test-version" {
+				t.Fatalf("retry failed exact publication: first=%d last=%d journal=%d error=%v", first.Load(), last.Load(), len(got.Parts), err)
+			}
+			if scenario.stale && (listed.Load() != 1 || !restartSaved.Load()) {
+				t.Fatal("missing old-upload readback or reset journal")
+			}
+		})
+	}
+}
+
 func TestS3MissingCredentialAndURL(t *testing.T) {
 	for _, c := range []S3Config{{Endpoint: "https://user:secret@example.com", Bucket: "bucket", Region: "region", Authentication: "anonymous", AddressingStyle: "path"}, {Endpoint: "https://example.com", Bucket: "bucket", Region: "region", Authentication: "credential", AddressingStyle: "path", CredentialID: "missing"}} {
 		_, e := NewS3(context.Background(), c, nil, nil)

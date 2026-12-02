@@ -19,6 +19,7 @@ import (
 	"github.com/shruggietech/insonic/internal/models"
 	"github.com/shruggietech/insonic/internal/processing"
 	"github.com/shruggietech/insonic/internal/subtitles"
+	"github.com/shruggietech/insonic/schemas"
 )
 
 func dependencyManifest(t *testing.T, version string, handler http.Handler) models.Manifest {
@@ -119,6 +120,38 @@ func TestSharedAcquisitionAndParentRetryRetainFrozenManifest(t *testing.T) {
 	var request models.Request
 	if json.Unmarshal(recovered.Payload, &request) != nil || request.Manifest.Digest() != m.Digest() {
 		t.Fatal("retry changed selected manifest")
+	}
+}
+
+func TestExplicitAcquisitionUsesVerifiedLocalDirectory(t *testing.T) {
+	a := configuredApp(t)
+	var requests atomic.Int32
+	manifest := dependencyManifest(t, "local", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	directory := t.TempDir()
+	for _, file := range manifest.Files {
+		if err := os.WriteFile(filepath.Join(directory, file.Role), []byte("synthetic model bytes"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	input, _ := json.Marshal(models.Request{Manifest: manifest, LocalDirectory: directory})
+	request := contracts.Request{Kind: "runtime-request", Version: contracts.Version, WorkspaceID: a.Workspace.Config.WorkspaceID, RequestID: contracts.ID(), Operation: "models.acquire", Data: input}
+	raw, _ := json.Marshal(request)
+	if err := schemas.ValidateRequest(raw); err != nil {
+		t.Fatal(err)
+	}
+	view := configuredContractResult(t, a.Dispatch(request))
+	if work := awaitWork(t, a, view["work_id"].(string)); work.State != "succeeded" {
+		t.Fatal(work)
+	}
+	if count := requests.Load(); count != 0 {
+		t.Fatalf("local acquisition made %d network requests", count)
+	}
+	installation, err := a.Catalog.BaseModel(a.ctx, models.InstallationID(manifest))
+	if err != nil || installation.State != "available" {
+		t.Fatalf("local acquisition did not make the model available: %v, %v", installation.State, err)
 	}
 }
 

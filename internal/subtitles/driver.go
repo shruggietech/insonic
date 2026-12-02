@@ -76,7 +76,9 @@ func (d *Driver) run(ctx context.Context, directory string, args ...string) (pro
 	}
 	boundedContext, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	return process.Capture(boundedContext, process.Spec{Executable: d.tool.Executable, Args: append([]string{"--no-color"}, args...), Directory: directory, CleanEnv: true, Env: process.LocalEnvironment(), MaxOutput: MaxDocumentBytes})
+	// Large accepted documents travel as private files. Keep child output
+	// within the process capture limit independently of the document limit.
+	return process.Capture(boundedContext, process.Spec{Executable: d.tool.Executable, Args: append([]string{"--no-color"}, args...), Directory: directory, CleanEnv: true, Env: process.LocalEnvironment(), MaxOutput: 16 << 20})
 }
 func (d *Driver) Verify(ctx context.Context) error {
 	if ctx == nil || d == nil {
@@ -151,19 +153,42 @@ func (d *Driver) Ingest(ctx context.Context, source []byte, format string) (json
 		return nil, err
 	}
 	defer os.RemoveAll(directory)
-	captured, err := d.run(ctx, directory, "encode", "--format", format, "--output", "-", path)
+	output := filepath.Join(directory, "encoded.cueson.json")
+	_, err = d.run(ctx, directory, "encode", "--format", format, "--output", output, path)
 	if err != nil {
 		return nil, err
 	}
-	if err = validateDocument(captured.Stdout, true); err != nil {
+	info, err := os.Lstat(output)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, contracts.Fail("operation_failed")
+	}
+	if info.Size() > MaxDocumentBytes {
+		return nil, contracts.Fail("output_limit")
+	}
+	file, err := os.Open(output)
+	if err != nil {
+		return nil, contracts.Fail("operation_failed")
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, MaxDocumentBytes+1))
+	if ctx.Err() != nil {
+		return nil, contracts.Fail("cancelled")
+	}
+	if err != nil {
+		return nil, contracts.Fail("operation_failed")
+	}
+	if len(data) > MaxDocumentBytes {
+		return nil, contracts.Fail("output_limit")
+	}
+	if err = validateDocument(data, true); err != nil {
 		return nil, err
 	}
 	var decoded semanticDocument
-	json.Unmarshal(captured.Stdout, &decoded)
+	json.Unmarshal(data, &decoded)
 	if len(decoded.Cues) == 0 {
 		return nil, nil
 	}
-	return bytes.Clone(captured.Stdout), nil
+	return data, nil
 }
 func (d *Driver) Validate(ctx context.Context, document []byte) error {
 	if err := ValidateDocument(document); err != nil {

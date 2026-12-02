@@ -9,6 +9,7 @@ import (
 	"github.com/shruggietech/insonic/internal/workspace"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type stateTable struct{ name, columns string }
@@ -105,10 +106,10 @@ func (s *Store) Export(ctx context.Context) (Snapshot, error) {
 	return out, e
 }
 func (s *Store) Restore(ctx context.Context, snap Snapshot) error {
-	return s.restoreSnapshot(ctx, snap, nil)
+	return s.restoreSnapshot(ctx, snap, nil, false, nil)
 }
 
-func (s *Store) restoreSnapshot(ctx context.Context, snap Snapshot, activate func(*sql.Tx) error) error {
+func (s *Store) restoreSnapshot(ctx context.Context, snap Snapshot, provisioned *workspace.Workspace, fenced bool, activate func(*sql.Tx) error) error {
 	if !contracts.SupportedDocumentVersion(snap.Version) || (snap.CatalogSchema != SchemaVersion && snap.CatalogSchema != 1 && snap.CatalogSchema != 2 && snap.CatalogSchema != 5 && snap.CatalogSchema != 6 && snap.CatalogSchema != 7 && snap.CatalogSchema != 8 && snap.CatalogSchema != 9 && snap.CatalogSchema != 10 && snap.CatalogSchema != 11 && snap.CatalogSchema != 12) {
 		return contracts.Fail("incompatible_version")
 	}
@@ -185,30 +186,40 @@ func (s *Store) restoreSnapshot(ctx context.Context, snap Snapshot, activate fun
 	if len(snap.State) != len(stateTables) {
 		return contracts.Fail("invalid_request")
 	}
-	return s.write(ctx, func(tx *sql.Tx, rev int64) error {
-		if rev != 0 {
-			return contracts.Fail("conflict")
+	// Snapshot checks above can take time without holding a SQLite writer.
+	// Pause the independent heartbeat only at the shared-file transaction
+	// boundary. A separate writer would contend with this transaction.
+	fence, shared := ctx.Value(sqliteRestoreTransferKey{}).(sqliteRestoreTransfer)
+	shared = shared && fenced && s.backend == "sqlite" && s.sqlitePath == fence.original.sqlitePath
+	replaced := false
+	if shared {
+		resume, err := fence.pause(ctx)
+		if err != nil {
+			return err
 		}
-		for _, table := range stateTables {
-			var n int
-			q := "SELECT count(*) FROM " + table.name + " WHERE workspace_id=?"
-			if _, owned := ctx.Value(transferContextKey{}).(transferAuthority); owned && table.name == "workspace_lease" {
-				q += " AND role<>'portable-transfer'"
+		defer func() { resume(replaced) }()
+		if err := fence.original.RenewTransfer(ctx, fence.lease, 30*time.Second); err != nil {
+			return err
+		}
+	}
+	e = s.write(ctx, func(tx *sql.Tx, rev int64) error {
+		if shared {
+			if err := fence.original.transferBarrier(WithTransfer(ctx, fence.lease), tx); err != nil {
+				return err
 			}
-			if e := s.row(ctx, tx, q, s.workspace).Scan(&n); e != nil {
+		}
+		_, owned := ctx.Value(transferContextKey{}).(transferAuthority)
+		if e := s.checkRestoreDestination(ctx, tx, rev, provisioned, owned); e != nil {
+			return e
+		}
+		if rev == 1 {
+			// The check above proved these rows are only provisioning state.
+			// Portable activation re-registers the selected destination profiles.
+			if _, e := s.exec(ctx, tx, "DELETE FROM profile_revision WHERE workspace_id=?", s.workspace); e != nil {
 				return e
 			}
-			if n != 0 {
-				return contracts.Fail("conflict")
-			}
-		}
-		for _, d := range domains {
-			var n int
-			if e := s.row(ctx, tx, "SELECT count(*) FROM "+d.name+" WHERE workspace_id=?", s.workspace).Scan(&n); e != nil {
+			if _, e := s.exec(ctx, tx, "DELETE FROM operation_receipt WHERE workspace_id=?", s.workspace); e != nil {
 				return e
-			}
-			if n != 0 {
-				return contracts.Fail("conflict")
 			}
 		}
 		for i, table := range stateTables {
@@ -223,7 +234,7 @@ func (s *Store) restoreSnapshot(ctx context.Context, snap Snapshot, activate fun
 				if len(r) != len(cols) {
 					return contracts.Fail("invalid_request")
 				}
-				if _, owned := ctx.Value(transferContextKey{}).(transferAuthority); owned && table.name == "workspace_lease" {
+				if owned && table.name == "workspace_lease" {
 					var role string
 					if strict(r[0], &role) != nil {
 						return contracts.Fail("invalid_request")
@@ -316,10 +327,20 @@ func (s *Store) restoreSnapshot(ctx context.Context, snap Snapshot, activate fun
 			return e
 		}
 		if activate != nil {
-			return activate(tx)
+			if err := activate(tx); err != nil {
+				return err
+			}
+		}
+		if shared && s.workspace != fence.original.workspace {
+			// This transaction has owned SQLite's only writer since the
+			// original generation check. Extend that same fence with the
+			// commit so a waiting writer cannot enter the original scope.
+			return fence.original.renewTransferRow(ctx, tx, 30*time.Second)
 		}
 		return nil
 	})
+	replaced = e == nil && shared && s.workspace == fence.original.workspace
+	return e
 }
 
 // Validate the portable representation before either SQL engine can coerce it.

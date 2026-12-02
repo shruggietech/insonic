@@ -18,6 +18,9 @@ func OperationTimeout(operation string, ordinary time.Duration) time.Duration {
 		return 65 * time.Second
 	case "answers.show", "answers.export", "answers.validate":
 		return 25 * time.Second
+	case "graph.publish", "graph.rebuild":
+		// Full-library publication writes one atomic projection and can take minutes.
+		return 10 * time.Minute
 	}
 
 	if operation == "query.run" || operation == "query.explain" {

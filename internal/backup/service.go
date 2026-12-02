@@ -21,6 +21,7 @@ import (
 	"github.com/shruggietech/insonic/internal/artifact"
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
+	"github.com/shruggietech/insonic/internal/diagnostics"
 	"github.com/shruggietech/insonic/internal/workspace"
 	"github.com/shruggietech/insonic/schemas"
 )
@@ -201,6 +202,20 @@ func transfer(ctx context.Context, store *catalog.Store, owner string) (context.
 	work, cancel := context.WithCancel(catalog.WithTransfer(ctx, lease))
 	done := make(chan struct{})
 	stop := make(chan struct{})
+	renewal := make(chan struct{}, 1)
+	renewal <- struct{}{}
+	replaced := false // Access while holding the renewal gate.
+	work = catalog.WithSQLiteRestoreTransfer(work, store, lease, func(ctx context.Context) (func(bool), error) {
+		select {
+		case <-ctx.Done():
+			return nil, contracts.Fail("cancelled")
+		case <-renewal:
+			return func(successor bool) {
+				replaced = successor
+				renewal <- struct{}{}
+			}, nil
+		}
+	})
 	go func() {
 		defer close(done)
 		ticker := time.NewTicker(5 * time.Second)
@@ -212,10 +227,32 @@ func transfer(ctx context.Context, store *catalog.Store, owner string) (context.
 			case <-work.Done():
 				return
 			case <-ticker.C:
-				if store.RenewTransfer(work, lease, 30*time.Second) != nil {
-					cancel()
+				select {
+				case <-stop:
+					return
+				case <-work.Done():
+					return
+				case <-renewal:
+				}
+				if replaced {
+					renewal <- struct{}{}
 					return
 				}
+				err := store.RenewTransfer(work, lease, 30*time.Second)
+				if err != nil {
+					class := "local"
+					switch {
+					case work.Err() != nil:
+						class = "cancelled"
+					case contracts.SafeError(err).Code == "conflict":
+						class = "conflict"
+					}
+					cancel()
+					renewal <- struct{}{}
+					diagnostics.TraceBackupS3Failure(work, "transfer-renew", class, 0)
+					return
+				}
+				renewal <- struct{}{}
 			}
 		}
 	}()
@@ -236,6 +273,92 @@ func writePrivate(root *os.Root, key string, raw []byte) error {
 
 func Create(ctx context.Context, w *workspace.Workspace, store *catalog.Store, provider contracts.SecretProvider, o CreateOptions) (Manifest, error) {
 	return createWithIO(ctx, w, store, provider, o, realFiles())
+}
+
+// captureBackup freezes the same portable catalog and exact publication roster
+// for local and object-store bundles.
+func captureBackup(ctx context.Context, w *workspace.Workspace, store *catalog.Store, o CreateOptions) (Manifest, catalog.Snapshot, []catalog.Publication, map[string]workspace.Profile, error) {
+	var m Manifest
+	snap, e := store.Export(ctx)
+	if e != nil {
+		return Manifest{}, catalog.Snapshot{}, nil, nil, e
+	}
+	pubs, e := catalog.BackupPublications(snap)
+	if e != nil {
+		return Manifest{}, catalog.Snapshot{}, nil, nil, e
+	}
+	// Pin both modes during capture. Self-contained pins release only after the
+	// completed private bundle is durable; interruption retains recoverable pins.
+	if e = store.PinBackup(ctx, o.ID, pubs); e != nil {
+		return Manifest{}, catalog.Snapshot{}, nil, nil, e
+	}
+	snap, e = store.Export(ctx)
+	if e != nil {
+		return Manifest{}, catalog.Snapshot{}, nil, nil, e
+	}
+	originalRevision, originalDigest := snap.Revision, snap.Digest
+	snap, e = catalog.PortableSnapshot(ctx, snap)
+	if e != nil {
+		return Manifest{}, catalog.Snapshot{}, nil, nil, e
+	}
+	pubs, e = catalog.BackupPublications(snap)
+	if e != nil {
+		return Manifest{}, catalog.Snapshot{}, nil, nil, e
+	}
+	m = Manifest{Kind: "workspace-backup", Version: contracts.Version, ID: o.ID, Mode: o.Mode, WorkspaceID: snap.WorkspaceID, Revision: snap.Revision, CatalogDigest: snap.Digest, Config: w.Config, Artifacts: []Object{}, SourceProfiles: []workspace.Profile{}, GraphDisposition: "accepted-evidence-rebuild", Dependency: "none"}
+	m.SourceCatalogDigest = originalDigest
+	m.Config.Version = contracts.Version
+	m.SourceCatalogRevision = originalRevision
+	m.Config.ControlDirectory = ".insonic"
+	m.Config.CredentialNamespaceID = ""
+	profiles := map[string]workspace.Profile{}
+	for _, p := range snap.Records.Profiles {
+		if p.Role != "storage" {
+			continue
+		}
+		var configuration map[string]any
+		if json.Unmarshal(p.Configuration, &configuration) != nil {
+			return Manifest{}, catalog.Snapshot{}, nil, nil, contracts.Fail("invalid_request")
+		}
+		profile := workspace.Profile{ID: p.ID, Revision: p.Revision, Adapter: p.Adapter, Version: p.Version, Configuration: configuration}
+		if p.ExpectedBackendVersion != nil {
+			profile.ExpectedBackendVersion = *p.ExpectedBackendVersion
+		}
+		if p.Adapter == "filesystem" {
+			root, ok := configuration["root"].(string)
+			if !ok {
+				return Manifest{}, catalog.Snapshot{}, nil, nil, contracts.Fail("invalid_request")
+			}
+			if !filepath.IsAbs(root) {
+				configuration["root"] = filepath.Join(w.Control, root)
+			}
+		}
+		profiles[p.ID+":"+strconv.FormatInt(p.Revision, 10)] = profile
+	}
+	used := map[string]bool{}
+	for _, p := range pubs {
+		key := p.ProfileID + ":" + strconv.FormatInt(p.ProfileRevision, 10)
+		profile, ok := profiles[key]
+		if !ok {
+			return Manifest{}, catalog.Snapshot{}, nil, nil, contracts.Fail("invalid_request")
+		}
+		if !used[key] {
+			m.SourceProfiles = append(m.SourceProfiles, profile)
+			used[key] = true
+		}
+		object := Object{Publication: p}
+		if o.Mode == "self-contained" {
+			object.File = "objects/" + p.Digest
+		}
+		m.Artifacts = append(m.Artifacts, object)
+	}
+	sort.Slice(m.SourceProfiles, func(i, j int) bool {
+		return m.SourceProfiles[i].ID+":"+strconv.FormatInt(m.SourceProfiles[i].Revision, 10) < m.SourceProfiles[j].ID+":"+strconv.FormatInt(m.SourceProfiles[j].Revision, 10)
+	})
+	if o.Mode == "reference-only" {
+		m.Dependency = "exact-source-store-objects-and-provider-retention"
+	}
+	return m, snap, pubs, profiles, nil
 }
 
 func createWithIO(ctx context.Context, w *workspace.Workspace, store *catalog.Store, provider contracts.SecretProvider, o CreateOptions, ops fileOperations) (m Manifest, result error) {
@@ -269,84 +392,9 @@ func createWithIO(ctx context.Context, w *workspace.Workspace, store *catalog.St
 		return m, e
 	}
 	defer finish()
-	snap, e := store.Export(ctx)
+	m, snap, pubs, profiles, e := captureBackup(ctx, w, store, o)
 	if e != nil {
 		return m, e
-	}
-	pubs, e := catalog.BackupPublications(snap)
-	if e != nil {
-		return m, e
-	}
-	// Pin both modes during capture. Self-contained pins release only after the
-	// completed private bundle is durable; interruption retains recoverable pins.
-	if e = store.PinBackup(ctx, o.ID, pubs); e != nil {
-		return m, e
-	}
-	snap, e = store.Export(ctx)
-	if e != nil {
-		return m, e
-	}
-	originalRevision, originalDigest := snap.Revision, snap.Digest
-	snap, e = catalog.PortableSnapshot(ctx, snap)
-	if e != nil {
-		return m, e
-	}
-	pubs, e = catalog.BackupPublications(snap)
-	if e != nil {
-		return m, e
-	}
-	m = Manifest{Kind: "workspace-backup", Version: contracts.Version, ID: o.ID, Mode: o.Mode, WorkspaceID: snap.WorkspaceID, Revision: snap.Revision, CatalogDigest: snap.Digest, Config: w.Config, Artifacts: []Object{}, SourceProfiles: []workspace.Profile{}, GraphDisposition: "accepted-evidence-rebuild", Dependency: "none"}
-	m.SourceCatalogDigest = originalDigest
-	m.Config.Version = contracts.Version
-	m.SourceCatalogRevision = originalRevision
-	m.Config.ControlDirectory = ".insonic"
-	m.Config.CredentialNamespaceID = ""
-	profiles := map[string]workspace.Profile{}
-	for _, p := range snap.Records.Profiles {
-		if p.Role != "storage" {
-			continue
-		}
-		var configuration map[string]any
-		if json.Unmarshal(p.Configuration, &configuration) != nil {
-			return m, contracts.Fail("invalid_request")
-		}
-		profile := workspace.Profile{ID: p.ID, Revision: p.Revision, Adapter: p.Adapter, Version: p.Version, Configuration: configuration}
-		if p.ExpectedBackendVersion != nil {
-			profile.ExpectedBackendVersion = *p.ExpectedBackendVersion
-		}
-		if p.Adapter == "filesystem" {
-			root, ok := configuration["root"].(string)
-			if !ok {
-				return m, contracts.Fail("invalid_request")
-			}
-			if !filepath.IsAbs(root) {
-				configuration["root"] = filepath.Join(w.Control, root)
-			}
-		}
-		profiles[p.ID+":"+strconv.FormatInt(p.Revision, 10)] = profile
-	}
-	used := map[string]bool{}
-	for _, p := range pubs {
-		key := p.ProfileID + ":" + strconv.FormatInt(p.ProfileRevision, 10)
-		profile, ok := profiles[key]
-		if !ok {
-			return m, contracts.Fail("invalid_request")
-		}
-		if !used[key] {
-			m.SourceProfiles = append(m.SourceProfiles, profile)
-			used[key] = true
-		}
-		object := Object{Publication: p}
-		if o.Mode == "self-contained" {
-			object.File = "objects/" + p.Digest
-		}
-		m.Artifacts = append(m.Artifacts, object)
-	}
-	sort.Slice(m.SourceProfiles, func(i, j int) bool {
-		return m.SourceProfiles[i].ID+":"+strconv.FormatInt(m.SourceProfiles[i].Revision, 10) < m.SourceProfiles[j].ID+":"+strconv.FormatInt(m.SourceProfiles[j].Revision, 10)
-	})
-	if o.Mode == "reference-only" {
-		m.Dependency = "exact-source-store-objects-and-provider-retention"
 	}
 	parent := filepath.Dir(o.Directory)
 	stage, e := os.MkdirTemp(parent, ".insonic-backup-*")
@@ -486,7 +534,21 @@ func readBundle(ctx context.Context, directory string) (Manifest, catalog.Snapsh
 		return m, snap, fail(e)
 	}
 	defer root.Close()
-	f, e := regular(root, "manifest.json")
+	return readBundleInput(ctx, bundleInput{
+		open:    func(key string) (io.ReadCloser, error) { return regular(root, key) },
+		catalog: func(Manifest) (io.ReadCloser, error) { return regular(root, "catalog.json") },
+	}, true)
+}
+
+type bundleInput struct {
+	open    func(string) (io.ReadCloser, error)
+	catalog func(Manifest) (io.ReadCloser, error)
+}
+
+func readBundleInput(ctx context.Context, input bundleInput, verifyObjects bool) (Manifest, catalog.Snapshot, error) {
+	var m Manifest
+	var snap catalog.Snapshot
+	f, e := input.open("manifest.json")
 	if e != nil {
 		return m, snap, e
 	}
@@ -503,7 +565,7 @@ func readBundle(ctx context.Context, directory string) (Manifest, catalog.Snapsh
 	if e != nil || schemas.ValidateWorkspace(configJSON) != nil || m.Config.CredentialNamespaceID != "" {
 		return m, snap, contracts.Fail("invalid_request")
 	}
-	f, e = regular(root, "catalog.json")
+	f, e = input.catalog(m)
 	if e != nil {
 		return m, snap, e
 	}
@@ -633,7 +695,10 @@ func readBundle(ctx context.Context, directory string) (Manifest, catalog.Snapsh
 		if object.File != "objects/"+p.Digest || m.Dependency != "none" {
 			return m, snap, contracts.Fail("invalid_request")
 		}
-		f, e := regular(root, object.File)
+		if !verifyObjects {
+			continue
+		}
+		f, e := input.open(object.File)
 		if e != nil {
 			return m, snap, e
 		}
@@ -708,11 +773,30 @@ func RestoreWorkspace(ctx context.Context, w *workspace.Workspace, provider cont
 	return restoreWithIO(ctx, w, provider, directory, realFiles())
 }
 
-func restoreWithIO(ctx context.Context, w *workspace.Workspace, provider contracts.SecretProvider, directory string, ops fileOperations) (m Manifest, result error) {
+func restoreWithIO(ctx context.Context, w *workspace.Workspace, provider contracts.SecretProvider, directory string, ops fileOperations) (Manifest, error) {
+	return restoreBundleWithIO(ctx, w, provider, directory, ops, nil)
+}
+
+func restoreBundleWithIO(ctx context.Context, w *workspace.Workspace, provider contracts.SecretProvider, directory string, ops fileOperations, remote *s3Bundle) (m Manifest, result error) {
 	defer func() { result = fail(result) }()
-	m, snap, e := readBundle(ctx, directory)
+	var snap catalog.Snapshot
+	var e error
+	if remote == nil {
+		m, snap, e = readBundle(ctx, directory)
+	} else {
+		m, snap, e = remote.read(ctx, "manifest.json")
+	}
 	if e != nil {
 		return m, e
+	}
+	if remote != nil {
+		config, err := s3Profile(w.Config.Profiles.Storage)
+		if err != nil {
+			return m, err
+		}
+		if err := checkSourceOverlap(m.SourceProfiles, config); err != nil {
+			return m, err
+		}
 	}
 	if m.Mode == "reference-only" {
 		if _, e = Verify(ctx, directory, provider); e != nil {
@@ -724,13 +808,16 @@ func restoreWithIO(ctx context.Context, w *workspace.Workspace, provider contrac
 		return m, e
 	}
 	defer original.Close()
-	emptyErr := original.Empty(ctx)
+	emptyErr := original.EmptyForRestore(ctx, w)
 	if emptyErr == nil {
 		locked, finish, e := transfer(ctx, original, contracts.ID())
 		if e != nil {
 			return m, e
 		}
 		defer finish()
+		if e := original.EmptyForRestore(locked, w); e != nil {
+			return m, e
+		}
 		ctx = catalog.WithoutTransfer(locked)
 		if w.Config.WorkspaceID == m.WorkspaceID {
 			ctx = locked
@@ -765,7 +852,7 @@ func restoreWithIO(ctx context.Context, w *workspace.Workspace, provider contrac
 		return m, e
 	}
 	if !restored {
-		if e = store.Empty(ctx); e != nil {
+		if e = store.EmptyForRestore(ctx, &selected); e != nil {
 			return m, e
 		}
 		destination, e := ops.storage(ctx, selected.Config.Profiles.Storage, selected.Control, provider)
@@ -773,11 +860,14 @@ func restoreWithIO(ctx context.Context, w *workspace.Workspace, provider contrac
 			return m, e
 		}
 		defer destination.Close()
-		root, e := os.OpenRoot(directory)
-		if e != nil {
-			return m, fail(e)
+		var root *os.Root
+		if remote == nil {
+			root, e = os.OpenRoot(directory)
+			if e != nil {
+				return m, fail(e)
+			}
+			defer root.Close()
 		}
-		defer root.Close()
 		stores := map[string]artifact.Store{}
 		defer func() {
 			for _, s := range stores {
@@ -789,8 +879,24 @@ func restoreWithIO(ctx context.Context, w *workspace.Workspace, provider contrac
 			profiles[p.ID+":"+strconv.FormatInt(p.Revision, 10)] = p
 		}
 		relocated := []catalog.Publication{}
-		for _, object := range m.Artifacts {
+		localArtifacts := m.Artifacts
+		if remote != nil {
+			localArtifacts = nil
+			remoteTransfer := &s3BundleTransfer{control: selected.Control, progress: progressDirectory, bundle: m.Digest, destination: destinationDigest, files: ops}
+			relocated = make([]catalog.Publication, len(m.Artifacts))
+			if err := eachCloudObject(ctx, len(m.Artifacts), func(ctx context.Context, index int) error {
+				object := m.Artifacts[index]
+				target := restoredPublication(m, selected.Config.Profiles.Storage, object.Publication)
+				var err error
+				relocated[index], err = remoteTransfer.copy(ctx, remote.store, backupPublication(object), destination, target)
+				return err
+			}); err != nil {
+				return m, err
+			}
+		}
+		for _, object := range localArtifacts {
 			p := object.Publication
+			target := restoredPublication(m, selected.Config.Profiles.Storage, p)
 			var source *os.File
 			if m.Mode == "self-contained" {
 				source, e = regular(root, object.File)
@@ -830,22 +936,6 @@ func restoreWithIO(ctx context.Context, w *workspace.Workspace, provider contrac
 					return m, fail(e)
 				}
 			}
-			target := p
-			target.References = map[string]bool{}
-			for id, v := range p.References {
-				if id != m.ID {
-					target.References[id] = v
-				}
-			}
-			target.ProfileID = selected.Config.Profiles.Storage.ID
-			target.ProfileRevision = selected.Config.Profiles.Storage.Revision
-			target.Key = "objects/" + m.WorkspaceID + "/" + target.ProfileID + "/" + strconv.FormatInt(target.ProfileRevision, 10) + "/restored/" + m.ID + "/" + p.ID
-			target.Version = ""
-			target.UploadID = ""
-			target.Parts = nil
-			target.PartSize = 0
-			target.CompletionRequested = false
-			target.State = "pending"
 			target, e = loadRestoreProgress(progressDirectory, m.Digest, destinationDigest, target)
 			if e == nil {
 				target, e = destination.PublishImmutable(ctx, target, source, func(p catalog.Publication) (catalog.Publication, error) {
@@ -907,4 +997,24 @@ func restoreWithIO(ctx context.Context, w *workspace.Workspace, provider contrac
 	}
 	cleanup = cleanupError(cleanup, ops.remove(progressDirectory))
 	return m, cleanup
+}
+
+func restoredPublication(m Manifest, profile workspace.Profile, p catalog.Publication) catalog.Publication {
+	target := p
+	target.References = map[string]bool{}
+	for id, v := range p.References {
+		if id != m.ID {
+			target.References[id] = v
+		}
+	}
+	target.ProfileID = profile.ID
+	target.ProfileRevision = profile.Revision
+	target.Key = "objects/" + m.WorkspaceID + "/" + target.ProfileID + "/" + strconv.FormatInt(target.ProfileRevision, 10) + "/restored/" + m.ID + "/" + p.ID
+	target.Version = ""
+	target.UploadID = ""
+	target.Parts = nil
+	target.PartSize = 0
+	target.CompletionRequested = false
+	target.State = "pending"
+	return target
 }

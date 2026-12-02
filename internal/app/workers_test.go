@@ -4,9 +4,12 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,6 +43,72 @@ func TestWorkerReadinessDoesNotPromoteMediaToolsToInference(t *testing.T) {
 	}
 	if len(got.Tasks) != 5 || got.Tasks["transcription"].Usable || got.Tasks["diarization"].Usable || got.Tasks["training"].Usable || !got.Tasks["existing_subtitles"].Usable {
 		t.Fatal(got)
+	}
+}
+
+func TestWorkerReadinessDistinguishesUnprobedS3FromUnavailableStorage(t *testing.T) {
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+	for _, test := range []struct {
+		name, adapter, authentication, prerequisite, task string
+		available                                         bool
+	}{
+		{name: "filesystem", adapter: "filesystem", prerequisite: "available", task: "prerequisites_available", available: true},
+		{name: "configured S3", adapter: "s3", authentication: "anonymous", prerequisite: "configured_not_probed", task: "unknown"},
+		{name: "unavailable S3", adapter: "s3", authentication: "credential", prerequisite: "unavailable", task: "needs_attention"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			w, err := workspace.Init(t.TempDir(), "readiness fixture")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.adapter == "s3" {
+				profile := &w.Config.Profiles.Storage
+				profile.Adapter = "s3"
+				profile.Configuration = map[string]any{"endpoint": server.URL, "bucket": "fixture", "region": "us-east-1", "addressing_style": "path", "authentication": test.authentication}
+				if test.authentication == "credential" {
+					profile.Configuration["credential_id"] = contracts.ID()
+				}
+			}
+			a, err := NewWithSecrets(w, &previewSecrets{state: "missing"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer a.Close()
+			workerToolsFixture(t, a)
+			id := contracts.ID()
+			definition := localDefinition()
+			definition["answer_synthesis"] = map[string]any{"provider": map[string]any{
+				"enabled": true, "adapter": "ollama", "contract_version": "1", "route": "local", "endpoint": server.URL, "model": "fixture",
+			}}
+			configuredResult(t, realRequest(a, "pipelines.set", id, map[string]any{"expected_revision": 0, "pipeline": map[string]any{
+				"id": id, "name": "Readiness fixture", "preset": "local", "configuration": definition,
+			}}))
+			response := realRequest(a, "processing.readiness", "", ReadinessInput{PipelineID: id})
+			if response.Error != nil {
+				t.Fatal(response.Error)
+			}
+			got := response.Result.(Readiness)
+			subtitles := got.Tasks["existing_subtitles"]
+			storage := subtitles.Prerequisites[1]
+			if subtitles.State != test.task || storage.Name != "storage" || storage.State != test.prerequisite || storage.Available != test.available {
+				t.Fatal(subtitles)
+			}
+			if test.prerequisite == "configured_not_probed" && !strings.Contains(storage.Correction, "bucket access was not probed") {
+				t.Fatalf("configured S3 needs explanatory guidance: %s", storage.Correction)
+			}
+			answer := got.Tasks["answer-synthesis"]
+			if answer.State != "unknown" || answer.Usable || answer.Prerequisites[0].State != "configured_not_probed" {
+				t.Fatal(answer)
+			}
+		})
+	}
+	if n := requests.Load(); n != 0 {
+		t.Fatalf("readiness made %d requests to storage or the answer provider", n)
 	}
 }
 

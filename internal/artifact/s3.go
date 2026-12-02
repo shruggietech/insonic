@@ -25,6 +25,23 @@ import (
 
 const partSize int64 = 8 << 20
 
+// multipartBody keeps the staged section rewindable for the S3 client's retries.
+type multipartBody struct {
+	ctx     context.Context
+	section *io.SectionReader
+}
+
+func (b multipartBody) Read(p []byte) (int, error) {
+	return contextReader{b.ctx, b.section}.Read(p)
+}
+
+func (b multipartBody) Seek(offset int64, whence int) (int64, error) {
+	if b.ctx.Err() != nil {
+		return 0, contracts.Fail("cancelled")
+	}
+	return b.section.Seek(offset, whence)
+}
+
 type S3Config struct {
 	Endpoint        string `json:"endpoint"`
 	Bucket          string `json:"bucket"`
@@ -68,11 +85,18 @@ func NewS3(ctx context.Context, c S3Config, secrets contracts.SecretProvider, tr
 		}
 		creds = credentials.New(provider)
 	case "environment":
-		values := S3Credentials{os.Getenv("AWS_ACCESS_KEY_ID"), os.Getenv("AWS_SECRET_ACCESS_KEY"), os.Getenv("AWS_SESSION_TOKEN")}
-		if values.AccessKey == "" || values.SecretKey == "" {
+		accessKey, accessKeySet := os.LookupEnv("INSONIC_S3_ACCESSKEY")
+		secretKey, secretKeySet := os.LookupEnv("INSONIC_S3_SECRETKEY")
+		var sessionToken string
+		if !accessKeySet && !secretKeySet {
+			accessKey = os.Getenv("AWS_ACCESS_KEY_ID")
+			secretKey = os.Getenv("AWS_SECRET_ACCESS_KEY")
+			sessionToken = os.Getenv("AWS_SESSION_TOKEN")
+		}
+		if accessKey == "" || secretKey == "" {
 			return nil, contracts.Fail("unavailable")
 		}
-		creds = credentials.NewStaticV4(values.AccessKey, values.SecretKey, values.SessionToken)
+		creds = credentials.NewStaticV4(accessKey, secretKey, sessionToken)
 	case "anonymous":
 		creds = credentials.NewStaticV4("", "", "")
 	default:
@@ -151,6 +175,7 @@ func (s *S3) Stat(ctx context.Context, p catalog.Publication) (Object, error) {
 	}
 	o, e := s.core.StatObject(ctx, s.bucket, k, minio.StatObjectOptions{VersionID: p.Version})
 	if e != nil {
+		traceS3Failure(ctx, "head", e)
 		return Object{}, physicalS3Error(ctx, e)
 	}
 	return Object{o.Size, o.VersionID, o.ETag}, nil
@@ -175,6 +200,7 @@ func (s *S3) OpenRange(ctx context.Context, p catalog.Publication, offset, lengt
 	}
 	body, info, header, e := s.core.GetObject(ctx, s.bucket, k, opts)
 	if e != nil {
+		traceS3Failure(ctx, "get", e)
 		return nil, physicalS3Error(ctx, e)
 	}
 	if info.Size != length {
@@ -189,7 +215,7 @@ func (s *S3) OpenRange(ctx context.Context, p catalog.Publication, offset, lengt
 		body.Close()
 		return nil, contracts.AssetFailure("artifact_range", "artifact", "object")
 	}
-	return sectionCloser{contextReader{ctx, io.LimitReader(body, length)}, body}, nil
+	return sectionCloser{contextReader{ctx, io.LimitReader(s3ResponseReader{ctx, body}, length)}, body}, nil
 }
 
 func physicalS3Error(ctx context.Context, err error) error {
@@ -199,14 +225,21 @@ func physicalS3Error(ctx context.Context, err error) error {
 			return contracts.AssetFailure("artifact_missing", "artifact", "object")
 		}
 	}
-	return redact(ctx, err)
+	return redact(ctx, markTransientS3Failure(ctx, err))
 }
 func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source *os.File, save func(catalog.Publication) (catalog.Publication, error)) (catalog.Publication, error) {
+	return s.publishImmutable(ctx, p, source, save, false)
+}
+
+func (s *S3) publishImmutable(ctx context.Context, p catalog.Publication, source *os.File, save func(catalog.Publication) (catalog.Publication, error), createOnly bool) (catalog.Publication, error) {
 	key, e := s.key(p)
 	if e != nil {
 		return p, e
 	}
 	if st, e := s.core.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{VersionID: p.Version}); e == nil {
+		if createOnly && p.Version != "" && st.VersionID != p.Version {
+			return p, contracts.AssetFailure("artifact_identity", "artifact", "object")
+		}
 		p.Version = st.VersionID
 		return p, Verify(ctx, s, p)
 	} else if ctx.Err() != nil {
@@ -214,11 +247,15 @@ func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source
 	} else {
 		code := minio.ToErrorResponse(e).Code
 		if code != "NoSuchKey" && code != "NoSuchVersion" && code != "NotFound" {
-			return p, contracts.Fail("unavailable")
+			traceS3Failure(ctx, "head", e)
+			return p, redact(ctx, markTransientS3Failure(ctx, e))
 		}
 	}
 	opts := minio.PutObjectOptions{ContentType: "application/octet-stream", DisableMultipart: true}
 	if p.Size <= partSize {
+		if createOnly {
+			opts.SetMatchETagExcept("*")
+		}
 		p.CompletionRequested = true
 		p, e = save(p)
 		if e != nil {
@@ -227,6 +264,10 @@ func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source
 		source.Seek(0, 0)
 		info, e := s.core.Client.PutObject(ctx, s.bucket, key, contextReader{ctx, source}, p.Size, opts)
 		if e != nil {
+			traceS3Failure(ctx, "put", e)
+			if createOnly {
+				return s.reconcileBackupWrite(ctx, p, e)
+			}
 			return p, redact(ctx, e)
 		}
 		p.Version = info.VersionID
@@ -237,22 +278,19 @@ func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source
 	if p.PartSize == 0 {
 		p.PartSize = max(partSize, (p.Size+9999)/10000)
 	}
-	if p.UploadID == "" {
-		p.UploadID, e = s.core.NewMultipartUpload(ctx, s.bucket, key, opts)
-		if e != nil {
-			return p, redact(ctx, e)
-		}
-		p, e = save(p)
-		if e != nil {
-			return p, e
-		}
-	}
+	startUpload := p.UploadID == ""
 	known := map[int]minio.ObjectPart{}
-	if len(p.Parts) > 0 {
+	if !startUpload {
 		for marker := 0; ; {
 			listed, err := s.core.ListObjectParts(ctx, s.bucket, key, p.UploadID, marker, 1000)
 			if err != nil {
-				return p, redact(ctx, err)
+				traceS3Failure(ctx, "multipart-list", err)
+				response := minio.ToErrorResponse(err)
+				if ctx.Err() == nil && response.StatusCode == http.StatusNotFound && response.Code == "NoSuchUpload" && !p.CompletionRequested {
+					startUpload = true
+					break
+				}
+				return p, redact(ctx, markTransientS3Failure(ctx, err))
 			}
 			for _, part := range listed.ObjectParts {
 				known[part.PartNumber] = part
@@ -264,6 +302,25 @@ func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source
 				return p, contracts.Fail("unavailable")
 			}
 			marker = listed.NextPartNumberMarker
+		}
+	}
+	if startUpload {
+		if p.CompletionRequested {
+			return p, contracts.Fail("unavailable")
+		}
+		id, err := s.core.NewMultipartUpload(ctx, s.bucket, key, opts)
+		if err != nil {
+			traceS3Failure(ctx, "multipart-init", err)
+			return p, redact(ctx, err)
+		}
+		if id == "" || id == p.UploadID {
+			return p, contracts.Fail("unavailable")
+		}
+		p.UploadID = id
+		p.Parts = nil
+		p, e = save(p)
+		if e != nil {
+			return p, e
 		}
 	}
 	var complete []minio.CompletePart
@@ -282,8 +339,10 @@ func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source
 		if _, e = copyContext(ctx, io.MultiWriter(md, sh), io.NewSectionReader(source, off, count)); e != nil {
 			return p, redact(ctx, e)
 		}
-		part, e := s.core.PutObjectPart(ctx, s.bucket, key, p.UploadID, number, contextReader{ctx, io.NewSectionReader(source, off, count)}, count, minio.PutObjectPartOptions{Md5Base64: base64.StdEncoding.EncodeToString(md.Sum(nil)), Sha256Hex: hex.EncodeToString(sh.Sum(nil))})
+		body := multipartBody{ctx, io.NewSectionReader(source, off, count)}
+		part, e := s.core.PutObjectPart(ctx, s.bucket, key, p.UploadID, number, body, count, minio.PutObjectPartOptions{Md5Base64: base64.StdEncoding.EncodeToString(md.Sum(nil)), Sha256Hex: hex.EncodeToString(sh.Sum(nil))})
 		if e != nil {
+			traceS3Failure(ctx, "multipart-part", e)
 			return p, redact(ctx, e)
 		}
 		record := catalog.UploadPart{Number: number, ETag: part.ETag, Size: count}
@@ -299,6 +358,9 @@ func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source
 		complete = append(complete, minio.CompletePart{PartNumber: number, ETag: part.ETag})
 	}
 	opts.DisableMultipart = false
+	if createOnly {
+		opts.SetMatchETagExcept("*")
+	}
 	p.CompletionRequested = true
 	p, e = save(p)
 	if e != nil {
@@ -306,6 +368,10 @@ func (s *S3) PublishImmutable(ctx context.Context, p catalog.Publication, source
 	}
 	info, e := s.core.CompleteMultipartUpload(ctx, s.bucket, key, p.UploadID, complete, opts)
 	if e != nil {
+		traceS3Failure(ctx, "multipart-complete", e)
+		if createOnly {
+			return s.reconcileBackupWrite(ctx, p, e)
+		}
 		return p, redact(ctx, e)
 	}
 	p.Version = info.VersionID

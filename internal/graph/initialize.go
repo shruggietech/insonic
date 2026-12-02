@@ -25,12 +25,9 @@ func Initialize(ctx context.Context, w *workspace.Workspace, p contracts.SecretP
 	} else {
 		switch profile.Adapter {
 		case "ladybugdb":
-			path, _ := profile.Configuration["path"].(string)
-			if path == "" {
-				return nil, contracts.Fail("invalid_request")
-			}
-			if !filepath.IsAbs(path) {
-				path = filepath.Join(w.Root, path)
+			path, err := ladybugProfilePath(w)
+			if err != nil {
+				return nil, err
 			}
 			g, e = OpenLadybug(path)
 		case "arcadedb":
@@ -65,4 +62,15 @@ func Initialize(ctx context.Context, w *workspace.Workspace, p contracts.SecretP
 		return nil, e
 	}
 	return g, nil
+}
+
+func ladybugProfilePath(w *workspace.Workspace) (string, error) {
+	path, _ := w.Config.Profiles.Graph.Configuration["path"].(string)
+	if path == "" {
+		return "", contracts.Fail("invalid_request")
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(w.Root, path)
+	}
+	return path, nil
 }

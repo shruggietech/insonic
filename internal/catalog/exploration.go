@@ -84,6 +84,19 @@ func (s *Store) Extraction(ctx context.Context, id string) (v Extraction, e erro
 	return
 }
 func (s *Store) CommitExtraction(ctx context.Context, claim Work, v Extraction) (Extraction, error) {
+	return s.commitExtraction(ctx, claim, v, nil)
+}
+
+// CommitImportedExtraction accepts owner-supplied evidence against the exact
+// preceding extraction revision. A zero revision elects an empty destination.
+func (s *Store) CommitImportedExtraction(ctx context.Context, claim Work, v Extraction, expected int64) (Extraction, error) {
+	if claim.Kind != "evidence.import" || expected < 0 {
+		return v, contracts.Fail("invalid_request")
+	}
+	return s.commitExtraction(ctx, claim, v, &expected)
+}
+
+func (s *Store) commitExtraction(ctx context.Context, claim Work, v Extraction, expected *int64) (Extraction, error) {
 	v.Revision = 0
 	digest, e := intent(v)
 	if e != nil {
@@ -108,10 +121,17 @@ func (s *Store) CommitExtraction(ctx context.Context, claim Work, v Extraction) 
 		if current.Revision != v.RecordingRevision || current.DocumentDigest != v.DocumentDigest || validateExtractionCues(v, current) != nil {
 			return contracts.Fail("conflict")
 		}
-		v.Revision = rev + 1
-		if validateExtractionCues(v, current) != nil {
-			return contracts.Fail("invalid_request")
+		if expected != nil {
+			var previous Extraction
+			e := s.domainTx(ctx, tx, "Extractions", v.ID, &previous)
+			if e != nil && e != sql.ErrNoRows {
+				return e
+			}
+			if previous.Revision != *expected {
+				return contracts.Fail("conflict")
+			}
 		}
+		v.Revision = rev + 1
 		if !validExtraction(v) {
 			return contracts.Fail("invalid_request")
 		}

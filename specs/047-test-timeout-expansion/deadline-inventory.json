@@ -197,6 +197,7 @@
         "internal/app/work_test.go",
         "internal/app/workers_test.go",
         "internal/artifact/failure_test.go",
+        "internal/artifact/s3_test.go",
         "internal/artifact/source_unix_test.go",
         "internal/assistance/assistance_test.go",
         "internal/assistance/provider_errors_test.go",
@@ -206,6 +207,7 @@
         "internal/backup/graph_integration_test.go",
         "internal/backup/historical_test.go",
         "internal/backup/service_test.go",
+        "internal/catalog/answer_evidence_test.go",
         "internal/catalog/artifact_expiry_test.go",
         "internal/catalog/artifact_race_test.go",
         "internal/catalog/artifacts_test.go",
@@ -237,6 +239,7 @@
         "internal/diagnostics/logger_test.go",
         "internal/evidence/http_test.go",
         "internal/graph/arcade_test.go",
+        "internal/graph/ladybug_test.go",
         "internal/library/acquisition_limits_test.go",
         "internal/library/acquisition_test.go",
         "internal/library/admission_test.go",
@@ -579,6 +582,31 @@
       "files": [
         "internal/app/answer_synthesis_test.go",
         "scripts/cli_catalog_startup_qualification.py"
+      ]
+    },
+    {
+      "id": "s080-s3-object-retry",
+      "disposition": "new-bounded-product-contract",
+      "origin": "one transient S3 object-transfer failure",
+      "parent": "caller context and existing S3 transport timeouts",
+      "effective": "at most three attempts per object; 100ms and 250ms retry delays; no operation deadline increase",
+      "files": [
+        "internal/artifact/s3_diagnostics.go",
+        "internal/artifact/s3_retry.go",
+        "internal/backup/s3.go",
+        "internal/diagnostics/backup_s3.go"
+      ]
+    },
+    {
+      "id": "s080-sqlite-restore-transfer",
+      "disposition": "existing-product-lease-safe-handoff",
+      "origin": "the shared SQLite writer transaction",
+      "parent": "caller cancellation and the current transfer generation",
+      "effective": "existing 30-second transfer lease and atomic handoff across the catalog import; deterministic clock and write contention exercise",
+      "files": [
+        "internal/catalog/restore_graph_test.go",
+        "internal/catalog/snapshot.go",
+        "internal/catalog/sqlite_restore_transfer_test.go"
       ]
     }
   ],

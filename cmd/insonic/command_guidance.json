@@ -37,11 +37,11 @@
     "artifacts lease-release": "Release the returned materialization lease.",
     "artifacts retain": "Add an explicit caller-owned publication reference.",
     "artifacts release-reference": "Remove an explicit caller-owned publication reference.",
-    "backup create": "Create a portable backup and retain its referenced publications.",
-    "backup show": "Inspect a backup directory without opening its catalog.",
-    "backup verify": "Verify a backup directory and its referenced bytes.",
-    "backup restore": "Restore a backup directory into the selected compatible library.",
-    "backup release": "Release a backup retention reference using its directory or backup identity.",
+    "backup create": "Create a portable backup in a local directory or at an S3 URI.",
+    "backup show": "Inspect a local or S3 backup and verify its stored bytes.",
+    "backup verify": "Verify a local or S3 backup and its referenced bytes.",
+    "backup restore": "Restore a local or S3 backup into the selected compatible library.",
+    "backup release": "Release catalog retention using a local directory or the backup UUID.",
     "pipelines list": "List configured processing pipelines.",
     "pipelines show": "Read one processing pipeline and its revision.",
     "pipelines set": "Create or update a revision-checked processing pipeline.",
@@ -153,6 +153,7 @@
     "graph publish": "Publish current catalog evidence to the selected graph backend.",
     "graph rebuild": "Rebuild derived graph evidence from retained catalog authority.",
     "evidence extract": "Extract retained evidence for one recording using elected limits.",
+    "evidence import": "Import previously accepted assertions against exact current transcript cues.",
     "evidence show": "Read retained evidence for one recording.",
     "query services": "Inspect candidate query-assistance services without adopting routes or loading models.",
     "query assistance-test": "Run an elected synthetic query-assistance task for exact saved settings.",
@@ -416,7 +417,7 @@
     "--transcript-max-bytes": {
       "meaning": "Bound acquired transcript bytes.",
       "default": "16777216 bytes",
-      "conditions": "positive byte count, at most 16 MiB"
+      "conditions": "positive byte count, at most 32 MiB"
     },
     "--transcript-timeout-ms": {
       "meaning": "Bound transcript acquisition in milliseconds.",
@@ -521,7 +522,7 @@
     "--mode": {
       "meaning": "Choose a self-contained or reference-only backup.",
       "default": "self-contained",
-      "conditions": "reference-only retains source store dependencies"
+      "conditions": "S3 bundles support self-contained mode. Local reference-only mode retains source store dependencies."
     },
     "--credential-backend": {
       "meaning": "Select the credential provider for new provisioning.",
@@ -547,6 +548,11 @@
       "meaning": "Explicitly allow the elected loopback HTTP fixture/service source.",
       "default": "HTTPS for remote sources",
       "conditions": "does not elect an unconfigured external route"
+    },
+    "--local-directory": {
+      "meaning": "Acquire model files from a prepared local directory.",
+      "default": "use the source declared in the model manifest",
+      "conditions": "requires an absolute directory and files matching the manifest roles, sizes and SHA-256 digests"
     },
     "--new-entry": {
       "meaning": "Create a distinct recording even when source identity matches an existing entry.",

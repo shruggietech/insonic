@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"github.com/shruggietech/insonic/internal/backendsetup"
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"github.com/shruggietech/insonic/internal/explore"
@@ -17,7 +18,26 @@ func (a *App) openGraph(ctx context.Context) (graph.Adapter, error) {
 	}
 	g, e := graph.Initialize(ctx, a.Workspace, a.secrets, nil)
 	if e != nil {
-		return nil, e
+		if contracts.SafeError(e).Code != "workspace_mismatch" || a.Workspace.Config.Profiles.Graph.Adapter != "ladybugdb" {
+			return nil, e
+		}
+		prior, proofErr := backendsetup.RestoredGraphPredecessor(a.Workspace)
+		if proofErr != nil {
+			return nil, e
+		}
+		repairErr := a.Catalog.WithRestoredGraphProof(ctx, a.Workspace, prior, func() error {
+			var reassignErr error
+			g, reassignErr = graph.ReassignProvisionedLadybug(ctx, a.Workspace, prior.Config.WorkspaceID)
+			return reassignErr
+		})
+		if repairErr != nil {
+			switch contracts.SafeError(repairErr).Code {
+			case "workspace_mismatch", "not_found", "conflict", "invalid_request":
+				return nil, e
+			default:
+				return nil, repairErr
+			}
+		}
 	}
 	a.Graph = g
 	return g, nil
@@ -97,15 +117,19 @@ func (a *App) publishGraph(ctx context.Context) (graph.Adapter, explore.Corpus, 
 		return g, explore.Corpus{}, e
 	}
 	for attempt := 0; attempt < 3; attempt++ {
-		snap, e := a.Catalog.Export(ctx)
+		revision, records, e := a.Catalog.ExplorationRecords(ctx)
 		if e != nil {
 			return g, explore.Corpus{}, e
 		}
-		c, e := explore.Build(snap)
+		workspaceID := a.Workspace.Config.WorkspaceID
+		c, e := explore.Build(catalog.Snapshot{WorkspaceID: workspaceID, Revision: revision, Records: records})
 		if e != nil {
 			return g, c, e
 		}
-		existing, e := g.ReadRefs(ctx, snap.WorkspaceID)
+		if !contracts.GraphSnapshotWithinRowLimits(len(c.Refs.Nodes), len(c.Refs.Edges)) {
+			return g, c, contracts.Fail("input_limit")
+		}
+		existing, e := g.ReadRefs(ctx, workspaceID)
 		if e != nil {
 			return g, c, e
 		}
@@ -114,8 +138,8 @@ func (a *App) publishGraph(ctx context.Context) (graph.Adapter, explore.Corpus, 
 		if string(old) == string(current) {
 			return g, c, nil
 		}
-		event, _ := json.Marshal(graph.Change{Kind: "refresh", CatalogRevision: snap.Revision, Nodes: c.Refs.Nodes, Edges: c.Refs.Edges})
-		_, e = a.Catalog.EnqueueGraphRefresh(ctx, contracts.ID(), snap.Revision, event)
+		event, _ := json.Marshal(graph.Change{Kind: "refresh", CatalogRevision: revision, Nodes: c.Refs.Nodes, Edges: c.Refs.Edges})
+		_, e = a.Catalog.EnqueueGraphRefresh(ctx, contracts.ID(), revision, event)
 		if typed, ok := e.(*contracts.Error); ok && typed.Code == "conflict" {
 			continue
 		}

@@ -27,7 +27,8 @@ func OpenLadybug(path string) (Adapter, error) {
 		return nil, contracts.Fail("unavailable")
 	}
 	config := lbug.DefaultSystemConfig()
-	config.BufferPoolSize = 128 << 20
+	// A full projection and its indexes are replaced in one write transaction.
+	config.BufferPoolSize = 1 << 30
 	config.MaxNumThreads = 2
 	db, e := lbug.OpenDatabase(path, config)
 	if e != nil {
@@ -41,6 +42,9 @@ func (e *ladybugEngine) Begin(ctx context.Context, read bool) (session, error) {
 	if err != nil {
 		return nil, contracts.Fail("unavailable")
 	}
+	// The native timer uses a wall clock on Linux. Query enforces the
+	// statement deadline with a monotonic context and the native interrupt.
+	c.SetTimeout(0)
 	s := &ladybugSession{conn: c}
 	q := "BEGIN TRANSACTION"
 	if read {
@@ -56,22 +60,27 @@ func (s *ladybugSession) Query(ctx context.Context, _ bool, q string, p map[stri
 	if ctx.Err() != nil {
 		return nil, contracts.Fail("cancelled")
 	}
-	timeout := 20 * time.Second
-	if end, ok := ctx.Deadline(); ok {
-		timeout = min(timeout, time.Until(end))
-	}
-	if timeout <= 0 {
-		return nil, contracts.Fail("cancelled")
-	}
-	s.conn.SetTimeout(uint64(max(1, timeout.Milliseconds())))
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
 	done := make(chan struct{})
 	joined := make(chan struct{})
 	go func() {
 		defer close(joined)
 		select {
-		case <-ctx.Done():
-			s.conn.Interrupt()
 		case <-done:
+			return
+		case <-ctx.Done():
+		}
+		// A statement can reset an interrupt delivered just before it starts.
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			s.conn.Interrupt()
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+			}
 		}
 	}()
 	defer func() { close(done); <-joined }()
@@ -82,9 +91,15 @@ func (s *ladybugSession) Query(ctx context.Context, _ bool, q string, p map[stri
 	} else {
 		stmt, e := s.conn.Prepare(q)
 		if e != nil {
+			if ctx.Err() != nil {
+				return nil, contracts.Fail("cancelled")
+			}
 			return nil, contracts.Fail("operation_failed")
 		}
 		defer stmt.Close()
+		if ctx.Err() != nil {
+			return nil, contracts.Fail("cancelled")
+		}
 		r, err = s.conn.Execute(stmt, p)
 	}
 	if err != nil {

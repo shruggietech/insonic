@@ -269,7 +269,7 @@ func validateChange(c catalog.OutboxClaim) (Change, error) {
 		return Change{}, contracts.Fail("conflict")
 	}
 	var change Change
-	if decodeChange(c.Document, &change) != nil || (change.Kind != "invalidate" && change.Kind != "refresh") || change.CatalogRevision < 0 || len(change.Nodes) > 100000 || len(change.Edges) > 200000 {
+	if decodeChange(c.Document, &change) != nil || (change.Kind != "invalidate" && change.Kind != "refresh") || change.CatalogRevision < 0 || !contracts.GraphSnapshotWithinRowLimits(len(change.Nodes), len(change.Edges)) {
 		return Change{}, contracts.Fail("invalid_request")
 	}
 	if change.Kind == "invalidate" && (len(change.Nodes) > 0 || len(change.Edges) > 0) {

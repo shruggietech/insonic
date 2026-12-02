@@ -144,6 +144,23 @@ func (a *App) workResults(req contracts.Request) (any, error) {
 		}
 		return map[string]any{"work_id": w.ID, "state": w.State, "phase": w.Phase, "error": w.Error, "result": map[string]any{"recording_id": matching.Recording, "decisions": matching.Decisions[p.After:end], "missing_profiles": matching.Missing[:min(len(matching.Missing), 100)], "missing_profile_count": len(matching.Missing), "mapping_count": matching.Mappings, "state": matching.State}, "next_ordinal": next}, nil
 	}
+	if w.Kind == "evidence.import" {
+		var adopted evidenceImportResult
+		if json.Unmarshal(w.Result, &adopted) != nil || adopted.AssertionIDs == nil {
+			return workView(w), nil
+		}
+		total := len(adopted.AssertionIDs)
+		if p.After > total {
+			return nil, contracts.Fail("invalid_request")
+		}
+		end := min(total, p.After+p.Limit)
+		var next any
+		if end < total {
+			next = end
+		}
+		adopted.AssertionIDs = adopted.AssertionIDs[p.After:end]
+		return map[string]any{"work_id": w.ID, "state": w.State, "phase": w.Phase, "error": w.Error, "result": adopted, "next_ordinal": next}, nil
+	}
 	var result library.ImportResult
 	if w.Kind != "media.import" || json.Unmarshal(w.Result, &result) != nil {
 		return workView(w), nil

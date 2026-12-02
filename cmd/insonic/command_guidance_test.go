@@ -84,8 +84,8 @@ func TestActualEmittedExamplesPassParser(t *testing.T) {
 func TestOperationSpecificGuidance(t *testing.T) {
 	for _, action := range []string{"create", "show", "verify", "restore"} {
 		text := commandHelp([]string{"backup", action})
-		if strings.Contains(text, "DIRECTORY_OR_BACKUP_UUID") {
-			t.Errorf("backup %s accepts only a directory", action)
+		if !strings.Contains(text, "DIRECTORY_OR_S3_URI") || strings.Contains(text, "DIRECTORY_OR_BACKUP_UUID") {
+			t.Errorf("backup %s should advertise a directory or S3 URI", action)
 		}
 	}
 	for _, path := range [][]string{{"query", "list"}, {"views", "show"}} {

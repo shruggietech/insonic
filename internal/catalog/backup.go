@@ -18,10 +18,17 @@ import (
 
 type transferContextKey struct{}
 type portableActivationKey struct{}
+type sqliteRestoreTransferKey struct{}
 type transferAuthority struct {
 	Lease          Lease
 	administrative bool
 	maintenance    bool
+}
+
+type sqliteRestoreTransfer struct {
+	original *Store
+	lease    Lease
+	pause    func(context.Context) (resume func(replaced bool), err error)
 }
 
 // WithTransfer carries expiring transfer authority, never a global bypass.
@@ -31,6 +38,15 @@ func WithTransfer(ctx context.Context, lease Lease) context.Context {
 
 func WithoutTransfer(ctx context.Context) context.Context {
 	return context.WithValue(ctx, transferContextKey{}, nil)
+}
+
+// WithSQLiteRestoreTransfer lets a fenced portable restore take over the
+// heartbeat only while importing through the original SQLite file's writer.
+func WithSQLiteRestoreTransfer(ctx context.Context, original *Store, lease Lease, pause func(context.Context) (func(bool), error)) context.Context {
+	if original == nil || original.backend != "sqlite" || pause == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, sqliteRestoreTransferKey{}, sqliteRestoreTransfer{original, lease, pause})
 }
 
 func (s *Store) transferBarrier(ctx context.Context, tx *sql.Tx) error {
@@ -122,13 +138,17 @@ func (s *Store) RenewTransfer(ctx context.Context, lease Lease, ttl time.Duratio
 	}
 	ctx = context.WithValue(ctx, transferContextKey{}, transferAuthority{Lease: lease, maintenance: true})
 	return s.write(ctx, func(tx *sql.Tx, _ int64) error {
-		now, e := s.now(ctx, tx)
-		if e != nil {
-			return e
-		}
-		_, e = s.exec(ctx, tx, "UPDATE workspace_lease SET lease_until=? WHERE workspace_id=? AND role='portable-transfer'", now+int64(ttl), s.workspace)
-		return e
+		return s.renewTransferRow(ctx, tx, ttl)
 	})
+}
+
+func (s *Store) renewTransferRow(ctx context.Context, tx *sql.Tx, ttl time.Duration) error {
+	now, e := s.now(ctx, tx)
+	if e != nil {
+		return e
+	}
+	_, e = s.exec(ctx, tx, "UPDATE workspace_lease SET lease_until=? WHERE workspace_id=? AND role='portable-transfer'", now+int64(ttl), s.workspace)
+	return e
 }
 func (s *Store) EndTransfer(ctx context.Context, lease Lease) error {
 	ctx = context.WithValue(ctx, transferContextKey{}, transferAuthority{Lease: lease, maintenance: true})
@@ -155,6 +175,90 @@ func (s *Store) Empty(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// EmptyForRestore accepts either a new catalog or a catalog containing only
+// the first registration of the workspace's selected profiles.
+func (s *Store) EmptyForRestore(ctx context.Context, w *workspace.Workspace) error {
+	if w == nil || w.Config.WorkspaceID != s.workspace {
+		return contracts.Fail("workspace_mismatch")
+	}
+	return s.write(ctx, func(tx *sql.Tx, rev int64) error {
+		// write has already excluded an active transfer owned by another caller.
+		return s.checkRestoreDestination(ctx, tx, rev, w, true)
+	})
+}
+
+func (s *Store) checkRestoreDestination(ctx context.Context, tx *sql.Tx, rev int64, provisioned *workspace.Workspace, ignoreTransferLease bool) error {
+	var expectedProfiles, expectedReceipts int
+	if rev == 1 && provisioned != nil {
+		profiles, e := workspaceProfileRecords(provisioned)
+		if e != nil {
+			return e
+		}
+		actual := Records{Profiles: make([]Profile, 0, len(profiles))}
+		for _, profile := range profiles {
+			p, e := s.profileTx(ctx, tx, profile.ID, profile.Revision)
+			if e != nil {
+				if contracts.SafeError(e).Code == "not_found" {
+					return contracts.Fail("conflict")
+				}
+				return e
+			}
+			actual.Profiles = append(actual.Profiles, p)
+		}
+		want, e := intent(Records{Profiles: profiles})
+		if e != nil {
+			return e
+		}
+		got, e := intent(actual)
+		if e != nil || got != want {
+			return contracts.Fail("conflict")
+		}
+		receipt, found, e := s.replay(ctx, tx, operationID("profiles", want), want)
+		if e != nil {
+			return e
+		}
+		result, _ := json.Marshal(map[string]int{"profiles_admitted": len(profiles)})
+		if !found || receipt.Revision != rev || string(receipt.Result) != string(result) {
+			return contracts.Fail("conflict")
+		}
+		expectedProfiles, expectedReceipts = len(profiles), 1
+	} else if rev != 0 {
+		return contracts.Fail("conflict")
+	}
+	checkCount := func(table, extra string, want int) error {
+		var n int
+		if e := s.row(ctx, tx, "SELECT count(*) FROM "+table+" WHERE workspace_id=?"+extra, s.workspace).Scan(&n); e != nil {
+			return e
+		}
+		if n != want {
+			return contracts.Fail("conflict")
+		}
+		return nil
+	}
+	for _, table := range stateTables {
+		want, extra := 0, ""
+		if table.name == "operation_receipt" {
+			want = expectedReceipts
+		}
+		if table.name == "workspace_lease" && ignoreTransferLease {
+			extra = " AND role<>'portable-transfer'"
+		}
+		if e := checkCount(table.name, extra, want); e != nil {
+			return e
+		}
+	}
+	for _, d := range domains {
+		want := 0
+		if d.name == "profile_revision" {
+			want = expectedProfiles
+		}
+		if e := checkCount(d.name, "", want); e != nil {
+			return e
+		}
+	}
+	return nil
 }
 
 // ValidateSnapshot exercises the same relational and admission constraints as
@@ -578,7 +682,10 @@ func (s *Store) RestorePortableFenced(ctx context.Context, snap Snapshot, w *wor
 }
 
 func (s *Store) restorePortable(ctx context.Context, snap Snapshot, w *workspace.Workspace, relocations []Publication, referenceOnly bool, activation *Lease) error {
-	return s.restoreSnapshot(ctx, snap, func(tx *sql.Tx) error {
+	if w == nil || w.Config.WorkspaceID != s.workspace {
+		return contracts.Fail("workspace_mismatch")
+	}
+	return s.restoreSnapshot(ctx, snap, w, activation != nil, func(tx *sql.Tx) error {
 		backupReferences := map[string]bool{}
 		for _, table := range snap.State {
 			if table.Name != "operation_receipt" {
@@ -790,6 +897,9 @@ func (s *Store) restorePortable(ctx context.Context, snap Snapshot, w *workspace
 		if e := s.validateRestoredState(ctx, tx, rev); e != nil {
 			return e
 		}
+		if e := s.validateLibraryState(ctx, tx, false); e != nil {
+			return e
+		}
 		if activation != nil {
 			now, e := s.now(ctx, tx)
 			if e != nil {
@@ -808,7 +918,7 @@ func (s *Store) restorePortable(ctx context.Context, snap Snapshot, w *workspace
 				return e
 			}
 		}
-		return s.validateLibraryState(ctx, tx, false)
+		return nil
 	})
 }
 
@@ -860,8 +970,12 @@ func PortableDestinationDigest(w *workspace.Workspace) (string, error) {
 
 // RestoredPortableWorkspace reconciles only the exact configured destination.
 func (s *Store) RestoredPortableWorkspace(ctx context.Context, digest string, w *workspace.Workspace) (bool, error) {
+	return s.restoredPortableWorkspace(ctx, digest, w, s.db.QueryRowContext)
+}
+
+func (s *Store) restoredPortableWorkspace(ctx context.Context, digest string, w *workspace.Workspace, query func(context.Context, string, ...any) *sql.Row) (bool, error) {
 	var proof, raw string
-	e := s.db.QueryRowContext(ctx, s.query("SELECT digest,result FROM operation_receipt WHERE workspace_id=? AND id=?"), s.workspace, operationID("portable-restore", digest)).Scan(&proof, &raw)
+	e := query(ctx, s.query("SELECT digest,result FROM operation_receipt WHERE workspace_id=? AND id=?"), s.workspace, operationID("portable-restore", digest)).Scan(&proof, &raw)
 	if e == sql.ErrNoRows {
 		return false, nil
 	}

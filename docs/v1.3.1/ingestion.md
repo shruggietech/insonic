@@ -184,6 +184,8 @@ artifact leases rather than placing large reports in IPC frames. Oversized
 normalized metadata also returns these reports with `metadata_inline: false`.
 Release each lease after reading using `artifacts lease-release`.
 
+Media manifest items can supply `source_filename` for the recorded name when the stored input path uses a different basename. Supply `source_sha256` and `source_size_bytes` to bind the item to the expected original. Insonic checks those values before accepting an occurrence.
+
 HTTP acquisition has configurable byte and time budgets. The defaults are 64 GiB
 and ten minutes per source. Set `--acquisition-max-bytes` and
 `--acquisition-timeout-ms`, or the equivalent `acquisition_max_bytes` and
@@ -246,6 +248,11 @@ Standalone transcript items use `record` plus `transcript`, creating no second m
 
 Exact packaged Cueson 1.0.0 and 1.1.0 documents validate under their original schemas, then undergo a lossless identity upgrade to 1.2.0. Current 1.2.0 documents validate directly. Unknown versions report the supported versions; input schema URLs are never fetched. Admission preserves native/source payloads, exact integers, cues and supplied assignments; JSON whitespace may be compacted by catalog serialization.
 
+Insonic accepts an encoded Cue JSON document up to 32 MiB. Native subtitle
+encoding uses a private temporary file so the document limit is separate from
+the subprocess diagnostic limit. `recordings document` reads the entire
+accepted document in bounded pages.
+
 `--attribution auto` preserves any complete or partial assignments. Only a document with zero assignments derives recording-scoped untimed participation from structured native/heuristic speaker observations. `native` restricts derivation to native observations, and `off` preserves without deriving assignments. `diarize` requires `--diarization-model-id`, explicitly runs configured diarization and bypasses recognition for supplied text. Labels alone never create timed acoustic evidence or a known-person identity.
 
 `--diarization-model-id` and JSON/CSV `diarization_model_id` accept the shared
@@ -258,7 +265,7 @@ batch retry retains that election after alias or source changes. Job inspection
 shows the selected models and acquisition IDs. Supplied text is preserved and
 recognition stays bypassed.
 
-Media and transcript HTTP acquisition have separate credential IDs and budgets. Set `--transcript-credential-id`, `--transcript-max-bytes` (default and maximum 16 MiB), and `--transcript-timeout-ms` (default 120000, maximum 600000). Transcript bytes determine format independently of MIME and filename; HTML error bodies, incomplete downloads and invalid documents fail. `--transcript-format cueson|srt|vtt|ass|ssa` is an explicit hint validated by the selected parser. JSON/CSV item fields override batch defaults using the same shared contract. Advanced acquisition adapters are available through manifests/runtime input.
+Media and transcript HTTP acquisition have separate credential IDs and budgets. Set `--transcript-credential-id`, `--transcript-max-bytes` and `--transcript-timeout-ms` (default 120000, maximum 600000). The transcript input default is 16 MiB. HTTP transcripts have a maximum of 16 MiB and local transcripts can explicitly elect up to 32 MiB. Transcript bytes determine format independently of MIME and filename. HTML error bodies, incomplete downloads and invalid documents fail. `--transcript-format cueson|srt|vtt|ass|ssa` is an explicit hint validated by the selected parser. JSON/CSV item fields override batch defaults using the same shared contract. Advanced acquisition adapters are available through manifests/runtime input.
 
 All embedded subtitle candidates remain inspectable in captured source-stream facts. An explicit transcript wins and reports unused embedded alternatives. Otherwise explicit index/language filters apply, then default disposition, non-forced disposition and stream order choose one supported text track. Alternatives are never concatenated. Image-only subtitles report an OCR requirement; burned-in captions require a separately elected OCR capability. Neither route silently runs an engine.
 

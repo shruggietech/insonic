@@ -4,6 +4,7 @@ package main
 import (
 	"fmt"
 	"github.com/shruggietech/insonic/internal/contracts"
+	"github.com/shruggietech/insonic/internal/subtitles"
 	"github.com/shruggietech/insonic/schemas"
 	"sort"
 	"strconv"
@@ -40,13 +41,14 @@ var optionDefinitions = func() map[string]cliOption {
 	for _, key := range strings.Fields("--no-pipeline --json --verbose --debug --quiet --copy --reference --local-http --new-entry --replace-audio --transcript-applies --replace-transcript --legacy-sidecar --secret-input --help -h --version") {
 		out[key] = cliOption{}
 	}
+	out["--local-directory"] = cliOption{Value: true}
 	enums := map[string]string{"--dst-fold": "earlier|later", "--dst-gap": "shift-forward", "--date-precedence": "owner-first|embedded-first|filesystem-fallback", "--attribution": "auto|native|off|diarize", "--transcript-format": "cueson|srt|vtt|ass|ssa", "--existing-transcript": "keep|clear|replace", "--existing-roster": "retain|clear", "--mode": "self-contained|reference-only", "--operation": "transcription|diarization|voice-matching|speaker-model-training", "--dialect": "ladybug-cypher|arcade-opencypher|arcade-sql", "--credential-backend": "native|vault|session"}
 	for key, values := range enums {
 		o := out[key]
 		o.Values = values
 		out[key] = o
 	}
-	for key, limits := range map[string][2]int64{"--limit": {1, 100}, "--timeout-ms": {1, 600000}, "--revision": {1, 9223372036854775807}, "--expected-revision": {0, 9223372036854775807}, "--after-ordinal": {0, 9223372036854775807}, "--subtitle-stream-index": {0, 9223372036854775807}, "--transcript-max-bytes": {1, 16 << 20}, "--transcript-timeout-ms": {1, 600000}, "--acquisition-max-bytes": {1, 9223372036854775807}, "--acquisition-timeout-ms": {1, 9223372036854}} {
+	for key, limits := range map[string][2]int64{"--limit": {1, 100}, "--timeout-ms": {1, 600000}, "--revision": {1, 9223372036854775807}, "--expected-revision": {0, 9223372036854775807}, "--after-ordinal": {0, 9223372036854775807}, "--subtitle-stream-index": {0, 9223372036854775807}, "--transcript-max-bytes": {1, subtitles.MaxDocumentBytes}, "--transcript-timeout-ms": {1, 600000}, "--acquisition-max-bytes": {1, 9223372036854775807}, "--acquisition-timeout-ms": {1, 9223372036854}} {
 		o := out[key]
 		o.Numeric = true
 		o.Min = limits[0]
@@ -119,7 +121,7 @@ var commandDefinitions = func() []commandDefinition {
 		if a == "create" {
 			opts = "--mode"
 		}
-		operand := "DIRECTORY"
+		operand := "DIRECTORY_OR_S3_URI"
 		if a == "release" {
 			operand = "DIRECTORY_OR_BACKUP_UUID"
 		}
@@ -259,6 +261,9 @@ var commandDefinitions = func() []commandDefinition {
 			if a == "register" || a == "acquire" || a == "download" {
 				operand = "MANIFEST_FILE"
 			}
+			if a == "acquire" || a == "download" {
+				opts = "--local-directory"
+			}
 			if a == "list" {
 				n, operand, opts = 0, "", "--after --limit"
 				if prefix == "models" {
@@ -307,9 +312,9 @@ var commandDefinitions = func() []commandDefinition {
 	for _, a := range strings.Fields("capabilities status publish rebuild") {
 		add("graph "+a, "", 0, 0, "", "")
 	}
-	for _, a := range strings.Fields("extract show") {
+	for _, a := range strings.Fields("extract import show") {
 		req := ""
-		if a == "extract" {
+		if a == "extract" || a == "import" {
 			req = "--input"
 		}
 		add("evidence "+a, "MEDIA_UUID", 1, 1, "--input", req)
@@ -704,7 +709,7 @@ func commandHelp(path []string) string {
 			}
 			if strings.HasPrefix(p, "backup ") || strings.HasPrefix(p, "catalog ") {
 				if p == "backup show" {
-					b.WriteString("Maintenance: show only reads the backup manifest and does not require exclusive ownership.\n")
+					b.WriteString("Maintenance: local show can run alongside the runtime. S3 show verifies the backup bytes and requires exclusive ownership.\n")
 				} else if strings.HasPrefix(p, "backup ") || p == "catalog restore" || p == "catalog migrate" {
 					b.WriteString("Maintenance: exclusive ownership is required; stop clients and wait for the runtime owner to exit before this operation.\n")
 				}

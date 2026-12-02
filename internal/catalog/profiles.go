@@ -76,18 +76,30 @@ func (s *Store) registerProfileTx(ctx context.Context, tx *sql.Tx, p Profile) (b
 	return true, s.insertRecords(ctx, tx, Records{Profiles: []Profile{p}})
 }
 
+func workspaceProfileRecords(w *workspace.Workspace) ([]Profile, error) {
+	profiles := make([]Profile, 0, 3)
+	for _, selected := range []struct {
+		role string
+		p    workspace.Profile
+	}{{"storage", w.Config.Profiles.Storage}, {"catalog", w.Config.Profiles.Catalog}, {"graph", w.Config.Profiles.Graph}} {
+		p, e := profileRecord(selected.role, selected.p)
+		if e != nil {
+			return nil, e
+		}
+		profiles = append(profiles, p)
+	}
+	return profiles, nil
+}
+
 // RegisterWorkspace admits immutable nonsecret selected profile revisions.
 func (s *Store) RegisterWorkspace(ctx context.Context, w *workspace.Workspace) error {
+	profiles, e := workspaceProfileRecords(w)
+	if e != nil {
+		return e
+	}
 	return s.write(ctx, func(tx *sql.Tx, rev int64) error {
 		records := Records{}
-		for _, selected := range []struct {
-			role string
-			p    workspace.Profile
-		}{{"storage", w.Config.Profiles.Storage}, {"catalog", w.Config.Profiles.Catalog}, {"graph", w.Config.Profiles.Graph}} {
-			p, e := profileRecord(selected.role, selected.p)
-			if e != nil {
-				return e
-			}
+		for _, p := range profiles {
 			added, e := s.registerProfileTx(ctx, tx, p)
 			if e != nil {
 				return e

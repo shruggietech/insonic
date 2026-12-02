@@ -47,7 +47,7 @@ func streamStart(stream Stream) (*big.Rat, error) {
 	}
 	return nil, contracts.Fail("timing_unavailable")
 }
-func canonicalPolicy(streams []Stream) (string, string, error) {
+func canonicalPolicy(container string, streams []Stream) (string, string, error) {
 	audio := []Stream{}
 	for _, stream := range streams {
 		if stream.Kind == "audio" {
@@ -66,6 +66,9 @@ func canonicalPolicy(streams []Stream) (string, string, error) {
 			allFLAC = false
 		}
 		if strings.HasPrefix(stream.Codec, "pcm_f") {
+			if container == "wav" && len(audio) == 1 && stream.Codec == "pcm_f32le" {
+				return "wav", "copy", nil
+			}
 			return "", "", contracts.Fail("unsupported_audio")
 		}
 	}
@@ -109,7 +112,7 @@ func canonicalPolicy(streams []Stream) (string, string, error) {
 	return "flac", "flac", nil
 }
 func (s *Service) canonicalize(ctx context.Context, path, directory string, bundle captureBundle) (string, Facts, error) {
-	format, codec, err := canonicalPolicy(bundle.Facts.Streams)
+	format, codec, err := canonicalPolicy(bundle.Facts.Container, bundle.Facts.Streams)
 	if err != nil {
 		return "", Facts{}, err
 	}
@@ -166,6 +169,9 @@ func (s *Service) canonicalize(ctx context.Context, path, directory string, bund
 	if format == "mka" {
 		args = append(args, "-f", "matroska", "-avoid_negative_ts", "disabled")
 	} else {
+		if format == "wav" {
+			args = append(args, "-rf64", "auto")
+		}
 		args = append(args, "-f", format)
 	}
 	args = append(args, "-fs", strconv.FormatInt(64<<30, 10), output)
@@ -182,7 +188,11 @@ func (s *Service) canonicalize(ctx context.Context, path, directory string, bund
 	if err != nil || len(facts.Streams) != len(audio) {
 		return "", Facts{}, contracts.Fail("invalid_audio")
 	}
-	provenance := &Canonical{Policy: "canonical-audio-v1;stereo-flac;no-dsp;native-rates;independent-tracks", Format: format, SourceDigest: bundle.SourceDigest, SourceSize: bundle.SourceSize, SourceStreams: bundle.Facts.Streams, Tracks: []CanonicalTrack{}, ToolVersion: s.Tools.FFmpeg.Version, ToolSHA256: s.Tools.FFmpeg.SHA256}
+	policy := "canonical-audio-v1;stereo-flac;no-dsp;native-rates;independent-tracks"
+	if format == "wav" {
+		policy = "canonical-audio-v1;float-wav-copy;no-dsp;native-rates;independent-tracks"
+	}
+	provenance := &Canonical{Policy: policy, Format: format, SourceDigest: bundle.SourceDigest, SourceSize: bundle.SourceSize, SourceStreams: bundle.Facts.Streams, Tracks: []CanonicalTrack{}, ToolVersion: s.Tools.FFmpeg.Version, ToolSHA256: s.Tools.FFmpeg.SHA256}
 	for i, stream := range facts.Streams {
 		source := audio[i]
 		expectedCodec := codec
@@ -195,10 +205,16 @@ func (s *Service) canonicalize(ctx context.Context, path, directory string, bund
 		if stream.Kind != "audio" || stream.Codec != expectedCodec || stream.SampleRate != source.SampleRate || stream.Channels == nil || source.Channels == nil || *stream.Channels != *source.Channels {
 			return "", Facts{}, contracts.Fail("invalid_audio")
 		}
+		if format == "wav" && source.DurationTS != nil &&
+			(stream.DurationTS == nil || stream.TimeBase != source.TimeBase || *stream.DurationTS != *source.DurationTS) {
+			return "", Facts{}, contracts.Fail("invalid_audio")
+		}
 		start, err := streamStart(source)
-		// Elementary WAV/FLAC streams have an intrinsic sample-zero origin and
-		// may omit presentation timestamps entirely.
-		if err != nil && (bundle.Facts.Container == "wav" || bundle.Facts.Container == "flac") {
+		// Raw AMR has no stored presentation offsets. Containerized AMR may
+		// carry offsets, and must supply them like other muxed tracks.
+		rawAMR := bundle.Facts.Container == "amr" && (source.Codec == "amr_nb" || source.Codec == "amr_wb") &&
+			source.StartPTS == nil && (source.StartTime == "" || source.StartTime == "N/A")
+		if err != nil && (bundle.Facts.Container == "wav" || bundle.Facts.Container == "flac" || rawAMR) {
 			start = new(big.Rat)
 			err = nil
 		}

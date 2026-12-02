@@ -32,7 +32,7 @@ func commandScope(p string) string {
 		return "pre-library operation; no selected library is required. Setup drafts use the private user profile."
 	}
 	if strings.HasPrefix(p, "backup ") || strings.HasPrefix(p, "catalog ") {
-		return "selected library; backup show only inspects its directory. Other backup actions and catalog migrate/restore require exclusive ownership; stop clients and wait for the owner to exit."
+		return "selected library. Local backup show can run alongside the runtime. Other backup actions and catalog migrate/restore require exclusive ownership. Stop clients and wait for the owner to exit."
 	}
 	return "selected library, discovered from the working directory or elected with --workspace. Clients start or reuse its shared runtime."
 }
@@ -44,9 +44,9 @@ func operandGuidance(c commandDefinition) string {
 		return "optional absolute directory outside installed application bytes; omitted previews the suggested default."
 	case strings.HasPrefix(p, "backup "):
 		if p == "backup release" {
-			return "backup directory (absolute or relative), or the backup UUID returned by create. Release removes retention, not the source backup bytes."
+			return "local backup directory or backup UUID. For an S3 backup, supply the UUID used as --request-id during creation. Release affects catalog retention only."
 		}
-		return "backup directory (absolute or relative); create needs a fresh target, other actions read the existing backup."
+		return "local backup directory or s3://BUCKET/PREFIX. An S3 bundle uses the selected S3 profile's endpoint, region and credentials. Choose a fresh target for create and keep its URI and request UUID for a retry."
 	case p == "jobs start":
 		return "required duration in milliseconds, 1..600000 inclusive; cancel does not require waiting for the duration."
 	case p == "jobs history":
@@ -104,7 +104,7 @@ func commandExample(c commandDefinition) []string {
 			"MILLISECONDS (1..600000)": {"1"}, "PUBLICATION_UUID": {"PUBLICATION_UUID"},
 			"FILE KIND": {"FILE", "derived"}, "PUBLICATION_UUID [MAX_BYTES]": {"PUBLICATION_UUID"},
 			"PUBLICATION_UUID REFERENCE_OR_LEASE_UUID": {"PUBLICATION_UUID", "REFERENCE_UUID"},
-			"DIRECTORY_OR_BACKUP_UUID":                 {"DIRECTORY"}, "WORK_UUID": {"WORK_UUID"},
+			"DIRECTORY_OR_BACKUP_UUID":                 {"DIRECTORY"}, "DIRECTORY_OR_S3_URI": {"DIRECTORY"}, "WORK_UUID": {"WORK_UUID"},
 			"MODEL_UUID": {"MODEL_UUID"}, "MANIFEST_FILE": {"MANIFEST_FILE"}, "REFERENCE": {"REFERENCE"},
 			"SOURCE_UUID": {"SOURCE_UUID"}, "VERSION_UUID": {"VERSION_UUID"}, "SPEAKER_UUID": {"SPEAKER_UUID"},
 			"PACKAGE_UUID": {"PACKAGE_UUID"}, "QUERY_UUID": {"QUERY_UUID"}, "VIEW_UUID": {"VIEW_UUID"}, "MEDIA_UUID PATH": {"MEDIA_UUID", "FILE"},

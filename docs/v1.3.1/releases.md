@@ -176,7 +176,7 @@ For generic workflow documentation promotion, configure the repository variable 
 
 When `promote_docs` is selected, a read-only preflight job validates the environment branch policy, executable, configuration and selected credential availability before publication. The publisher holds repository write permission without deployment secrets. A separate promotion job holds read-only GitHub permission and receives the dedicated deployment secret. Its host command receives only explicitly named values and standard operating-system execution variables; automation credential names and the `GH_`, `GITHUB_`, `ACTIONS_` and `RUNNER_` namespaces cannot be forwarded. Missing or invalid configuration fails before a release becomes public. Selecting promotion with `publish=false` retrieves and verifies the already published release's original assets without rebuilding packages or creating another release. Rebuilding the same revision does not guarantee identical archive bytes; promotion reuses the published documentation. The generic route does not provision a host, environment, secret or publisher identity.
 
-The source-buildable package and release tools provide these contracts; they do not make the development baseline an official installable release. Creating the product tag, publishing the release and selecting a documentation destination remain explicit maintainer actions.
+For an official release, the maintainer creates the product tag and publishes the verified installers and archives. The maintainer also selects the documentation destination when promoting the release site.
 
 
 ## Existing GitHub Pages transport

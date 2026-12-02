@@ -145,7 +145,10 @@ func (a *App) readinessDefinition(ctx context.Context, input ReadinessInput, d *
 	imports := []Prerequisite{checkedPin(ctx, "ffprobe", library.PinnedFile{Path: media.FFprobe.Path, SHA256: media.FFprobe.SHA256}), checkedPin(ctx, "exiftool", library.PinnedFile{Path: media.ExifTool.Path, SHA256: media.ExifTool.SHA256}), checkedPin(ctx, "ffmpeg", library.PinnedFile{Path: media.FFmpeg.Path, SHA256: media.FFmpeg.SHA256})}
 	storage, _ := a.storageDiagnostics()
 	storageNeed := Prerequisite{Name: "storage", State: storage.State, Available: storage.State == "available"}
-	if !storageNeed.Available {
+	if storage.AdapterID == "s3" && storage.State == "configured" {
+		storageNeed.State = "configured_not_probed"
+		storageNeed.Correction = "The S3 profile is configured, and bucket access was not probed by readiness. Ordinary import and verified readback can confirm access."
+	} else if !storageNeed.Available {
 		storageNeed.Correction = "Inspect doctor storage diagnostics and correct the elected storage backend."
 	}
 	imports = append(imports, storageNeed)

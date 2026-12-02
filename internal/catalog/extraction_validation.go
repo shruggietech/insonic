@@ -12,12 +12,12 @@ func validateExtractionCues(v Extraction, r Recording) error {
 		return e
 	}
 	var assertions []evidence.Assertion
-	if strict(v.Assertions, &assertions) != nil || len(assertions) > 100000 {
+	if strict(v.Assertions, &assertions) != nil || len(assertions) > 100000 || evidence.ValidateAssertions(assertions, cues) != nil {
 		return contracts.Fail("invalid_request")
 	}
 	seen := map[string]bool{}
 	for _, a := range assertions {
-		if a.ID == "" || seen[a.ID] || evidence.ValidateAssertion(a, cues) != nil {
+		if a.ID == "" || seen[a.ID] {
 			return contracts.Fail("invalid_request")
 		}
 		canonical := evidence.Deduplicate([]evidence.Assertion{a})

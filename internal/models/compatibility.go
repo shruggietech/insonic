@@ -85,7 +85,7 @@ func CheckCompatibility(m Manifest, operation, adapter, version string) error {
 	if version != "1" || adapter != "faster-whisper" && adapter != "pyannote" || adapter == "faster-whisper" && operation != "transcription" || adapter == "pyannote" && operation != "diarization" && operation != "voice-matching" && operation != "speaker-model-training" {
 		return contracts.Fail("unsupported_capability")
 	}
-	required := []string{"config.json", "model.bin", "tokenizer.json", "vocabulary.txt"}
+	required := []string{"config.json", "model.bin", "tokenizer.json"}
 	arch, format := "whisper", "ctranslate2"
 	if adapter == "pyannote" {
 		required = []string{"config.yaml", "embedding/pytorch_model.bin", "segmentation/pytorch_model.bin", "plda/plda.npz", "plda/xvec_transform.npz"}
@@ -103,6 +103,9 @@ func CheckCompatibility(m Manifest, operation, adapter, version string) error {
 		if roles[v] != v {
 			return contracts.Fail("model_unavailable")
 		}
+	}
+	if adapter == "faster-whisper" && roles["vocabulary.txt"] != "vocabulary.txt" && roles["vocabulary.json"] != "vocabulary.json" {
+		return contracts.Fail("model_unavailable")
 	}
 	if c := m.Compatibility; c != nil {
 		if c.Adapter != adapter || c.ContractVersion != version || c.Architecture != arch || c.RuntimeFormat != format {

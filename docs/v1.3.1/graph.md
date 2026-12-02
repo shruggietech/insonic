@@ -104,7 +104,11 @@ insonic views show VIEW_ID --json
 
 A portable input is `{"definition":{"mode":"normalized","operation":"text-search","filters":{"text":"example"},"order_by":[{"field":"source_start_us","direction":"asc"}],"pagination":{"limit":100}}}`. Operations are `media-list`, `speaker-search`, `model-list`, `text-search`, `time-range`, `evidence-traverse` and `graph-view`. Filters can select media/speaker/entity/concept IDs, text, model kind, selected origination bounds or a half-open source interval in integer microseconds. Traversal declares direction, relationship types and depth (1 through 32). Continuation cursors bind the query, effective page limit, current values and pagination policy; corrected evidence or an incompatible policy makes an old cursor conflict. The same opaque cursor advances rows and relationships independently, so a page may contain relationships without new rows. Edges can reference endpoints returned on another page. Accumulate their stable identities and continue until `next_cursor` is absent; do not stop merely because `items` is empty.
 
-Internal publication uses an immutable reference snapshot with its own 128 MiB budget, separate from the 8 MiB per-work input budget. Reference reads use pages of up to 1,000 rows (smaller pages for large individual references) in one consistent read transaction; facts, receipt and checkpoint still commit atomically. Exceeding the snapshot budget reports a limit without accepting a partial projection.
+`search` and normalized `query run` with `text-search` read one accepted catalog revision directly. The same wording, filters, source clocks and pagination rules apply when the graph is unavailable. Graph traversal and native queries use the configured graph.
+
+Internal publication uses an immutable reference snapshot with limits of 256 MiB, 300,000 nodes and 500,000 edges. Work inputs have a separate 8 MiB budget. The embedded LadybugDB uses a 1 GiB buffer pool per open workspace. `graph publish` and `graph rebuild` allow up to ten minutes for the command response. Reference reads use pages of up to 1,000 rows in one consistent read transaction, with smaller pages for large individual references. Facts, receipt and checkpoint commit atomically. A snapshot that exceeds a limit is rejected as a whole.
+
+After interrupted index maintenance, use `graph status` to inspect pending events. Run `graph publish` to resume the queued updates from the last committed checkpoint.
 
 Query pages return at most the requested limit (1 through 500) for each of the row and relationship streams and at most 512 KiB in total. Byte-heavy pages can return fewer entries with continuation; a single entry that cannot fit reports a limit. Original source microseconds and exact date nanoseconds travel as decimal strings in hydrated results. Native text is limited to 64 KiB, one read statement and supported pure functions, with a 20-second backend timeout. One trailing semicolon followed by whitespace or comments is accepted. Cypher reads start with MATCH, OPTIONAL MATCH, RETURN, WITH or UNWIND; SQL reads start with SELECT, optionally prefixed by EXPLAIN. The shared pure-function subset is COUNT, SUM, MIN, MAX, AVG, COALESCE, TOSTRING, TOINTEGER, LOWER, UPPER, ABS, SIZE, LENGTH and COLLECT, subject to the selected engine dialect. Parenthesized read expressions are accepted; function calls use unqualified names from that subset. Other functions, including range, receive a supported-subset diagnostic. Native parameter files reject duplicate object members at every level and preserve exact integer values. DDL, mutations, transaction control, effectful procedures, PROFILE and reserved profiling parameters are rejected. A workspace owns one graph database; binding a database owned by another workspace fails. Untagged source builds report embedded Ladybug unavailable; prepared packages include the real adapter.
 
@@ -116,6 +120,12 @@ Calendar input contains `filter` (`from`, `through`, `timezone`, `include_undate
 
 Required tests use supplied current cues and deterministic extraction replies, real pinned graph transactions and native Explore/package journeys. They never initialize or run recognition/diarization models or download weights.
 
+
+## Bring accepted assertions into a recording
+
+Use `insonic evidence import MEDIA_ID --input FILE --request-id UUID --json` to bring accepted assertions into a current Cue JSON document. The file identifies its `expected_revision` and `document_digest`, and contains an `assertions` array. Each assertion supplies an existing `source_id`, exact `source_text`, normalized claim fields and the destination `cue_ids` that support it. `source_modality` can retain the original label alongside the normalized value. Import verifies reference and revision fidelity and queues work without contacting a provider.
+
+Wait for that work and keep its source-to-Insonic assertion IDs in the transfer receipt. For a paged result, run `work results WORK_ID --after-ordinal 0 --limit 100` and continue from `next_ordinal`. The default `expected_extraction_revision` of `0` requires an empty assertion set. To replace the current set, explicitly supply its observed extraction revision. The current assertions and their provenance travel in a self-contained backup.
 
 ## Configured query assistance
 
@@ -259,7 +269,7 @@ Select `adapter: "ollama"`, `contract_version: "1"`, the service root endpoint, 
 
 Metadata-only discovery uses a default five-second aggregate deadline, at most 16 endpoint candidates, 128 model summaries and eight detail probes per candidate (plus an explicitly selected model), with 1 MiB response caps. Unprobed details remain untested and truncated inventories are identified. Configured and synthetically tested states are independent from installed, running, reachable and advertised task compatibility. Cancellation stops the underlying operation.
 
-Local models receive a non-streaming native chat request with JSON output. Hosted models omit upstream's currently unsupported structured-output format; the returned proposal still undergoes identical strict parsing and validation. Redirects, oversized or malformed responses, missing models, authentication failures and busy providers return fixed redacted corrections without silent fallback. This adapter supports query assistance; discovery of text capability establishes no transcription, diarization or training readiness.
+Both routes use non-streaming native chat requests. The local route sets `format` to `json` for query assistance. The hosted route parses the proposal from the response text. Insonic applies the same strict parsing and validation to both. It returns fixed redacted corrections for redirects, oversized or malformed responses, missing models, authentication failures and busy providers. Transcription, diarization and training have separate readiness checks.
 
 ## Question evidence and context
 

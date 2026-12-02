@@ -83,7 +83,7 @@ insonic recordings export MEDIA_UUID --input export.json
 
 Processing options elect supplied, generated or reused transcription and running or reused diarization, with managed model IDs for elected inference. Resubmission of an interrupted ephemeral assembly supplies its subtitle input and turns again. After accepted publication, its receipt reconciles a retry without rerunning inference. Document retrieval pages exact bytes as base64 with a digest; current segment resolution returns the cue and known-speaker mapping on request without storing copies. Export specifies a new absolute destination and refuses overwrites. Native-export diagnostics aggregate every represented occurrence by stable code, with redacted messages and first-occurrence pointers; strict refusal includes those diagnostics before publishing bytes.
 
-The desktop bridge exposes the same operations. Full recording and model controls remain documented GUI lag.
+Desktop Library includes current transcript processing, cue inspection, speaker mappings and subtitle export. Use the CLI for advanced [coverage and repair](pipelines.md#transcript-coverage-and-bounded-repair).
 
 Direct current/historical import and embedded selection use the [shared admission contract](ingestion.md#transcript-and-embedded-admission). Supplied timing remains unchanged, including native cues outside measured audio. Timed consumer assignments must fit known canonical audio intervals mapped into the original source clock; unknown duration leaves that check unavailable, while measured zero remains zero. Untimed participation does not claim continuous audio. Engine-produced assembly retains its measured-bound validation.
 

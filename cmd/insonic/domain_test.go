@@ -51,8 +51,16 @@ func TestHistoricalModelManifestKeepsDigestThroughCurrentAdmission(t *testing.T)
 	if e = os.WriteFile(file, original, 0600); e != nil {
 		t.Fatal(e)
 	}
-	for _, action := range []string{"register", "acquire"} {
-		op, item, data, e := parseDomain([]string{"models", action, file})
+	directory := filepath.Dir(file)
+	for _, test := range []struct {
+		args      []string
+		directory string
+	}{
+		{args: []string{"models", "register", file}},
+		{args: []string{"models", "acquire", file}},
+		{args: []string{"models", "acquire", file, "--local-directory", directory}, directory: directory},
+	} {
+		op, item, data, e := parseDomain(test.args)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -64,9 +72,12 @@ func TestHistoricalModelManifestKeepsDigestThroughCurrentAdmission(t *testing.T)
 			t.Fatal("historical model rejected at IPC admission", e)
 		}
 		var request models.Request
-		if e = json.Unmarshal(data, &request); e != nil || request.Manifest.Digest() != m.Digest() {
-			t.Fatal("immutable model manifest changed", e)
+		if e = json.Unmarshal(data, &request); e != nil || request.Manifest.Digest() != m.Digest() || request.LocalDirectory != test.directory {
+			t.Fatal("model manifest or acquisition selection changed", e)
 		}
+	}
+	if _, _, _, err := parseDomain([]string{"models", "register", file, "--local-directory", directory}); err == nil {
+		t.Fatal("registration accepted an acquisition-only option")
 	}
 	after, e := os.ReadFile(file)
 	if e != nil || string(after) != string(original) {
