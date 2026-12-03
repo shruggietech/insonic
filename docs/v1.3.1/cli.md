@@ -8,45 +8,6 @@ insonic settings set --help
 insonic models speaker list -h
 ```
 
-## Everyday library use
-
-1. In PowerShell, set the path of your existing library and import a managed copy. This example saves the recording and its metadata without starting speech processing. Omit `--no-pipeline` when you want a selected import preset to start processing.
-
-   ```powershell
-   $library = 'C:\Audio Library'
-   insonic --workspace $library media import 'C:\Incoming\interview.wav' --copy --no-pipeline --json
-   ```
-
-2. Use the `work_id` returned by import. Read the per-file results for the media UUID and the original occurrence UUID. If a wait times out, check the same work ID or wait again. Use `work retry` on interrupted or failed work that supports retry.
-
-   ```powershell
-   insonic --workspace $library work wait WORK_UUID --timeout-ms 120000 --json
-   insonic --workspace $library work results WORK_UUID --json
-   ```
-
-3. Search transcript wording. Use `speakers list` to obtain a known speaker UUID when you want to narrow the search. Search results contain the media identity and source time. Open the recording at that time in the desktop app, or use the corresponding source details in the CLI.
-
-   ```powershell
-   insonic --workspace $library search 'sample phrase' --json
-   insonic --workspace $library speakers list --json
-   insonic --workspace $library search 'sample phrase' --speaker SPEAKER_UUID --json
-   ```
-
-4. List the original filenames recorded for the media. Use the occurrence UUID returned for the desired filename and choose a fresh output file with an existing parent directory.
-
-   ```powershell
-   insonic --workspace $library media originals MEDIA_UUID --json
-   insonic --workspace $library media export-original OCCURRENCE_UUID 'C:\Exports\interview.wav' --json
-   ```
-
-For [subtitle export](subtitles.md#shared-cli-operations), save the format and a fresh absolute destination in `export.json` and run `insonic --workspace $library recordings export MEDIA_UUID --input export.json`.
-
-```json
-{"format":"srt","destination":"C:\\Exports\\interview.srt"}
-```
-
-For a question with playable source references, use [grounded answers](answers.md).
-
 ## Arguments and JSON files
 
 Global `--workspace DIRECTORY`, `--request-id UUID` and `--json` options can appear before or after command options. Scalar options appear once. Value options accept either `--name VALUE` or `--name=VALUE`; Boolean switches take no value. A value is consumed as a whole token, including a value beginning with `--`. Repeatable `--known-speaker` import selectors and roster `--speaker` selectors retain every occurrence. Contextual help lists each command's accepted options, required operands, enums, ranges, defaults and repeatability.
@@ -150,7 +111,7 @@ Work-result paging uses `--after-ordinal` with the returned numeric ordinal. Med
 
 ## Inspect coverage and repair a transcript
 
-`recordings coverage MEDIA_UUID [--input FILE]` reads existing evidence to report per-track selected audio, observed speech, explicit no-speech, unknown activity and bounded suspicious regions. `recordings repair MEDIA_UUID --input FILE` creates durable bounded repair work. Follow its returned work ID with `work wait` or `work show`. Automatic selection and explicit native sample ranges share the same frozen evidence and acceptance rules. See [coverage and repair elections](pipelines.md#transcript-coverage-and-bounded-repair) for executable input examples, denominators and retry budgets.
+`recordings coverage MEDIA_UUID [--input FILE]` reports per-track selected audio, observed speech, explicit no-speech, unknown activity and bounded suspicious regions. It performs no inference or writes. `recordings repair MEDIA_UUID --input FILE` creates durable bounded repair work; follow its returned work ID with `work wait` or `work show`. Automatic selection and explicit native sample ranges share the same frozen evidence and acceptance rules. See [coverage and repair elections](pipelines.md#transcript-coverage-and-bounded-repair) for executable input examples, denominators and retry budgets. The GUI does not yet provide dedicated controls for these operations.
 
 ## Evidence/context preparation and citation validation
 

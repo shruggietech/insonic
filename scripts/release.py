@@ -160,12 +160,17 @@ def prepare_schema(value, filename, old, version):
     if filename == 'common.schema.json':
         value['description'] = re.sub(r'^Shared logical types for the v' + VERSION_PATTERN + r' contract(?: baseline)?\.',
                                       f'Shared logical types for the v{version} contract.', value['description'])
-    if filename == 'catalog-snapshot.schema.json':
-        for collection, field, schema in [('base_models', 'manifest', 'base-model-manifest'),
-                                          ('speaker_outputs', 'metadata', 'speaker-model')]:
-            alternatives = value['properties']['records']['properties'][collection]['items']['properties'][field]['anyOf']
-            historical = {'$ref': f'https://raw.githubusercontent.com/{REPOSITORY}/v{old}/schemas/v{old}/{schema}.schema.json'}
-            if historical not in alternatives: alternatives.append(historical)
+        alternatives = value['$defs']['supportedBaseModelManifest']['anyOf']
+        schema = 'base-model-manifest'
+    elif filename == 'catalog-snapshot.schema.json':
+        speakers = value['properties']['records']['properties']['speaker_outputs']
+        alternatives = speakers['items']['properties']['metadata']['anyOf']
+        schema = 'speaker-model'
+    else:
+        return value
+    historical = {'$ref': f'https://raw.githubusercontent.com/{REPOSITORY}/v{old}/schemas/v{old}/{schema}.schema.json'}
+    if historical not in alternatives:
+        alternatives.append(historical)
     return value
 
 

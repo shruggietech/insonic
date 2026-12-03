@@ -1,6 +1,6 @@
 # Credential commands
 
-The CLI and desktop app configure credentials independently of catalog access. You can provision a PostgreSQL credential before the runtime opens that catalog. Native persistent storage, an encrypted vault and explicit session credentials share the same workspace-scoped UUID references. [Credentials and data access](security.md) describes which operations use these credentials.
+The source-buildable CLI and shared desktop bridge configure credentials independently of catalog access. This lets you provision a PostgreSQL credential before the runtime opens that catalog. Native persistent storage, an encrypted vault and explicit session credentials share the same workspace-scoped UUID references. [Credentials and data access](security.md) defines routing and access boundaries.
 
 ## Choose the store
 

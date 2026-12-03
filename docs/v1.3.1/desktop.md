@@ -16,7 +16,7 @@ The application attempts a private startup event under its per-user configuratio
 
 The application is CLI-first. Every core capability has an automation-ready CLI contract, and the GUI installs the CLI and wraps equivalent shared-runtime operations. Both use the same workspace IDs, job states, pipeline definitions, query parameters and errors. No core behavior lives only in GUI code. Shared capability and release matrices record which client exposes each operation.
 
-Use the capability matrix to find the controls available in each client. Desktop speaker-model dataset, training, discovery, retrieval, profile selection and matching controls use the same operations as the CLI.
+Advanced or experimental CLI capabilities may ship before their GUI controls. Each release documents that lag in its capability matrix, including the CLI command, current GUI availability and its follow-up outcome. This exception does not turn mature core operations into permanent CLI-only features. Speaker-model dataset, training, discovery, retrieval, profile selection and matching controls use the same shared operations as the CLI.
 
 CLI groups include `setup`, `workspace`, `media`, `import-presets`, `transcript`, `recordings`, `pipelines`, `work`, `jobs`, `speakers`, `terms`, `search`, `query`, `answers`, `export`, `models`, `workers`, `processing`, `settings` and `doctor`. Human output is concise; `--json` provides versioned machine-readable records, diagnostics go to stderr, and exit statuses distinguish failure and partial completion. Noninteractive invocations never prompt. Secret entry uses a protected input channel, not command-line values.
 
@@ -26,27 +26,26 @@ The desktop exposes Library, Import presets, Jobs, Pipelines, Speakers, Terms, M
 | --- | --- | --- |
 | Optional first-run location/draft, saved setup progress and task readiness | Shared setup commands and versioned state | Five-stage Setup, skip/defer/resume and Settings reopening |
 | Create/open workspace, import/list/inspect media, metadata/date correction and relocation | Implemented | Dedicated Library controls and native dialogs |
-| List original filenames and export exact input bytes | `media originals` and `media export-original` | CLI operation |
 | Current Cueson assembly, configured processing, rerun, export and speaker mappings | Implemented | Library detail controls and current cues |
 | Automatic long-recording windows and verified resume | Shared `recordings process` and `work retry` operations | Library processing and Jobs retry use the same automatic window policy |
-| Advanced processing window, track and source-range configuration | `recordings process --input` and saved pipeline definitions | Applies saved pipeline settings. Enter custom ranges and windows through the CLI. |
-| Per-track transcript coverage and suspicious-region inspection | `recordings coverage` | CLI report |
-| Targeted transcript repair with accepted or unchanged outcomes | `recordings repair` | CLI operation |
+| Advanced processing window, track and source-range configuration | `recordings process --input` and saved pipeline definitions | Effective configured settings are honored; dedicated range/window editors follow |
+| Per-track transcript coverage and suspicious-region inspection | `recordings coverage` | Dedicated coverage controls follow; use the CLI report |
+| Targeted transcript repair with accepted/unchanged outcomes | `recordings repair` | Dedicated range selection and repair controls follow; use the CLI workflow |
 | Saved pipelines and context, speaker identities/aliases/current evidence, terminology | Implemented | Pipelines, Speakers and Terms controls |
 | Durable work inspection, cancellation, retry and recovery | Implemented | Jobs controls; window closure preserves work |
 | Model register/acquire/list/show/verify/materialize, aliases, discovery and resolution | Shared versioned commands | Models controls, shared reference selectors and advanced source/alias configuration |
 | Managed local worker setup/reuse, builtin model preparation and task readiness | Shared workers/models/processing operations | Settings previews, protected model access and durable work controls |
 | Media/processing tool configuration and appearance | Shared settings operations | Revision-checked Settings forms |
-| Media playback and current cue or evidence seeking | Shared playback contracts | Native audio/video controls |
+| Original/preview playback and current cue/span seeking | Shared playback contracts | Native audio/video controls |
 | Low-level artifact retention/leases, catalog snapshots, profile migration and detailed raw bundles | Advanced commands | Readable profiles; advanced operations remain in the CLI |
 | Text/graph queries, current evidence extraction, calendars, recording timelines, saved definitions/layouts | Implemented | Explore controls, source playback, force graph and accessible tables |
-| Grounded answers, evidence/context preparation, inspect/export and citation validation | `answers request/retry/prepare/show/export/validate` and durable work commands | CLI operation |
+| Grounded answers, evidence/context preparation, inspect/export and citation validation | Shared `answers request/retry/prepare/show/export/validate` and durable work contracts | Dedicated evidence and answer controls follow; use the CLI workflow |
 | Optional query assistance | Shared insonic-http/native Ollama adapters and validated current queries | Explore discovery, endpoint/model election, synthetic test, suggestion/edit/run/save and explicit auto-run |
 | Speaker-model datasets, elected training, exact retrieval and profile selection | Implemented shared commands | Speakers training and Models discovery/fetch/profile controls |
 | Roster-constrained matching of current voices | Matching-only command | Library controls and bounded outcome pages |
-| Complete portable backups, reference-only retention and verified empty-target restore | Advanced offline `backup` commands | CLI maintenance |
+| Complete portable backups, reference-only retention and verified empty-target restore | Advanced offline `backup` commands | CLI maintenance availability; dedicated backup controls follow |
 
-The matrix describes the interfaces in this documentation version. Use the CLI for storage and catalog migration.
+The matrix describes the interfaces in this documentation version. Dedicated profile migration controls follow catalog migration/backup delivery; saving an appearance or tool setting does not replace storage/catalog configuration.
 
 Model selectors distinguish registered declarations from verified availability, and show aliases, exact versions and compatibility. Missing compatible selections acquire before elected processing; Jobs exposes acquisition dependencies and failure rather than claiming inference has completed. Models discovers trained outputs by speaker, fetches an exact version and selects or clears its current profile with a displayed revision. Speakers accepts explicit adapter configuration or a saved training profile at an exact revision. Source configuration remains an advanced structured input; it never silently guesses download URLs.
 
@@ -86,15 +85,6 @@ Each optional stage has Skip, and Set up later leaves ordinary Library and comma
 
 Selecting a preset and its routing preferences authorizes its routine operations. Imports, derivative generation, configured speaker attribution and jobs proceed without per-item approval dialogs. Electing a speaker-training workflow authorizes its saved selection and destination rules; corpus qualification and model validation are automated checks. Users can inspect or override results, and an error pauses only the affected work. New external destinations, unresolved dates and previously unauthorized destructive effects explain the concrete decision that needs input.
 
-## Everyday library use
-
-1. Open your existing library in the desktop app. In **Library**, import an audio or video file as a managed copy. You can supply a transcript that already belongs to the recording, or select a configured pipeline for new speech and speaker processing. Managed imports preserve the exact input separately from the audio used for playback.
-2. Open **Jobs** to see whether the import and any requested processing have finished. If eligible work was interrupted, select it and choose **Retry selected job**. Insonic reuses compatible completed work.
-3. Open **Explore** to search the transcript, or **Speakers** to inspect source-linked intervals for a known person. Open the recording and use a cue or evidence link to jump to its source time.
-4. Use **Export current subtitles** in the recording view to write captions to a new file. To recover an exact input file, use the [CLI original export](cli.md#everyday-library-use), which lists the recorded filenames before you choose one.
-
-Use the CLI for [backup and recovery](storage.md#portable-backup-commands).
-
 ## Desktop surfaces
 
 The Library accepts audio and video inputs and retains canonical audio with import/indexing state. Media details contain playback, captured metadata, date provenance, transcript tracks, speaker intervals, related derivatives and processing history. Raw metadata remains inspectable beside normalized facts. Jobs show current stage, elapsed time and the next useful action on failure. Speakers and Terms expose the catalogs without requiring schema knowledge; speaker details include source-linked audio corpora and revisions. Explore contains text search, the calendar/media timeline and saved graph queries. Settings shows current workspace profiles, provides complete backend plan/preflight/fresh-provisioning controls, and edits appearance, tool overrides and model references. Import presets and Pipelines have separate management screens. Profile migration remains an advanced CLI operation.
@@ -107,11 +97,11 @@ Progress distinguishes decoding, model download, inference, subtitle publication
 
 Failed or interrupted supplied-turn assembly requires resubmitting its transient inputs through the Library assembly controls. Jobs explains this action; generic retry does not reconstruct unsaved turn inputs. Durable import, processing and model-acquisition work retains its shared retry behavior.
 
-Playback uses the managed playback audio or a preview prepared for the desktop player. Selecting a cue, assertion or graph evidence opens the matching source time. For a legacy entry with a moved external file, the application offers relocation and verifies the asset identity before reconnecting it.
+Playback uses the original or a documented preview proxy. Selecting a cue, assertion or graph evidence opens its correlated original-media position. If a referenced original moved, the application asks for relocation and verifies the asset identity before reconnecting it.
 
 Implemented Library playback uses private native tickets scoped to the selected workspace, media revision and current recording/document. The desktop starts a playback-only HTTP transport on 127.0.0.1 with an ephemeral port and closes it on exit. This supports native media engines that cannot consume Wails custom-scheme media. Its handler supports ranged GET/HEAD requests, checks current authority and renews materialization leases during streaming. Host and browser Origin checks limit requests; ticket URLs expose no native paths and the endpoint provides no general-purpose CORS API. The mounted player also checks every five seconds so a replacement from another client stops already buffered playback and clears obsolete cue selections. Closing playback or selecting another workspace releases its handle; a changed original, replacement recording or expired handle requires a fresh request. Files are never served by accepting an arbitrary path from the webview.
 
-Unsupported media and nonzero source clocks receive a bounded temporary WAV or MP4 preview made by the configured hash-verified FFmpeg tools. Preview responses identify served and source digests separately and carry the measured difference between original and preview timelines used when seeking. Compatible media with a zero source offset plays directly. Current cue clocks reach JavaScript as exact decimal strings. Raw capture pages retain byte-exact JSON. Cues and speaker intervals resolve against the current embedded Cueson document.
+Unsupported media and nonzero source clocks receive a bounded temporary WAV or MP4 preview made by the configured hash-verified FFmpeg tools. Original bytes remain immutable. Preview responses identify served and source digests separately and carry the measured difference between original and preview timelines used when seeking. Zero-clock compatible originals play directly. Current cue clocks reach JavaScript as exact decimal strings; raw capture pages retain byte-exact JSON rather than rounding nanosecond integers through JavaScript numbers. Cues and speaker intervals always resolve against current embedded Cueson authority.
 
 ## Compact controls
 

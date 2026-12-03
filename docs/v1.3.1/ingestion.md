@@ -2,7 +2,7 @@
 
 ## A definite import workflow
 
-Import accepts local audio/video, a batch manifest or an acquisition adapter's output. New admission stores a verified exact original and canonical audio in the configured artifact store. Existing copied/reference media remains readable. New reference admission reports an explicit unsupported request. `--preset` selects a saved import preset by UUID or exact name, applying its destination, date options and optional saved pipeline before queueing. Missing, deleted, ambiguous or incompatible selections fail with a diagnostic. A configured batch runs without approving every file or stage.
+Import accepts local audio/video, a batch manifest or an acquisition adapter's output. New admission stores canonical audio in the configured artifact store. Existing copied/reference media remains readable; new reference admission reports an explicit unsupported request. `--preset` selects a saved import preset by UUID or exact name, applying its destination, date options and optional saved pipeline before queueing. Missing, deleted, ambiguous or incompatible selections fail with a diagnostic; they never silently fall back. A configured batch runs without approving every file or stage.
 
 Capture metadata from the original bytes as soon as a stable readable source is available, before transcoding, resampling, remuxing, stripping tags or producing a proxy. For remote sources, retain available acquisition metadata before download and extract embedded metadata from the downloaded original before transformation. A source that has already lost metadata cannot have those missing fields reconstructed as facts.
 
@@ -96,16 +96,7 @@ To elect processing, save a usable [pipeline](pipelines.md), then set its return
 
 EXIF is one supported metadata family; audio/video can also carry XMP, ID3, RIFF/BWF, QuickTime and other container tags. Capture all available families, container-level tags and per-stream facts, rather than requiring every file to contain EXIF. [ExifTool](https://github.com/exiftool/exiftool/blob/master/README) is the default embedded-metadata extractor; [ffprobe](https://ffmpeg.org/ffprobe.html) supplies complementary container, stream and codec facts. Release packages pin these tools and include their licensing notices.
 
-Persist the current raw extractor report and separate typed normalized
-observations. A refresh replaces the current computed metadata. Intake
-reports stay linked to original occurrences and later superseded reports
-can retire after active materialization leases are released. Preserve tag
-group/path, duplicate instance, original value, units, precision and
-warnings. ExifTool JSON can suppress identical tag names unless
-instance-qualified groups are requested. The extraction contract retains
-duplicates and structured values. Unknown fields remain in captured reports
-when available. Bounded capture reports its coverage and truncation.
-[Official extraction documentation](https://github.com/exiftool/exiftool/blob/master/html/exiftool_pod.html)
+Persist the current raw extractor report and separate typed normalized observations. A refresh replaces the current computed metadata and physically retires superseded reports after active materialization leases are released. Keep canonical audio and the current document source envelope; preserve owner-owned input files. Preserve tag group/path, duplicate instance, original value, units, precision and warnings. ExifTool JSON can suppress identical tag names unless instance-qualified groups are requested; the extraction contract must retain duplicates and structured values. [Official extraction documentation](https://github.com/exiftool/exiftool/blob/master/html/exiftool_pod.html) describes these options. Unknown fields remain in captured reports when available. A retired original cannot supply fields omitted by an extractor; bounded capture reports its coverage rather than reconstructing missing facts. Report truncation and coverage explicitly.
 
 For a readable legacy local reference, retain the extracted report and available metadata payload artifacts immediately even though media stays outside managed storage. Later source loss leaves those captured observations intact; it cannot guarantee recovery of an unparsed field that existed only in the missing original. State that availability limit, and use canonical managed admission for durable audio.
 
@@ -163,7 +154,7 @@ Example:
 }
 ```
 
-Per-item output reports media ID, byte identity, metadata capture state, date selection and queued job IDs. A preserved input reports its original occurrence ID and verification state. An identical renamed input reuses its verified original within the elected bin and records the new name and date evidence without queuing redundant processing for the existing recording. An unchanged request replay returns the same occurrence. A date correction creates a new owner observation and selection revision and preserves the current raw report. Calendar controls consume this selected state.
+Per-item output reports media ID, byte identity, metadata capture state, date selection/assumptions and queued job IDs. Repeated admission reuses matching immutable bytes/reports while retaining explicit entry creation and metadata revisions. A date correction creates a new owner observation and selection revision and preserves the current raw report. Calendar controls consume this selected state. It does not change original tags, rewrite a transcript or rerun recognition.
 
 Import and refresh return a durable `work_id`. A batch with failed admissions
 has failed work state and retains
@@ -183,8 +174,6 @@ maximum page size are 100. `media raw` returns current capture-bundle paths with
 artifact leases rather than placing large reports in IPC frames. Oversized
 normalized metadata also returns these reports with `metadata_inline: false`.
 Release each lease after reading using `artifacts lease-release`.
-
-Media manifest items can supply `source_filename` for the recorded name when the stored input path uses a different basename. Supply `source_sha256` and `source_size_bytes` to bind the item to the expected original. Insonic checks those values before accepting an occurrence.
 
 HTTP acquisition has configurable byte and time budgets. The defaults are 64 GiB
 and ten minutes per source. Set `--acquisition-max-bytes` and
@@ -248,11 +237,6 @@ Standalone transcript items use `record` plus `transcript`, creating no second m
 
 Exact packaged Cueson 1.0.0 and 1.1.0 documents validate under their original schemas, then undergo a lossless identity upgrade to 1.2.0. Current 1.2.0 documents validate directly. Unknown versions report the supported versions; input schema URLs are never fetched. Admission preserves native/source payloads, exact integers, cues and supplied assignments; JSON whitespace may be compacted by catalog serialization.
 
-Insonic accepts an encoded Cue JSON document up to 32 MiB. Native subtitle
-encoding uses a private temporary file so the document limit is separate from
-the subprocess diagnostic limit. `recordings document` reads the entire
-accepted document in bounded pages.
-
 `--attribution auto` preserves any complete or partial assignments. Only a document with zero assignments derives recording-scoped untimed participation from structured native/heuristic speaker observations. `native` restricts derivation to native observations, and `off` preserves without deriving assignments. `diarize` requires `--diarization-model-id`, explicitly runs configured diarization and bypasses recognition for supplied text. Labels alone never create timed acoustic evidence or a known-person identity.
 
 `--diarization-model-id` and JSON/CSV `diarization_model_id` accept the shared
@@ -265,7 +249,7 @@ batch retry retains that election after alias or source changes. Job inspection
 shows the selected models and acquisition IDs. Supplied text is preserved and
 recognition stays bypassed.
 
-Media and transcript HTTP acquisition have separate credential IDs and budgets. Set `--transcript-credential-id`, `--transcript-max-bytes` and `--transcript-timeout-ms` (default 120000, maximum 600000). The transcript input default is 16 MiB. HTTP transcripts have a maximum of 16 MiB and local transcripts can explicitly elect up to 32 MiB. Transcript bytes determine format independently of MIME and filename. HTML error bodies, incomplete downloads and invalid documents fail. `--transcript-format cueson|srt|vtt|ass|ssa` is an explicit hint validated by the selected parser. JSON/CSV item fields override batch defaults using the same shared contract. Advanced acquisition adapters are available through manifests/runtime input.
+Media and transcript HTTP acquisition have separate credential IDs and budgets. Set `--transcript-credential-id`, `--transcript-max-bytes` (default and maximum 16 MiB), and `--transcript-timeout-ms` (default 120000, maximum 600000). Transcript bytes determine format independently of MIME and filename; HTML error bodies, incomplete downloads and invalid documents fail. `--transcript-format cueson|srt|vtt|ass|ssa` is an explicit hint validated by the selected parser. JSON/CSV item fields override batch defaults using the same shared contract. Advanced acquisition adapters are available through manifests/runtime input.
 
 All embedded subtitle candidates remain inspectable in captured source-stream facts. An explicit transcript wins and reports unused embedded alternatives. Otherwise explicit index/language filters apply, then default disposition, non-forced disposition and stream order choose one supported text track. Alternatives are never concatenated. Image-only subtitles report an OCR requirement; burned-in captions require a separately elected OCR capability. Neither route silently runs an engine.
 

@@ -14,7 +14,7 @@ Delivery follows the dependencies between usable capabilities. GitHub Issues, mi
 | Evidence and querying | Chunked source assertions, ordered LadybugDB/ArcadeDB projection and source-linked word/speaker/time queries | Subtitle and speaker contracts |
 | Visual exploration | Calendar/media timeline, saved force-directed graph views and keyboard/table alternatives | Desktop and graph queries |
 | Optional query assistance | Configured model suggestions and elected validated read-only execution | Processing and query contracts |
-| Distribution and recovery | Verified package identities, matching release documentation and schemas, portable backups and restore | Installable packages and recovery contracts |
+| Durable distribution | Portable backups, expanded acquisition, signed packages and synchronized release/docs/schema publication | Installable packages and recovery contracts |
 | Optional speaker models | Immutable corpus snapshots, elected training, versioned speaker-associated artifacts and CLI discovery/retrieval | Runtime, processing and speaker contracts |
 
 ```mermaid
@@ -30,12 +30,12 @@ flowchart TB
   Desktop --> Visual[Timeline and saved graph views]
   Queries --> Visual
   Visual --> Assistance[Optional query assistance]
-  Desktop --> Distribution[Distribution and recovery]
+  Desktop --> Distribution[Durable distribution]
   Queries --> Distribution
 ```
 
-The desktop package includes the CLI. The [capability matrix](desktop.md#shared-operations) lists the controls and commands available in each client.
+CLI operations establish the application contract before their desktop controls. Installing the GUI includes the CLI. Core feature parity is the goal; matching release documentation identifies any advanced or experimental CLI capabilities awaiting GUI controls.
 
-Elected speaker training takes a corpus linked to known speakers and the selected training adapter. It runs as durable work using those inputs.
+Optional speaker training can proceed once speaker, corpus and adapter contracts exist, alongside graph and desktop work. It does not require completion of every visual or distribution feature. A platform experiment can change a framework, dependency pin or packaging method while preserving the two supported operating systems and supported backend behavior.
 
 Direct library access and querying do not require an AI account or a model download. Training and query assistance are elective. Users' observations after releases become focused corrective work through the same issue-driven workflow.

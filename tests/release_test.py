@@ -159,12 +159,12 @@ class ReleaseDeliveryTests(unittest.TestCase):
         self.assertEqual(set(release.selected_release_platforms(ROOT, "1.0.0")), {"windows_amd64", "linux_amd64", "darwin_arm64"})
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            schema = json.loads((ROOT / "schemas/v1.3.1/release-candidate.schema.json").read_text())
+            schema = json.loads((ROOT / "schemas/v1.4.0/release-candidate.schema.json").read_text())
             schema["properties"]["packages"]["items"]["properties"]["platform"]["enum"].append("darwin_arm64")
-            path = root / "schemas/v1.3.1/release-candidate.schema.json"
+            path = root / "schemas/v1.4.0/release-candidate.schema.json"
             path.parent.mkdir(parents=True); path.write_text(json.dumps(schema))
             with self.assertRaisesRegex(ValueError, "platform contract"):
-                release.selected_release_platforms(root, "1.3.1")
+                release.selected_release_platforms(root, "1.4.0")
 
     def test_release_highlights_state_package_choices_and_real_signature_disposition(self):
         target = self.candidate(); api = GitHubFixture()
@@ -438,7 +438,7 @@ class ReleaseDeliveryTests(unittest.TestCase):
         path = fixture.root / 'attempt.json'
         output = fixture.root / 'recovered.json'
         initial = {'kind': 'pages-promotion', 'format': 1, 'repository': REPO,
-                   'domain': 'insonic.io', 'branch': 'gh-pages', 'version': '1.3.1', 'revision': REVISION,
+                   'domain': 'insonic.io', 'branch': 'gh-pages', 'version': '1.4.0', 'revision': REVISION,
                    'archive': release.file_entry(fixture.archive), 'previous_commit': destination['head'],
                    'previous_tree': destination['tree']}
         receipt = transport.PromotionReceipt(path, initial)
@@ -446,7 +446,7 @@ class ReleaseDeliveryTests(unittest.TestCase):
         receipt.failed(ValueError('original failure'))
         before = path.read_bytes()
         fixture.api.calls.clear()
-        with patch.object(release, 'promotion_authority', return_value={'version': '1.3.1', 'revision': REVISION}), patch.object(release, 'verify_public', return_value={'verified': True}):
+        with patch.object(release, 'promotion_authority', return_value={'version': '1.4.0', 'revision': REVISION}), patch.object(release, 'verify_public', return_value={'verified': True}):
             result = release.pages_reconcile(fixture.root, path, output, fixture.api)
             self.assertTrue(result['reconciled'])
             self.assertEqual(path.read_bytes(), before)
@@ -546,11 +546,17 @@ class ReleaseDeliveryTests(unittest.TestCase):
     def test_preparation_retains_previous_model_document_authority(self):
         contracts = (self.root / 'internal/contracts/contracts.go').read_text(encoding='utf-8')
         self.assertIn('version == "' + CURRENT + '"', contracts)
+        original = release.read_json(ROOT / f'schemas/v{CURRENT}/common.schema.json')
+        prepared = release.read_json(self.root / f'schemas/v{VERSION}/common.schema.json')
+        historical = f'https://raw.githubusercontent.com/{release.REPOSITORY}/v{CURRENT}/schemas/v{CURRENT}'
+        self.assertEqual(prepared['$defs']['supportedBaseModelManifest']['anyOf'],
+                         original['$defs']['supportedBaseModelManifest']['anyOf'] + [
+                             {'$ref': historical + '/base-model-manifest.schema.json'},
+                         ])
         snapshot = release.read_json(self.root / f'schemas/v{VERSION}/catalog-snapshot.schema.json')
-        for collection, field, schema in [('base_models', 'manifest', 'base-model-manifest'),
-                                          ('speaker_outputs', 'metadata', 'speaker-model')]:
-            alternatives = snapshot['properties']['records']['properties'][collection]['items']['properties'][field]['anyOf']
-            self.assertIn({'$ref': f'https://raw.githubusercontent.com/{release.REPOSITORY}/v{CURRENT}/schemas/v{CURRENT}/{schema}.schema.json'}, alternatives)
+        speakers = snapshot['properties']['records']['properties']['speaker_outputs']
+        self.assertIn({'$ref': historical + '/speaker-model.schema.json'},
+                      speakers['items']['properties']['metadata']['anyOf'])
 
     def test_preparation_preserves_independent_licensed_media_provenance(self):
         self.assertEqual((self.root / 'tests/fixtures/media/manifest.json').read_bytes(),

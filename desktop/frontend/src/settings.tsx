@@ -104,14 +104,14 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup }: Props)
       ? (s.sections.processing_tools.value ?? {})
       : {};
     const mediaEditor = {
-      kind: 'media-tools',
-      schema_version: '1.3.1',
       ...media,
+      kind: 'media-tools',
+      schema_version: '1.4.0',
     };
     const processingEditor = {
-      kind: 'processing-tools',
-      schema_version: '1.3.1',
       ...processing,
+      kind: 'processing-tools',
+      schema_version: '1.4.0',
     };
     setMediaOverride(mediaExplicit);
     setProcessingOverride(processingExplicit);
@@ -296,7 +296,7 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup }: Props)
               setProcessingTools((old) => ({
                 ...old,
                 kind: 'processing-tools',
-                schema_version: '1.3.1',
+                schema_version: '1.4.0',
                 cueson: value,
               }))
             }
@@ -311,7 +311,7 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup }: Props)
                   setProcessingTools((old) => ({
                     ...old,
                     kind: 'processing-tools',
-                    schema_version: '1.3.1',
+                    schema_version: '1.4.0',
                     processing: { ...old.processing, [key]: value },
                   }))
                 }
@@ -334,7 +334,7 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup }: Props)
                 setProcessingTools((old) => ({
                   ...old,
                   kind: 'processing-tools',
-                  schema_version: '1.3.1',
+                  schema_version: '1.4.0',
                   processing: { ...old.processing, [key]: Number(value) },
                 }))
               }
@@ -599,7 +599,7 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup }: Props)
                 run(async () => {
                   const manifest = {
                     kind: 'base-model-manifest',
-                    schema_version: '1.3.1',
+                    schema_version: '1.4.0',
                     name: modelName,
                     model_version: modelVersion,
                     upstream_revision: upstream,
