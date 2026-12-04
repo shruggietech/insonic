@@ -31,7 +31,7 @@ const { createRoot } = await import('react-dom/client');
 const { App } = await import('../.test-build/App.js');
 const { appendCapture, Client, StaleResponse, rationalSeconds } =
   await import('../.test-build/client.js');
-const { pipelinePayload, speakerPayload, termPayload, uuid } =
+const { pipelinePayload, pipelineValues, speakerPayload, termPayload, uuid } =
   await import('../.test-build/forms.js');
 const { runQualificationOnce, mediaDiagnostics } =
   await import('../.test-build/qualification.js');
@@ -458,6 +458,28 @@ test('payloads preserve CAS and discard fields incompatible with changed route',
   );
   assert.equal(term.expected_revision, 2);
   assert.deepEqual(term.term.variants, []);
+});
+test('editing a local dialogue pipeline retains its window and batch elections', () => {
+  const windows = { core_us: 120000000, context_us: 2000000, concurrency: 1 };
+  const saved = {
+    id: mid,
+    name: 'Local dialogue',
+    preset: 'local',
+    revision: 4,
+    configuration: {
+      windows,
+      recognition: { mode: 'local', model_id: mid },
+      diarization: { mode: 'local', model_id: mid, diarization: { batch_size: 8 } },
+    },
+  };
+  const values = { ...pipelineValues(saved), name: 'Renamed dialogue' };
+  const updated = pipelinePayload(values, saved);
+  assert.equal(updated.expected_revision, 4);
+  assert.deepEqual(updated.pipeline.configuration.windows, windows);
+  assert.equal(updated.pipeline.configuration.diarization.diarization.batch_size, 8);
+
+  const hosted = pipelinePayload({ ...values, diarization_mode: 'hosted' }, saved);
+  assert.equal(hosted.pipeline.configuration.diarization.diarization.batch_size, undefined);
 });
 test('rational seek conversion never manufactures timing for untimed or invalid evidence', () => {
   assert.equal(rationalSeconds('1250/1000'), 1.25);

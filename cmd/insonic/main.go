@@ -53,6 +53,9 @@ func execute(args []string) int {
 		}
 		return writeHuman(contracts.Version+"\n", os.Stdout)
 	}
+	if len(positional) == 5 && positional[0] == "pipelines" && positional[1] == "template" {
+		return pipelineTemplateCommand(positional[2], positional[3], positional[4], machine)
+	}
 	operatorLog, errLog := diagnostics.Open(parsed.LogFile, parsed.LogLevel)
 	if errLog != nil {
 		return output(nil, errLog, machine)

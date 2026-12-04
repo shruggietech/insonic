@@ -4,6 +4,13 @@ All notable changes to this project will be documented here. The format follows 
 
 ## [Unreleased]
 
+### Added
+
+- Generate a reusable local dialogue pipeline with
+  `insonic pipelines template local-dialogue`. The opt-in pipeline uses
+  three-minute processing windows to improve local speech throughput and
+  reduce speaker label fragmentation within each window.
+
 ### Changed
 
 - Group documentation topics by task and show the current section in a nested
@@ -13,6 +20,8 @@ All notable changes to this project will be documented here. The format follows 
 
 ### Fixed
 
+- Preserve a saved pipeline's window and local diarization batch settings
+  when editing its other fields in the desktop app.
 - Omit unused framework routing data for current documentation aliases while
   retaining published version paths and complete static pages.
 - Retrieve only the verified documentation archive when staging a published

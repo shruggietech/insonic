@@ -159,6 +159,7 @@ var commandDefinitions = func() []commandDefinition {
 			add(g+" "+a, operand, n, n, opts, required)
 		}
 	}
+	add("pipelines template", "local-dialogue RECOGNITION_MODEL DIARIZATION_MODEL", 3, 3, "", "")
 	for _, a := range strings.Fields("create list show update delete") {
 		n, operand, opts, required := 0, "", "", ""
 		if a == "show" || a == "update" || a == "delete" {
