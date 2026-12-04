@@ -66,6 +66,9 @@ export function pipelinePayload(values: Obj, previous?: Obj): Obj {
     else
       output.diarization = {
         ...(hosted ? {} : { device: values.diarization_device }),
+        ...(!hosted && old.diarization?.batch_size !== undefined
+          ? { batch_size: old.diarization.batch_size }
+          : {}),
         min_speakers: Number(values.min_speakers || 0),
         max_speakers: Number(values.max_speakers || 0),
       };
@@ -82,6 +85,9 @@ export function pipelinePayload(values: Obj, previous?: Obj): Obj {
         ...(values.processing_enabled===false?{}:{
         recognition: stage('recognition'),
         diarization: stage('diarization'),
+        ...(previous?.configuration?.windows
+          ? { windows: previous.configuration.windows }
+          : {}),
         quality: {
           enabled: values.quality,
           min_speech_coverage: Number(values.min_speech_coverage ?? 0.2),

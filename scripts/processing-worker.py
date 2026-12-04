@@ -3,7 +3,7 @@
 """Explicit offline local inference worker. Importing this file loads no engine."""
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from fractions import Fraction
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, redirect_stdout
 import hashlib
 import importlib.metadata
 import json
@@ -614,7 +614,11 @@ def main():
     if sys.platform not in ("win32", "linux"):
         raise WorkerError("unsupported_platform")
     forbid_ci()
-    result = run(read_request(sys.stdin))
+    request = read_request(sys.stdin)
+    # Engine libraries can print diagnostics even when they return valid
+    # results. Reserve stdout for the single worker protocol response.
+    with open(os.devnull, "w", encoding="utf-8") as engine_output, redirect_stdout(engine_output):
+        result = run(request)
     encoded = json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     if len(encoded.encode("utf-8")) > 16 * 1024 * 1024:
         raise WorkerError("output_limit")

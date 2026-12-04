@@ -46,6 +46,7 @@
     "pipelines show": "Read one processing pipeline and its revision.",
     "pipelines set": "Create or update a revision-checked processing pipeline.",
     "pipelines inspect": "Inspect a pipeline against current recording and processing prerequisites.",
+    "pipelines template": "Generate a local dialogue pipeline configuration for explicitly selected model references.",
     "speakers list": "List library-wide speaker identities.",
     "speakers show": "Read a speaker identity and revision.",
     "speakers set": "Create or update a revision-checked speaker identity.",

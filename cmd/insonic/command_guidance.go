@@ -28,6 +28,9 @@ var guidance = func() helpInventory {
 }()
 
 func commandScope(p string) string {
+	if p == "pipelines template" {
+		return "pre-library operation; model references are checked for syntax and carried into the generated configuration."
+	}
 	if p == "version" || p == "doctor" || strings.HasPrefix(p, "workspace init") || strings.HasPrefix(p, "workspace plan") || strings.HasPrefix(p, "workspace preflight") || strings.HasPrefix(p, "workspace provision") || p == "setup location" || strings.HasPrefix(p, "setup draft ") || p == "setup provision" || p == "query services" {
 		return "pre-library operation; no selected library is required. Setup drafts use the private user profile."
 	}
@@ -42,6 +45,8 @@ func operandGuidance(c commandDefinition) string {
 	switch {
 	case p == "setup location":
 		return "optional absolute directory outside installed application bytes; omitted previews the suggested default."
+	case p == "pipelines template":
+		return "local-dialogue followed by the recognition model reference and the diarization model reference. Use the model UUID or a configured model reference for each role."
 	case strings.HasPrefix(p, "backup "):
 		if p == "backup release" {
 			return "local backup directory or backup UUID. For an S3 backup, supply the UUID used as --request-id during creation. Release affects catalog retention only."
@@ -110,6 +115,7 @@ func commandExample(c commandDefinition) []string {
 			"PACKAGE_UUID": {"PACKAGE_UUID"}, "QUERY_UUID": {"QUERY_UUID"}, "VIEW_UUID": {"VIEW_UUID"}, "MEDIA_UUID PATH": {"MEDIA_UUID", "FILE"},
 			"OCCURRENCE_UUID DESTINATION_FILE": {"OCCURRENCE_UUID", "DESTINATION_FILE"},
 			"TEXT":                             {"fixture"}, "native|vault|session": {"session"},
+			"local-dialogue RECOGNITION_MODEL DIARIZATION_MODEL": {"local-dialogue", "recognition-model", "diarization-model"},
 		}
 		out = append(out, operands[c.Operands]...)
 	}
@@ -155,6 +161,9 @@ func writeTaskGuidance(b *strings.Builder, c commandDefinition) {
 	}
 	if containsOption(c.Options, "--input") {
 		b.WriteString("Input workflow: copy the JSON template to INPUT_FILE, replace documented identities/revisions/paths and elected fixture selections with current values, then run the example. Retain the same request UUID and immutable input when retrying an unknown mutation outcome.\n")
+	}
+	if p == "pipelines template" {
+		b.WriteString("Save stdout to INPUT_FILE, then run insonic pipelines set PIPELINE_UUID --input INPUT_FILE using the generated pipeline.id. With --json, save the result property from the response.\n")
 	}
 	if p == "jobs cancel" || p == "work cancel" {
 		b.WriteString("Lifecycle: cancellation applies to active work; a successful terminal item cannot be cancelled. Inspect its current state with jobs show JOB_UUID or work show WORK_UUID.\n")
