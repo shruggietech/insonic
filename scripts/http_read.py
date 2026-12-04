@@ -95,15 +95,16 @@ def request(url, limit, deadline, clock):
         connection.close()
 
 
-def read(url, *, max_bytes, deadline, retry_404=False, transport=None,
+def read(url, *, max_bytes, deadline, retry_404=False, missing_ok=False, transport=None,
          sleep=time.sleep, clock=time.monotonic, on_attempt=None):
     if transport is None:
         origin(url)
         result = json.loads(worker({'mode': 'fetch', 'url': url, 'max_bytes': max_bytes,
-                                    'deadline': deadline, 'retry_404': retry_404}, deadline))
+                                    'deadline': deadline, 'retry_404': retry_404, 'missing_ok': missing_ok}, deadline))
+        if on_attempt is not None: on_attempt(result['attempts'])
+        if missing_ok and result['data'] is None: return None
         data = base64.b64decode(result['data'], validate=True)
         if len(data) > max_bytes: raise ValueError('public response size exceeds limit')
-        if on_attempt is not None: on_attempt(result['attempts'])
         return data
     elected = origin(url)
     retryable = TRANSIENT | ({404} if retry_404 else set())
@@ -130,6 +131,7 @@ def read(url, *, max_bytes, deadline, retry_404=False, transport=None,
                 if len(data) > max_bytes: raise ValueError('public response size exceeds limit')
                 if clock() > deadline: raise TimeoutError('public request deadline exceeded')
                 return data
+            if status == 404 and missing_ok: return None
             if status not in retryable:
                 raise OSError(f'public request failed with HTTP {status}')
             retry = True
@@ -181,9 +183,9 @@ def worker_main():
     if payload['mode'] == 'fetch':
         attempts = [0]
         data = read(payload['url'], max_bytes=payload['max_bytes'], deadline=deadline,
-                    retry_404=payload.get('retry_404', False), transport=request,
+                    retry_404=payload.get('retry_404', False), missing_ok=payload.get('missing_ok', False), transport=request,
                     on_attempt=lambda value: attempts.__setitem__(0, value))
-        value = {'data': base64.b64encode(data).decode('ascii'), 'attempts': attempts[0]}
+        value = {'data': None if data is None else base64.b64encode(data).decode('ascii'), 'attempts': attempts[0]}
     elif payload['mode'] == 'batch':
         jobs = payload['jobs']
         if len(jobs) > MAX_PATHS: raise ValueError('public batch path limit exceeded')

@@ -60,7 +60,7 @@ jobs:
           cache: false
       - name: Windows native compiler and loader dependencies
         id: msys2
-        uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
         with:
           msystem: UCRT64
           update: false
@@ -416,7 +416,7 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Windows native compiler and loader dependencies
         id: msys2
-        uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
         with:
           msystem: UCRT64
           update: false
@@ -520,15 +520,10 @@ jobs:
     permissions:
       contents: read
       pages: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          persist-credentials: false
-      - name: Check out deployed branch as data only
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: gh-pages
-          path: build/deployed
           persist-credentials: false
       - run: python scripts/bootstrap-actions.py setup-node --output build/actions/setup-node
       - uses: ./build/actions/setup-node
@@ -536,13 +531,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
-      - name: Verify deployed branch against live HTTPS and package links
+      - name: Verify the deployed Actions inventory over HTTPS and read package links
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          pages_commit=$(git -C build/deployed rev-parse HEAD)
-          python scripts/website.py verify-deployed --site-tree build/deployed --pages-commit "$pages_commit" --output build/live-site/live.json
+        run: python scripts/pages-actions.py smoke --output build/live-site/live.json
       - name: Measure actual live landing layouts
         run: node scripts/check-live-site-ui.mjs --receipt build/live-site/live.json --output build/live-site/ui --browser /usr/bin/google-chrome
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

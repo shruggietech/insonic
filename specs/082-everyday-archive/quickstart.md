@@ -19,3 +19,23 @@
 Maintainer qualification uses a disposable library, a restored fixture and
 owned local storage. The established S080 record covers archive recovery.
 The published v1.4.0 manual remains the guide to the v1.4.0 packages.
+
+## Release follow-up
+
+1. Qualify the follow-up PR with the normal project checks, native packages
+   and a local v1.4.0 predecessor library. Keep the exact fixture and CI
+   receipts. The owner performs the squash merge.
+2. After the merge, configure GitHub Pages to use GitHub Actions and scope
+   the `github-pages` environment to `main`. Retain the current `insonic.io`
+   domain, enforced HTTPS and the old serving branch during the cutover.
+3. Dispatch the release workflow from `main` with the published v1.4.0
+   source `23ad24482ad53680681240653baede0375432056`, `publish=false`,
+   `promote_docs=true`, `documentation-transport=pages`, and
+   `pages-bootstrap=true`. Confirm the deployed manifest, staged byte
+   inventory, versioned routes, schema digests and historical aliases.
+4. Retire the legacy branch only after live parity. Disposition the four
+   dependency PRs after the replacement is merged, then prune their heads.
+5. Assemble the v1.5.0 candidate from the exact reviewed merged revision.
+   Reuse the original accepted candidate for official publication and
+   matching docs promotion with `pages-bootstrap=false`. Read back the
+   release asset identity and live docs before closeout.

@@ -79,87 +79,12 @@ jobs:
   publish:
     needs: build
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 65
-    concurrency:
-      group: pages-publication
-      cancel-in-progress: false
-    permissions:
-      contents: write
-      pages: write
-      actions: read
-    steps:
-      - name: Check out trusted main tooling
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: main
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          digest-mismatch: error
-          skip-decompress: false
-          name: website-export-${{ github.run_id }}-${{ github.run_attempt }}
-          path: build/website/export
-      - name: Revalidate and publish only the existing website destination
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python scripts/website.py publish --archive build/website/export/documentation.tar.gz --receipt build/website/export/website.json --output build/website/deployment.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
-        with:
-          archive: true
-          name: website-deployment-${{ github.run_id }}-${{ github.run_attempt }}
-          path: build/website/deployment.json
-          if-no-files-found: warn
-          retention-days: 14
-  verify:
-    needs: publish
-    runs-on: ubuntu-24.04
-    timeout-minutes: 65
     permissions:
       contents: read
-      pages: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: main
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          digest-mismatch: error
-          skip-decompress: false
-          name: website-export-${{ github.run_id }}-${{ github.run_attempt }}
-          path: build/website/export
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          digest-mismatch: error
-          skip-decompress: false
-          name: website-deployment-${{ github.run_id }}-${{ github.run_attempt }}
-          path: build/website
-      - run: python scripts/bootstrap-actions.py setup-node --output build/actions/setup-node
-      - uses: ./build/actions/setup-node
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - name: Verify exact live bytes and five package responses
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python scripts/website.py verify --archive build/website/export/documentation.tar.gz --receipt build/website/export/website.json --deployment build/website/deployment.json --output build/website/live.json
-      - name: Capture eight actual live landing layouts
-        run: node scripts/check-live-site-ui.mjs --receipt build/website/live.json --output build/website/live-ui --browser /usr/bin/google-chrome
-      - name: Fence deployment identity after browser verification
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python scripts/website.py deployment --deployment build/website/deployment.json --output build/website/completion.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
-        with:
-          archive: true
-          name: website-live-evidence-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            build/website/live.json
-            build/website/live-ui
-            build/website/completion.json
-          if-no-files-found: warn
-          retention-days: 14
+      pages: write
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      source: website
+      revision: ${{ inputs.revision }}

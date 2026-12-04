@@ -133,7 +133,8 @@ def archive_files(archive_path):
     return files
 
 
-def prepare_tree(archive_path, destination, version, revision):
+def prepare_archive(archive_path, version, revision, historical, *, staged_bytes=STATIC_PAYLOAD_BYTES):
+    """Project a qualified static export onto the previously published paths."""
     commit_sha(revision)
     files = archive_files(archive_path)
     aliases, total = {name.casefold() for name in files}, sum(map(len, files.values()))
@@ -146,13 +147,11 @@ def prepare_tree(archive_path, destination, version, revision):
             or marker != {'version': version, 'revision': revision, 'source_dirty': False, 'documentation_target': 'release'}
             or not {'index.html', f'docs/v{version}/index.html'}.issubset(files)):
         raise ValueError('Pages requires matching complete release-target documentation')
-    if destination['domain'] != DOMAIN or destination['branch'] != BRANCH:
-        raise ValueError('Pages destination differs from the elected domain/source')
     if 'CNAME' in files and files['CNAME'].strip() != DOMAIN.encode():
         raise ValueError('Pages archive domain differs from the existing destination')
     if '.nojekyll' in files and files['.nojekyll']:
         raise ValueError('Pages archive static marker differs')
-    historical = {name for name in destination['entries'] if name.startswith(('docs/v', 'schemas/v'))}
+    historical = {name for name in historical if name.startswith(('docs/v', 'schemas/v'))}
     for name in sorted(historical - files.keys()):
         # Next's segment export uses both nested paths and flat filenames
         # across renderer versions. Keep the old URL only when its exact
@@ -174,10 +173,17 @@ def prepare_tree(archive_path, destination, version, revision):
         if name.casefold() in aliases:
             raise ValueError('Pages historical compatibility alias is ambiguous')
         total += len(files[replacement])
-        if total > STATIC_PAYLOAD_BYTES or len(files) >= 10000:
+        if total > staged_bytes or len(files) >= 10000:
             raise ValueError('Pages historical aliases exceed the bounded static payload')
         files[name] = files[replacement]
         aliases.add(name.casefold())
+    return files
+
+
+def prepare_tree(archive_path, destination, version, revision):
+    if destination['domain'] != DOMAIN or destination['branch'] != BRANCH:
+        raise ValueError('Pages destination differs from the elected domain/source')
+    files = prepare_archive(archive_path, version, revision, destination['entries'])
     files['CNAME'], files['.nojekyll'] = (DOMAIN + '\n').encode(), b''
     return files
 
