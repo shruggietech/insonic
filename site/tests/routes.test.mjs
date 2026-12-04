@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getLatestEntry, latestPath, latestReferencePath, latestTopicSlugs, latestReferenceSlugs } from '../lib/docs-routes.mjs';
-import { renderDocument } from '../lib/docs.mjs';
+import { getManifest, getRepositoryReferences, groupDocumentationPages, renderDocument } from '../lib/docs.mjs';
 import { relativeTarget } from '../scripts/postbuild.mjs';
 
 const manifest = {
@@ -51,4 +51,35 @@ test('complex content retains semantic tables and keyboard-scrollable code/diagr
   assert.match(result.html, /<pre tabindex="0" aria-label="Code example">/);
   assert.match(result.html, /<figure class="diagram" role="group" tabindex="0" aria-label="System diagram and source">/);
   assert.match(result.html, /<details><summary>Diagram source<\/summary><pre tabindex="0" aria-label="Diagram source">/);
+});
+
+test('task navigation includes each declared topic and retains unclassified future topics', () => {
+  for (const entry of getManifest().versions) {
+    const links = groupDocumentationPages(entry.pages).flatMap(group => group.pages.map(page => page.slug));
+    assert.deepEqual(links.sort(), entry.pages.map(page => page.slug).sort(), entry.version);
+  }
+  const future = { slug: 'future-topic', title: 'Future topic' };
+  assert.deepEqual(groupDocumentationPages([future]), [{ title: 'Other topics', pages: [future] }]);
+});
+
+test('reference navigation uses the selected version and its frozen source', () => {
+  const manifest = getManifest();
+  const version = getLatestEntry(manifest);
+  const references = getRepositoryReferences(version);
+  assert.ok(references.some(reference => reference.slug === 'contributing-md'));
+  assert.ok(references.every(reference => reference.entry === version));
+});
+
+test('page outline nests subsections and preserves duplicate and orphan anchor identity', () => {
+  const source = '# Intro\n\n### An orphan\n\n## First section\n\n### Repeat\n\n### Repeat\n\n## Next section\n';
+  const { headings, html } = renderDocument(source, manifest.versions[1]);
+  assert.deepEqual(headings, [
+    { id: 'an-orphan', title: 'An orphan', children: [] },
+    { id: 'first-section', title: 'First section', children: [
+      { id: 'repeat', title: 'Repeat', children: [] },
+      { id: 'repeat-1', title: 'Repeat', children: [] },
+    ] },
+    { id: 'next-section', title: 'Next section', children: [] },
+  ]);
+  assert.match(html, /<h3 id="repeat-1" tabindex="-1">Repeat<\/h3>/);
 });

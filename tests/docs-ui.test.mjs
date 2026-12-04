@@ -101,7 +101,7 @@ test('responsive native navigation preserves reader choices and focus through wi
   const child = {};
   const disclosure = { dataset: { responsiveDisclosure: '960' }, open: false, addEventListener(name, callback) { listeners[name] = callback; }, contains(element) { return element === child; }, querySelector() { return summary; } };
   const media = { matches: true, addEventListener(name, callback) { callbacks[name] = callback; } };
-  const document = { activeElement: null, querySelectorAll() { return [disclosure]; } };
+  const document = { activeElement: null, querySelector() { return null; }, querySelectorAll() { return [disclosure]; } };
   vm.runInNewContext(scoped, { document, window: { matchMedia() { return media; } } });
   assert.equal(disclosure.open, true);
   media.matches = false; callbacks.change(); assert.equal(disclosure.open, false);

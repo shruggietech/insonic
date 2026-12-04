@@ -78,3 +78,80 @@ for (const disclosure of document.querySelectorAll('details[data-responsive-disc
     disclosure.open = states[mode];
   });
 }
+
+const outline = document.querySelector('.table-of-contents');
+if (outline) {
+  const sectionLabel = outline.querySelector('[data-current-heading]');
+  const sections = [...outline.querySelectorAll('nav a[href^="#"]')].flatMap(link => {
+    const heading = document.getElementById(link.getAttribute('href').slice(1));
+    return heading ? [{ heading, link }] : [];
+  });
+  if (sections.length > 0) {
+    let currentSection = null;
+    let fragmentSection = null;
+    let scrollFrame = null;
+
+    function selectSection(section) {
+      if (section === currentSection) return;
+      currentSection?.link.removeAttribute('aria-current');
+      section.link.setAttribute('aria-current', 'location');
+      sectionLabel.textContent = section.link.textContent;
+      currentSection = section;
+      if (section.link.offsetHeight > 0 && outline.scrollHeight > outline.clientHeight) {
+        const rail = outline.getBoundingClientRect();
+        const item = section.link.getBoundingClientRect();
+        if (item.top < rail.top) outline.scrollTop += item.top - rail.top;
+        if (item.bottom > rail.bottom) outline.scrollTop += item.bottom - rail.bottom;
+      }
+    }
+
+    function sectionAtReadingLine() {
+      const root = document.scrollingElement;
+      const padding = Number.parseFloat(getComputedStyle(root).scrollPaddingTop) || 0;
+      const margin = Number.parseFloat(getComputedStyle(sections[0].heading).scrollMarginTop) || 0;
+      const readingLine = padding + margin + 1;
+      const bottom = Math.max(0, root.scrollHeight - window.innerHeight);
+      if (fragmentSection) {
+        const target = fragmentSection.heading.getBoundingClientRect().top + root.scrollTop - padding - margin;
+        const destination = Math.max(0, Math.min(bottom, target));
+        if (Math.abs(root.scrollTop - destination) <= 1) return fragmentSection;
+        fragmentSection = null;
+      }
+      if (bottom > 0 && root.scrollTop >= bottom - 1) return sections.at(-1);
+      let selected = sections[0];
+      for (const section of sections) {
+        if (section.heading.getBoundingClientRect().top > readingLine) break;
+        selected = section;
+      }
+      return selected;
+    }
+
+    function readLocation() {
+      if (scrollFrame !== null) {
+        cancelAnimationFrame(scrollFrame);
+        scrollFrame = null;
+      }
+      let fragment = '';
+      try { fragment = decodeURIComponent(location.hash.slice(1)); } catch { /* Invalid fragments have no heading. */ }
+      fragmentSection = sections.find(section => section.heading.id === fragment) ?? null;
+      selectSection(fragmentSection ?? sectionAtReadingLine());
+    }
+
+    function scheduleReadingLine() {
+      if (scrollFrame !== null) return;
+      scrollFrame = requestAnimationFrame(() => {
+        scrollFrame = null;
+        selectSection(sectionAtReadingLine());
+      });
+    }
+
+    readLocation();
+    window.addEventListener('scroll', scheduleReadingLine, { passive: true });
+    window.addEventListener('resize', scheduleReadingLine);
+    window.addEventListener('hashchange', readLocation);
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) scheduleReadingLine();
+      else readLocation();
+    });
+  }
+}
