@@ -67,8 +67,10 @@ export function result(response: Response) {
 export class Client {
   workspace = '';
   generation = 0;
+  answerWorkID = '';
   constructor(readonly bridge: NativeBridge) {}
   select(id: string) {
+    if (this.workspace !== id) this.answerWorkID = '';
     this.workspace = id;
     this.generation++;
   }

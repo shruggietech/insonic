@@ -16,9 +16,37 @@ import (
 	"github.com/shruggietech/insonic/internal/workspace"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 )
+
+func startWebviewFixture(w *workspace.Workspace) (context.CancelFunc, <-chan error, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	ready := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- local.Serve(ctx, w, local.Options{Idle: qualificationtiming.Duration("fixture_idle_seconds"), Ready: ready,
+			AnswerFixture: desktop.QualificationAnswer,
+			AssistanceFixture: func(context.Context, assistance.Request, assistance.Config) (assistance.Proposal, error) {
+				return assistance.Proposal{ContractVersion: "1", Explanation: "Deterministic current media suggestion", Query: contracts.QueryInput{Title: "Qualification assistance", Definition: contracts.QueryDefinition{Mode: "normalized", Operation: "media-list", Pagination: &contracts.QueryPagination{Limit: 5}}}}, nil
+			}})
+	}()
+	select {
+	case <-ready:
+		return cancel, done, nil
+	case err := <-done:
+		cancel()
+		if err == nil {
+			err = contracts.Fail("unavailable")
+		}
+		return nil, nil, err
+	case <-time.After(qualificationtiming.Duration("readiness_seconds")):
+		cancel()
+		<-done
+		return nil, nil, contracts.Fail("unavailable")
+	}
+}
 
 func main() {
 	code := run()
@@ -67,7 +95,7 @@ func run() (exitCode int) {
 		// returned, including runtime cancellation and fixture removal.
 		defer func() {
 			if exitCode == 0 && smokePassed.Load() {
-				json.NewEncoder(os.Stdout).Encode(map[string]any{"schema_version": contracts.Version, "native_webview": "passed", "frontend_bridge_ipc": "passed", "desktop_journeys": "passed", "ui_model_references": "passed", "audio_video_playback": "passed", "model_execution": "not-run", "ui_compact_density": "passed"})
+				json.NewEncoder(os.Stdout).Encode(map[string]any{"schema_version": contracts.Version, "native_webview": "passed", "frontend_bridge_ipc": "passed", "desktop_journeys": "passed", "ui_model_references": "passed", "audio_video_playback": "passed", "model_execution": "not-run", "ui_compact_density": "passed", "ui_daily_find": "passed", "ui_daily_answer": "passed", "ui_daily_originals": "passed", "ui_daily_import_outcome": "passed", "answer_synthesis": "deterministic-fixture"})
 			}
 		}()
 	}
@@ -104,31 +132,36 @@ func run() (exitCode int) {
 			}
 			fmt.Fprintln(os.Stderr, "Desktop qualification cleanup: fixtures complete")
 		}()
-		w, err := workspace.Init(directory, "Webview qualification")
+		seed, err := workspace.Init(filepath.Join(directory, "seed"), "Webview qualification seed")
 		if err != nil {
 			return 1
 		}
-		bridge.Workspace = w
-		if err := desktop.ConfigureQualificationTools(w); err != nil {
+		bridge.Workspace = seed
+		if err := desktop.ConfigureQualificationTools(seed); err != nil {
 			fmt.Fprintln(os.Stderr, "Qualification companions unavailable.")
 			return 1
 		}
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		ready := make(chan struct{})
-		done := make(chan error, 1)
-		go func() {
-			done <- local.Serve(ctx, w, local.Options{Idle: qualificationtiming.Duration("fixture_idle_seconds"), Ready: ready, AssistanceFixture: func(context.Context, assistance.Request, assistance.Config) (assistance.Proposal, error) {
-				return assistance.Proposal{ContractVersion: "1", Explanation: "Deterministic current media suggestion", Query: contracts.QueryInput{Title: "Qualification assistance", Definition: contracts.QueryDefinition{Mode: "normalized", Operation: "media-list", Pagination: &contracts.QueryPagination{Limit: 5}}}}, nil
-			}})
-		}()
-		select {
-		case <-ready:
-		case <-done:
+		stopSeed, seedDone, err := startWebviewFixture(seed)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Desktop seed runtime unavailable:", err)
 			return 1
-		case <-time.After(qualificationtiming.Duration("readiness_seconds")):
-			cancel()
-			<-done
+		}
+		seedErr := desktop.PrepareWebviewQualification(bridge)
+		stopSeed()
+		if runtimeErr := <-seedDone; seedErr != nil || runtimeErr != nil {
+			fmt.Fprintln(os.Stderr, "Desktop media qualification preparation failed:", seedErr, runtimeErr)
+			return 1
+		}
+		restoreCtx, finishRestore := context.WithTimeout(context.Background(), qualificationtiming.Duration("admission_seconds"))
+		w, err := desktop.RestoreWebviewQualification(restoreCtx, bridge, directory)
+		finishRestore()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Desktop qualification restore failed:", err)
+			return 1
+		}
+		cancel, done, err := startWebviewFixture(w)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Restored qualification runtime unavailable:", err)
 			return 1
 		}
 		defer func() {
@@ -140,10 +173,6 @@ func run() (exitCode int) {
 			}
 			fmt.Fprintln(os.Stderr, "Desktop qualification cleanup: runtime complete")
 		}()
-		if err := desktop.PrepareWebviewQualification(bridge); err != nil {
-			fmt.Fprintln(os.Stderr, "Desktop media qualification preparation failed:", err)
-			return 1
-		}
 		startup = func(ctx context.Context) {
 			smokeContext = ctx
 			go func() {
@@ -166,6 +195,9 @@ func run() (exitCode int) {
 			var result map[string]any
 			json.Unmarshal(raw, &result)
 			for _, name := range []string{"ui_library_import", "ui_metadata_date", "ui_current_assembly", "ui_audio_playback", "ui_video_source_audio_playback", "ui_cue_seek", "ui_terms", "ui_speakers", "ui_pipelines", "ui_jobs", "ui_settings", "ui_model_references", "ui_keyboard_help", "ui_offline_help_activation", "ui_explore_calendar", "ui_explore_query", "ui_explore_graph", "ui_query_assistance", "ui_compact_density"} {
+				passed = passed && result[name] == "passed"
+			}
+			for _, name := range []string{"ui_daily_find", "ui_daily_answer", "ui_daily_originals", "ui_daily_import_outcome"} {
 				passed = passed && result[name] == "passed"
 			}
 			smokePassed.Store(passed && !smokeTimedOut.Load())

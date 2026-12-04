@@ -4,6 +4,18 @@ All notable changes to this project will be documented here. The format follows 
 
 ## [Unreleased]
 
+### Added
+
+- Find timed passages by phrase or known speaker, open grounded answer
+  citations, and export verified recording originals from the desktop.
+- Follow import results to accepted recordings and their processing jobs.
+
+### Changed
+
+- Reuse the active verified playback copy across seeks within the same
+  recording version and audio track. Reuse the current catalog search data
+  between queries until the catalog revision changes.
+
 ## [1.4.0] - 2026-12-02
 
 ### Added

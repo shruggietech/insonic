@@ -18,12 +18,16 @@ func SetPicker(b *Bridge, pick func(string) (string, error)) {
 
 // Choose returns only an explicitly selected path; cancellation is an empty result.
 func (b *Bridge) Choose(kind string) (string, error) {
-	if kind != "workspace" && kind != "media" && kind != "subtitle" && kind != "output" {
+	if kind != "workspace" && kind != "media" && kind != "subtitle" && kind != "output" && kind != "original-output" {
 		return "", contracts.Fail("invalid_request")
 	}
 	b.mu.RLock()
 	pick := b.pick
+	fixtureOutput, _ := b.qualification["original_output"].(string)
 	b.mu.RUnlock()
+	if kind == "original-output" && fixtureOutput != "" {
+		return fixtureOutput, nil
+	}
 	if pick == nil {
 		return "", contracts.Fail("unavailable")
 	}

@@ -611,6 +611,34 @@ test('rendered import includes the published manifest discriminator and schema v
   );
   await unmount();
 });
+test('import outcomes open the accepted recording and the durable processing job', async () => {
+  const bridge = mock();
+  const operate = bridge.Operate;
+  const importID = '55555555-5555-4555-8555-555555555555';
+  const processingID = '66666666-6666-4666-8666-666666666666';
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation === 'media.import') response.result = { work_id: importID };
+    if (request.operation === 'work.show') response.result = request.item_id === importID
+      ? { id: importID, kind: 'media.import', state: 'succeeded', phase: 'complete' }
+      : { id: processingID, kind: 'recordings.process', state: 'interrupted', phase: 'recognition' };
+    if (request.operation === 'work.results' && request.item_id === importID) response.result = {
+      items: [{ ordinal: 0, media_id: mid, state: 'admitted', original_preservation: 'verified', queued_job_ids: [processingID] }],
+    };
+    return response;
+  };
+  await mount(bridge);
+  try {
+    await fill('Media path or URL', '/new-recording.wav');
+    await click('Import');
+    assert.match(document.body.textContent, /Added to the library.*Original verified.*interrupted.*recognition/);
+    await click('Open recording');
+    assert.ok(bridge.calls.some(call => call.operation === 'media.show' && call.item_id === mid));
+    await click('Open processing job');
+    assert.ok(button('Retry this job'));
+    assert.ok(bridge.calls.some(call => call.operation === 'work.results' && call.item_id === processingID));
+  } finally { await unmount(); }
+});
 test('rendered assembly and export requests satisfy the published shared envelope', async () => {
   const bridge = mock();
   await mount(bridge);
@@ -1642,25 +1670,50 @@ test('native qualification bounds a webview play promise that never settles', as
   await qualificationPlay({play:async()=>{}},5);
 });
 
-test('library playback tickets reset media readiness before applying a new source seek', async () => {
+test('library seeks reuse the current ticket and a changed track resets media readiness', async () => {
   const bridge = mock();
-  let ticket = 0;
-  bridge.Playback = async () => ({result:{url:`/media/ticket-${++ticket}`,mime_type:'audio/wav'}});
+  const operate = bridge.Operate, opened = [], closed = [], verified = [];
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation === 'media.show') {
+      response.result.facts = {streams: [{codec_type:'audio',index:0}, {codec_type:'audio',index:1}]};
+    }
+    return response;
+  };
+  const open = async (...args) => {
+    opened.push(args);
+    return {result:{url:`/media/ticket-${opened.length}`,mime_type:'audio/wav'}};
+  };
+  bridge.Playback = open;
+  bridge.PlaybackTrack = open;
+  bridge.ClosePlayback = async url => { closed.push(url); return {result:{}}; };
+  bridge.VerifyPlayback = async url => { verified.push(url); return {result:{valid:true}}; };
   await mount(bridge);
-  await click('Open Committed speech');
-  await click('Seek 1250 ms');
-  const old = document.querySelector('audio');
-  Object.defineProperty(old, 'readyState', {value:1});
-  await act(async () => old.dispatchEvent(new Event('loadedmetadata', {bubbles:true})));
-  assert.equal(old.currentTime, 1.25);
-  await click('Seek 1250 ms');
-  const fresh = document.querySelector('audio');
   try {
-  assert.notEqual(fresh, old, 'a new ticket must not retain the old resource readiness');
-  assert.equal(fresh.readyState, 0);
-  assert.equal(fresh.currentTime, 0);
-  await act(async () => fresh.dispatchEvent(new Event('loadedmetadata', {bubbles:true})));
-  assert.equal(fresh.currentTime, 1.25);
+    await click('Open Committed speech');
+    await click('Seek 1250 ms');
+    const old = document.querySelector('audio');
+    Object.defineProperty(old, 'readyState', {value:1});
+    await act(async () => old.dispatchEvent(new Event('loadedmetadata', {bubbles:true})));
+    assert.equal(old.currentTime, 1.25);
+    old.currentTime = 2;
+    await click('Seek 1250 ms');
+    assert.equal(document.querySelector('audio'), old);
+    assert.equal(old.currentTime, 1.25);
+    assert.equal(opened.length, 1);
+    assert.deepEqual(verified, ['/media/ticket-1']);
+    assert.deepEqual(closed, []);
+
+    await fill('Playback audio track', '1');
+    await click('Seek 1250 ms');
+    const fresh = document.querySelector('audio');
+    assert.deepEqual(closed, ['/media/ticket-1']);
+    assert.deepEqual(opened[1], [mid, 1, 3, '5'.repeat(64), 1]);
+    assert.notEqual(fresh, old, 'a different track must prepare a fresh player');
+    assert.equal(fresh.readyState, 0);
+    assert.equal(fresh.currentTime, 0);
+    await act(async () => fresh.dispatchEvent(new Event('loadedmetadata', {bubbles:true})));
+    assert.equal(fresh.currentTime, 1.25);
   } finally { await unmount(); }
 });
 
@@ -1795,4 +1848,150 @@ test('qualification actions commit React state before the next control inspects 
   await act(()=>fixture.render(createElement(Fixture)));
   await act(()=>{qualificationAction(()=>container.querySelector('button').click());assert.equal(container.textContent,'Working');});
  } finally {await act(()=>fixture.unmount());container.remove();}
+});
+
+test('Ask retries durable work and plays current citations from both recordings', async () => {
+  const bridge = mock(), original = bridge.Operate;
+  const second = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const answerID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const provider = { enabled: true, route: 'local', adapter: 'ollama', contract_version: '1', endpoint: 'http://127.0.0.1:11434', model: 'fixture-model' };
+  const records = {
+    [mid]: { revision: 2, title: 'First recording', digest: '2'.repeat(64) },
+    [second]: { revision: 4, title: 'Second recording', digest: '4'.repeat(64) },
+  };
+  const claims = Object.entries(records).map(([id, entry], index) => ({
+    id: `claim-${index}`, text: `Statement ${index}`, support: 'supported',
+    citations: [{ evidence_id: `evidence-${index}`, quote: `Exact quotation ${index}`, reference: {
+      recording_id: id, recording_revision: String(index + 3), document_digest: String(index + 7).repeat(64),
+      source_digest: entry.digest, source: { start_us: index ? '5700000' : '2345678' },
+      ...(index ? { stream_index: 0 } : {}),
+    } }],
+  }));
+  let work, lostAdmission = true, stale = false;
+  bridge.Operate = async request => {
+    const response = await original(request);
+    switch (request.operation) {
+      case 'query.assistance-show': return { result: { configuration: provider } };
+      case 'answers.request':
+        work ??= { work_id: request.request_id, state: 'running', phase: 'retrieval' };
+        if (lostAdmission) {
+          lostAdmission = false;
+          return { error: { code: 'unavailable', message: 'Fixture lost the admission response.' } };
+        }
+        return { result: work };
+      case 'work.cancel':
+        work = { ...work, state: 'cancelled' };
+        return { result: work };
+      case 'answers.retry':
+        work = { work_id: request.request_id, state: 'succeeded', result: { accepted: true, answer_id: answerID } };
+        return { result: work };
+      case 'work.show': return { result: work };
+      case 'answers.show': return { result: {
+        accepted: true, freshness: stale ? 'stale' : 'current', answer: {
+          id: answerID, work_id: work.work_id, independent_families: 2, answer: { state: 'complete', claims },
+        },
+      } };
+      case 'media.show': return { result: records[request.item_id] };
+      default: return response;
+    }
+  };
+  const playback = async (...identity) => {
+    bridge.calls.push({ operation: 'citation-playback', identity });
+    return { result: { url: '/media/' + identity[0], mime_type: 'audio/wav' } };
+  };
+  bridge.Playback = playback;
+  bridge.PlaybackTrack = playback;
+  await mount(bridge);
+  try {
+    await click('Explore');
+    await click('Ask');
+    assert.match(field('Answer provider').textContent, /Local.*fixture-model/);
+    await fill('Question', 'What do both recordings say?');
+    await click('Ask question');
+    await click('Ask question');
+    const submits = bridge.calls.filter(call => call.operation === 'answers.request');
+    assert.equal(submits.length, 2);
+    assert.equal(submits[0].request_id, submits[1].request_id);
+    assert.deepEqual(submits[1].data.configuration.provider, provider);
+    assert.match(document.body.textContent, /Finding matching passages/);
+    await click('Library');
+    await click('Explore');
+    await click('Ask');
+    assert.match(document.body.textContent, /Finding matching passages/);
+    assert.equal(bridge.calls.filter(call => call.operation === 'answers.request').length, 2);
+    await click('Cancel answer');
+    assert.match(document.body.textContent, /Answer job cancelled/);
+    await click('Retry answer');
+    const retry = bridge.calls.find(call => call.operation === 'answers.retry');
+    assert.equal(retry.item_id, submits[0].request_id);
+    assert.notEqual(retry.request_id, retry.item_id);
+    assert.match(document.body.textContent, /Evidence from 2 source groups/);
+    assert.match(document.body.textContent, /Exact quotation 0.*Exact quotation 1/s);
+    await click('Find');
+    await click('Ask');
+    assert.match(document.body.textContent, /Exact quotation 0.*Exact quotation 1/s);
+    await click('Play First recording at 0:02');
+    const audio = document.querySelector('audio[aria-label="Answer source audio"]');
+    await act(async () => audio.dispatchEvent(new Event('loadedmetadata')));
+    assert.equal(audio.currentTime, 2.345678);
+    await click('Play Second recording at 0:05');
+    assert.deepEqual(bridge.calls.filter(call => call.operation === 'citation-playback').map(call => call.identity), [
+      [mid, 2, 3, '7'.repeat(64)], [second, 4, 4, '8'.repeat(64), 0],
+    ]);
+    stale = true;
+    await click('Refresh answer');
+    assert.match(document.body.textContent, /sources of this saved answer have changed/);
+    assert.equal(document.querySelector('audio[aria-label="Answer source audio"]'), null);
+    assert.equal([...document.querySelectorAll('button')].some(node => node.textContent === 'Play First recording at 0:02'), false);
+  } finally {
+    await unmount();
+  }
+});
+
+test('Originals pages through named copies, saves the chosen occurrence, and reports unavailable originals', async () => {
+  const bridge = mock(), original = bridge.Operate;
+  const legacy = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const first = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const second = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const destinations = ['', 'C:/fixture/saved.mp3'];
+  bridge.Choose = async kind => {
+    assert.equal(kind, 'original-output');
+    return destinations.shift();
+  };
+  bridge.Operate = async request => {
+    const response = await original(request);
+    if (request.operation === 'media.list') response.result.items.push({id: legacy, title: 'Legacy source'});
+    if (request.operation === 'media.show' && request.item_id === legacy) response.result = {id: legacy, title: 'Legacy source'};
+    if (request.operation === 'recordings.cues' && request.item_id === legacy) return {error: {code: 'not_found', message: 'No transcript'}};
+    if (request.operation === 'media.originals') {
+      if (request.item_id === legacy) return {result: {items: [], next_id: '', original_preservation: 'unavailable'}};
+      const after = request.data.after_id;
+      return {result: {
+        items: [after ? {id: second, filename: 'renamed.mp3', size_bytes: 420} :
+          {id: first, filename: 'first.mp3', size_bytes: 420, dates: {selected: {literal: '1999-05-06'}}}],
+        next_id: after ? '' : first, original_preservation: 'available',
+      }};
+    }
+    if (request.operation === 'media.export-original') return {result: {destination: request.data.destination}};
+    return response;
+  };
+  await mount(bridge);
+  try {
+    await click('Open Committed speech');
+    await click('Show original files');
+    assert.match(document.body.textContent, /first\.mp3.*1999-05-06/s);
+    await click('More original files');
+    await click('Save renamed.mp3 as');
+    assert.equal(bridge.calls.some(call => call.operation === 'media.export-original'), false);
+    await click('Save renamed.mp3 as');
+    const saved = bridge.calls.find(call => call.operation === 'media.export-original');
+    assert.equal(saved.item_id, second);
+    assert.deepEqual(saved.data, {destination: 'C:/fixture/saved.mp3'});
+    assert.match(document.body.textContent, /Saved renamed\.mp3 to C:\/fixture\/saved\.mp3/);
+    await click('Open Legacy source');
+    await click('Show original files');
+    assert.match(document.body.textContent, /No exact original is available/);
+  } finally {
+    await unmount();
+  }
 });

@@ -2,13 +2,11 @@
 package desktop
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/shruggietech/insonic/internal/assistance"
-	"github.com/shruggietech/insonic/internal/models"
-	"github.com/shruggietech/insonic/internal/qualificationtiming"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -17,11 +15,17 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shruggietech/insonic/internal/answers"
 	"github.com/shruggietech/insonic/internal/app"
+	"github.com/shruggietech/insonic/internal/assistance"
+	"github.com/shruggietech/insonic/internal/backup"
+	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"github.com/shruggietech/insonic/internal/library"
+	"github.com/shruggietech/insonic/internal/models"
 	"github.com/shruggietech/insonic/internal/packageenv"
 	"github.com/shruggietech/insonic/internal/processing"
+	"github.com/shruggietech/insonic/internal/qualificationtiming"
 	"github.com/shruggietech/insonic/internal/subtitles"
 	"github.com/shruggietech/insonic/internal/workspace"
 )
@@ -78,10 +82,40 @@ func QualificationStartsHidden(smoke bool) bool { return smoke }
 // native-webview qualification process. Ordinary desktop sessions return none.
 func (b *Bridge) NativeQualificationData() contracts.Response {
 	b.mu.RLock()
-	defer b.mu.RUnlock()
 	// Wails serializes after this method releases the lock. The top-level
 	// observation map changes during help dispatch; fixture inputs are immutable.
-	return contracts.Response{Kind: "runtime-response", Version: contracts.Version, Result: maps.Clone(b.qualification)}
+	data := maps.Clone(b.qualification)
+	b.mu.RUnlock()
+	if output, ok := data["original_output"].(string); ok {
+		if original, err := os.ReadFile(output); err == nil {
+			digest := sha256.Sum256(original)
+			data["exported_original_verified"] = hex.EncodeToString(digest[:]) == data["original_sha256"] && len(original) == data["original_size"]
+		}
+	}
+	return contracts.Response{Kind: "runtime-response", Version: contracts.Version, Result: data}
+}
+
+// QualificationAnswer quotes the actual evidence passed through the normal
+// synthesis contract. The disposable native journey makes no model request.
+func QualificationAnswer(_ context.Context, in assistance.Request, _ assistance.Config) (assistance.Generated, error) {
+	var input answers.SynthesisRequest
+	if err := json.Unmarshal(in.Context, &input); err != nil {
+		return assistance.Generated{}, err
+	}
+	seen := make(map[string]bool)
+	envelope := answers.Envelope{Version: contracts.Version, PackageID: input.PackageID, State: "partial"}
+	for _, item := range input.Evidence {
+		if seen[item.Family] {
+			continue
+		}
+		seen[item.Family] = true
+		envelope.Claims = append(envelope.Claims, answers.Claim{ID: fmt.Sprintf("fixture-%d", len(seen)), Kind: "quote", Text: item.Text, Support: "supported", Citations: []answers.Citation{{EvidenceID: item.ID, Reference: item.Reference, Quote: item.Text}}})
+	}
+	if len(envelope.Claims) != 2 {
+		return assistance.Generated{}, contracts.Fail("operation_failed")
+	}
+	raw, err := json.Marshal(envelope)
+	return assistance.Generated{Raw: raw, ObservedRoute: "local"}, err
 }
 
 // QualificationStep emits bounded fixture-only progress, never paths or values.
@@ -161,7 +195,21 @@ func PrepareWebviewQualification(b *Bridge) error {
 	if err != nil {
 		return err
 	}
-	fixtures := map[string]any{"audio_path": filepath.Join(root, "speech.flac"), "video_path": filepath.Join(root, "sintel-dialogue.mkv"), "subtitle_path": filepath.Join(root, "speech.srt"), "fixture_directory": root}
+	audio := filepath.Join(root, "speech.flac")
+	video := filepath.Join(root, "sintel-dialogue.mkv")
+	audioSubtitles := filepath.Join(root, "speech.srt")
+	videoSubtitles := filepath.Join(root, "sintel.srt")
+	duplicate := filepath.Join(b.Workspace.Root, "qualification-renamed.flac")
+	original, err := os.ReadFile(audio)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(duplicate, original, 0600); err != nil {
+		return err
+	}
+	originalHash := sha256.Sum256(original)
+	fixtures := map[string]any{"audio_path": audio, "video_path": video, "subtitle_path": audioSubtitles,
+		"fixture_directory": root, "original_sha256": hex.EncodeToString(originalHash[:]), "original_size": len(original)}
 	call := func(operation, item string, data any) contracts.Response {
 		var raw json.RawMessage
 		if data != nil {
@@ -175,7 +223,11 @@ func PrepareWebviewQualification(b *Bridge) error {
 		}
 		return response
 	}
-	input := library.ImportRequest{Kind: "import-manifest", Version: contracts.Version, Items: []library.Item{{Source: fixtures["audio_path"].(string), Subtitle: fixtures["subtitle_path"].(string), Title: "Qualification audio", NewEntry: true}, {Source: fixtures["video_path"].(string), Title: "Qualification video", NewEntry: true}}}
+	input := library.ImportRequest{Kind: "import-manifest", Version: contracts.Version, Items: []library.Item{
+		{Source: audio, Subtitle: audioSubtitles, Title: "Qualification audio", NewEntry: true},
+		{Source: video, Subtitle: videoSubtitles, Title: "Qualification video", NewEntry: true},
+		{Source: duplicate},
+	}}
 	admission := call("media.import", "", input)
 	if admission.Error != nil {
 		return admission.Error
@@ -214,13 +266,48 @@ func PrepareWebviewQualification(b *Bridge) error {
 	var imported struct {
 		Items []library.ItemResult `json:"items"`
 	}
-	if json.Unmarshal(raw, &imported) != nil || len(imported.Items) != 2 || !contracts.ValidID(imported.Items[0].MediaID) || !contracts.ValidID(imported.Items[1].MediaID) {
+	if json.Unmarshal(raw, &imported) != nil || len(imported.Items) != 3 || !contracts.ValidID(imported.Items[0].MediaID) || !contracts.ValidID(imported.Items[1].MediaID) ||
+		imported.Items[0].MediaID == imported.Items[1].MediaID || imported.Items[0].MediaID != imported.Items[2].MediaID {
 		return contracts.Fail("operation_failed")
 	}
 	audioID := imported.Items[0].MediaID
-	assembled := call("recordings.assemble", audioID, app.AssemblyInput{SubtitleFormat: "srt", Turns: []processing.Turn{{Label: "qualification voice", StartUS: 0, EndUS: 1_000_000}}})
-	if assembled.Error != nil {
-		return assembled.Error
+	videoID := imported.Items[1].MediaID
+	for _, id := range []string{audioID, videoID} {
+		assembled := call("recordings.assemble", id, app.AssemblyInput{SubtitleFormat: "srt", Turns: []processing.Turn{{Label: "qualification voice", StartUS: 0, EndUS: 3_000_000}}})
+		if assembled.Error != nil {
+			return assembled.Error
+		}
+	}
+	current := call("recordings.show", audioID, nil)
+	if current.Error != nil {
+		return current.Error
+	}
+	raw, _ = json.Marshal(current.Result)
+	var show struct {
+		Recording struct {
+			Revision int64  `json:"revision"`
+			Digest   string `json:"document_digest"`
+			Document struct {
+				Cues []struct {
+					Speakers []struct {
+						ID string `json:"speaker_id"`
+					} `json:"speaker_attributions"`
+				} `json:"cues"`
+			} `json:"document"`
+		} `json:"recording"`
+	}
+	if json.Unmarshal(raw, &show) != nil || len(show.Recording.Document.Cues) == 0 || len(show.Recording.Document.Cues[0].Speakers) != 1 {
+		return contracts.Fail("operation_failed")
+	}
+	speakerID := contracts.ID()
+	speaker := call("speakers.set", speakerID, map[string]any{"expected_revision": 0, "speaker": map[string]any{"id": speakerID, "name": "Qualification narrator", "state": "active"}, "aliases": []any{}})
+	if speaker.Error != nil {
+		return speaker.Error
+	}
+	matched := call("recordings.map-speaker", audioID, map[string]any{"revision": show.Recording.Revision, "mapping_revision": 0, "document_digest": show.Recording.Digest,
+		"local_speaker_id": show.Recording.Document.Cues[0].Speakers[0].ID, "speaker_id": speakerID})
+	if matched.Error != nil {
+		return matched.Error
 	}
 	cfg := assistance.DefaultConfig()
 	cfg.Enabled = true
@@ -230,8 +317,22 @@ func PrepareWebviewQualification(b *Bridge) error {
 	if configured.Error != nil {
 		return configured.Error
 	}
+	processingID := contracts.ID()
+	// The native smoke can follow a durable processing outcome even in CI.
+	// This fixture election has no engine and reaches no non-loopback route.
+	stage := map[string]any{"adapter": "insonic-http", "contract_version": "1", "mode": "hosted",
+		"endpoint": "http://127.0.0.1:1/fixture", "remote_model": "qualification-no-inference", "capabilities": []string{"transcription", "diarization"}}
+	processingPreset := call("pipelines.set", processingID, map[string]any{"expected_revision": 0, "pipeline": map[string]any{
+		"id": processingID, "name": "Qualification processing job", "preset": "connected",
+		"configuration": map[string]any{"recognition": stage, "diarization": stage},
+	}})
+	if processingPreset.Error != nil {
+		return processingPreset.Error
+	}
 	fixtures["audio_id"] = audioID
-	fixtures["video_id"] = imported.Items[1].MediaID
+	fixtures["video_id"] = videoID
+	fixtures["find_speaker_id"] = speakerID
+	fixtures["processing_pipeline_id"] = processingID
 	modelManifest := qualificationModelManifest()
 	fixtures["model_manifest"] = modelManifest
 	fixtures["model_id"] = models.InstallationID(modelManifest)
@@ -241,4 +342,73 @@ func PrepareWebviewQualification(b *Bridge) error {
 	b.qualificationProgress = newQualificationProgress("gui", os.Stderr, time.Now)
 	b.mu.Unlock()
 	return nil
+}
+
+// RestoreWebviewQualification runs maintenance after the seed runtime exits.
+// The hidden WebView opens the recovered library with the installed bridge.
+func RestoreWebviewQualification(ctx context.Context, b *Bridge, directory string) (*workspace.Workspace, error) {
+	source := b.Workspace
+	bundle := filepath.Join(directory, "bundle")
+	store, err := catalog.OpenWorkspace(ctx, source, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := backup.Create(ctx, source, store, nil, backup.CreateOptions{ID: contracts.ID(), Directory: bundle, Mode: "self-contained"})
+	store.Close()
+	if err != nil {
+		return nil, err
+	}
+	target, err := workspace.Init(filepath.Join(directory, "restored"), "Restored WebView qualification")
+	if err != nil {
+		return nil, err
+	}
+	restored, err := backup.RestoreWorkspace(ctx, target, nil, bundle)
+	if err != nil {
+		return nil, err
+	}
+	if restored.Digest != manifest.Digest || restored.Dependency != "none" {
+		return nil, contracts.Fail("operation_failed")
+	}
+	if err := ConfigureQualificationTools(target); err != nil {
+		return nil, err
+	}
+	if err := addQualificationLegacy(ctx, target); err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	b.Workspace = target
+	b.qualification["restored_fixture"] = true
+	b.qualification["original_output"] = filepath.Join(directory, "exported-original.flac")
+	b.mu.Unlock()
+	return target, nil
+}
+
+// Only this intentionally old-shaped entry lacks retained original evidence.
+// It is added to the owned restore after the self-contained copy is verified.
+func addQualificationLegacy(ctx context.Context, target *workspace.Workspace) error {
+	store, err := catalog.OpenWorkspace(ctx, target, nil, false)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	work, err := store.EnqueueWork(ctx, contracts.ID(), "media.import", json.RawMessage(`{"source":"legacy-fixture"}`))
+	if err != nil {
+		return err
+	}
+	ttl := qualificationtiming.Duration("durable_work_seconds")
+	claim, err := store.ClaimWork(ctx, work.ID, contracts.ID(), ttl)
+	if err != nil {
+		return err
+	}
+	digest := sha256.Sum256([]byte("legacy fixture media"))
+	_, err = store.CommitLibrary(ctx, claim, catalog.LibraryEntry{
+		ID: contracts.ID(), AssetID: contracts.ID(), Title: "Qualification legacy", Class: "audio", Mode: "reference",
+		SourceLocator: "legacy-fixture.flac", Digest: hex.EncodeToString(digest[:]), Size: 20, Facts: json.RawMessage(`{}`),
+		Metadata: json.RawMessage(`{"capture_state":"failed"}`), Dates: json.RawMessage(`[]`), ReportPublicationIDs: json.RawMessage(`[]`),
+	})
+	if err != nil {
+		return err
+	}
+	_, err = store.CheckpointWork(ctx, claim, "fixture", "succeeded", json.RawMessage(`{}`), ttl)
+	return err
 }

@@ -203,9 +203,92 @@ async function qualifyJourney(
   };
   const flags: Obj = {};
   desktopDensityGeometry();
-  const initialJobs=await call('work.list','',{limit:100});const initialImportIDs=new Set(initialJobs.items.filter((j:Obj)=>j.kind==='media.import').map((j:Obj)=>j.work_id??j.id));
   stage('Wait for mounted Library initialization');
   await idle();
+  if (fixtures.restored_fixture !== true) throw new Error('The native journey did not open the restored fixture.');
+  const decodeAt = async (selector: string, seconds: number) => {
+    const playback = () => document.querySelector<HTMLMediaElement>(selector);
+    await wait(() => {
+      const media = playback();
+      if (media?.error) throw new Error(`Source decode rejected: ${mediaDiagnostics(media)}.`);
+      return !!media && media.readyState >= 1 && Math.abs(media.currentTime - seconds) < 0.05;
+    }, () => `Source clock did not resolve: ${mediaDiagnostics(playback())}.`, timing.playback_seconds * 1000);
+    const media = playback()!;
+    media.muted = true;
+    media.scrollIntoView({block: 'center'});
+    await qualificationPlay(media);
+    await wait(() => media.currentTime > seconds + 0.05, 'Source playback did not decode.', timing.playback_seconds * 1000);
+    media.pause();
+    return media;
+  };
+  await qualificationProgress(bridge, 'daily-find');
+  await click('Explore');
+  await click('Find');
+  await fill('Search phrase', 'birch canoe');
+  await fill('Known speaker', fixtures.find_speaker_id);
+  await click('Search passages');
+  const passages = [...document.querySelectorAll('table')].find(table => table.caption?.textContent === 'Matching passages');
+  if (!passages?.textContent?.includes('Qualification narrator') || !passages.textContent.includes('Qualification audio'))
+    throw new Error('Find did not return the known speaker, phrase and original recording.');
+  await click('Play passage');
+  const match = await decodeAt('audio[aria-label="Matching recording audio"]', 0);
+  const matchURL = match.currentSrc;
+  await click('Play passage');
+  await wait(() => document.querySelector('audio[aria-label="Matching recording audio"]') === match &&
+    match.currentSrc === matchURL && Math.abs(match.currentTime) < 0.05, 'Repeated seek did not reuse the same verified player.');
+  flags.ui_daily_find = 'passed';
+
+  await qualificationProgress(bridge, 'daily-answer');
+  await click('Ask');
+  await fill('Question', 'What did the recordings say about the birch canoe and searching for someone?');
+  await click('Ask question');
+  await wait(() => document.body.textContent?.includes('Evidence from 2 source groups') === true,
+    'Ask did not report the two independent source groups.');
+  const work = (await call('work.list', '', {limit: 100})).items.find((item: Obj) => item.kind === 'answers.request');
+  if (!work?.work_id && !work?.id) throw new Error('The answer job is missing from durable work.');
+  const accepted = await call('work.show', work.work_id ?? work.id);
+  const answer = await call('answers.show', accepted.result.answer_id);
+  const citations = answer.answer.answer.claims.flatMap((claim: Obj) => claim.citations ?? []);
+  const expectedSources = new Map([[fixtures.audio_id, 'Qualification audio'], [fixtures.video_id, 'Qualification video']]);
+  if (!answer.accepted || answer.freshness !== 'current' || answer.answer.independent_families !== 2 ||
+    citations.length !== expectedSources.size || new Set(citations.map((citation: Obj) => citation.reference.recording_id)).size !== 2)
+    throw new Error('The accepted local answer did not retain exactly two distinct citations.');
+  let previousSource: HTMLMediaElement | undefined;
+  for (const citation of citations) {
+    const title = expectedSources.get(citation.reference.recording_id);
+    if (!title) throw new Error('An exact-copy alias contributed independent answer evidence.');
+    const start = Number(citation.reference.source.start_us) / 1_000_000;
+    const whole = Math.floor(start);
+    const time = `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+    await click(`Play ${title} at ${time}`);
+    const played = await decodeAt('[aria-label="Answer source audio"], [aria-label="Answer source video"]', start);
+    if (played === previousSource) throw new Error('Distinct citations reused one source player.');
+    previousSource = played;
+  }
+  await call('recordings.assemble', fixtures.audio_id, {subtitle_format: 'srt',
+    turns: [{label: 'qualification corrected voice', start_us: 0, end_us: 3_000_000}]});
+  await click('Refresh answer');
+  await wait(() => document.body.textContent?.includes('The sources of this saved answer have changed.') === true &&
+    ![...document.querySelectorAll('button')].some(b => b.textContent?.startsWith('Play Qualification ')),
+  'Ask still offered playback after its source changed.');
+  flags.ui_daily_answer = 'passed';
+
+  await qualificationProgress(bridge, 'daily-originals');
+  await click('Library');
+  await click('Open Qualification audio');
+  await click('Show original files');
+  await wait(() => document.body.textContent?.includes('speech.flac') === true &&
+    document.body.textContent?.includes('qualification-renamed.flac') === true, 'The restored original and its renamed occurrence did not render.');
+  await click('Save qualification-renamed.flac as');
+  await wait(async () => result(await bridge.NativeQualificationData!()).exported_original_verified === true,
+    'The desktop save did not produce the expected original bytes.');
+  await click('Open Qualification legacy');
+  await click('Show original files');
+  await wait(() => document.body.textContent?.includes('No exact original is available for this recording.') === true,
+    'The legacy recording did not disclose that its exact original is unavailable.');
+  flags.ui_daily_originals = 'passed';
+
+  const initialJobs=await call('work.list','',{limit:100});const initialImportIDs=new Set(initialJobs.items.filter((j:Obj)=>j.kind==='media.import').map((j:Obj)=>j.work_id??j.id));
   await qualificationProgress(bridge, 'import-presets');
   await click('Import presets');await fill('Preset name','Qualification import');await fill('Preset timezone','UTC');await click('Create preset');
   const savedPresets=await call('import-presets.list','',{limit:100});const savedPreset=savedPresets.items.find((p:Obj)=>p.name==='Qualification import');
@@ -251,8 +334,10 @@ async function qualifyJourney(
         throw new Error(`Media import fixture terminated: ${importState}`);
       return imports.length > 0 && imports.every((j: Obj) => j.state === 'succeeded');
     }, () => `Media import fixture did not succeed: ${importState}`);
-    await click('Refresh library');
-    await click(`Open Desktop qualification ${kind}`);
+    await qualificationProgress(bridge, 'daily-import-outcome');
+    await wait(() => document.querySelector('[aria-label="Import progress"]')?.textContent?.includes('Original verified') === true,
+      'Import progress did not disclose the verified original.');
+    await click('Open recording');
     desktopDensityGeometry();
     await qualificationProgress(bridge, `${kind}-playback`);
     await click('Play recording audio');
@@ -352,7 +437,36 @@ async function qualifyJourney(
     }
   }
   flags.ui_library_import = 'passed';
+  await click('Open import job');
+  if (!document.body.textContent?.includes('media.import')) throw new Error('The import outcome did not open the durable import job.');
   const importJobs=await call('work.list','',{limit:100});for(const j of importJobs.items.filter((j:Obj)=>j.kind==='media.import'&&!initialImportIDs.has(j.work_id??j.id))){const shown=await call('work.show',j.id??j.work_id);if(!shown.result?.items?.every((i:Obj)=>i.selection?.preset_id===savedPreset.id&&i.selection.options.timezone==='Europe/London'))throw new Error('Mounted import preset selection missing: '+JSON.stringify({work:j.work_id??j.id,keys:Object.keys(shown),result:shown.result,expected:savedPreset.id}));}
+  await click('Import presets');
+  await click('Edit Qualification import');
+  await fill('Import processing pipeline', fixtures.processing_pipeline_id);
+  await click('Save preset');
+  await click('Library');
+  await fill('Saved import preset', savedPreset.id);
+  const createDistinct = document.getElementById(distinctLabel?.htmlFor ?? '') ?? [...document.querySelectorAll('label')]
+    .find(label => label.textContent === 'Create a distinct library entry for this source')?.control;
+  if (createDistinct instanceof HTMLInputElement && !createDistinct.checked) {
+    qualificationAction(() => createDistinct.click());
+    await idle();
+  }
+  await fill('Media path or URL', fixtures.audio_path);
+  await fill('Transcript path or URL', fixtures.subtitle_path);
+  await fill('Title', 'Desktop qualification processing');
+  await click('Import');
+  await click('Open processing job');
+  const importsAfter = await call('work.list', '', {limit: 100});
+  const priorImports = new Set(importJobs.items.map((item: Obj) => item.work_id ?? item.id));
+  const pendingImport = importsAfter.items.find((item: Obj) => item.kind === 'media.import' && !priorImports.has(item.work_id ?? item.id));
+  if (!pendingImport) throw new Error('The elected import result is unavailable.');
+  const resultPage = await call('work.results', pendingImport.work_id ?? pendingImport.id, {limit: 25});
+  const childID = resultPage.items[0]?.queued_job_ids?.[0];
+  if (!childID) throw new Error('The saved local fixture did not queue a processing child.');
+  await wait(() => document.body.textContent?.includes('Job details') === true && document.body.textContent.includes(childID),
+    'The import result did not open the exact durable processing job.');
+  flags.ui_daily_import_outcome = 'passed';
   await click('Import presets');await click('Edit Qualification import');await click('Delete preset');const remaining=await call('import-presets.list','',{limit:100});if(remaining.items.some((p:Obj)=>p.id===savedPreset.id))throw new Error('Mounted preset deletion failed.');
   await click('Library');
   await qualificationProgress(bridge, 'terms');
