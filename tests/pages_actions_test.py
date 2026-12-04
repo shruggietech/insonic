@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import public_verification_test as public_fixture
 
@@ -193,11 +193,12 @@ class PagesActionsTest(unittest.TestCase):
     def retrieve_documentation(self, remote):
         output = self.directory / 'retrieved'
         output.mkdir()
+        assets_api = Mock(spec=actions.release.GitHub, wraps=remote)
         with patch.object(actions.release, 'versions', return_value=VERSION), patch.object(
                 actions.release, 'exact_source') as source, patch.object(actions.release, 'trusted_history') as trusted:
-            result = actions.published_documentation(self.directory, REVISION, output, remote, remote, fetch=remote.fetch)
+            result = actions.published_documentation(self.directory, REVISION, output, remote, assets_api, fetch=remote.fetch)
             source.assert_called_once_with(REVISION, self.directory, tag='v' + VERSION)
-            trusted.assert_called_once_with(REVISION, remote)
+            trusted.assert_called_once_with(REVISION, assets_api)
             return result
 
     def test_retrieves_only_documentation_and_rechecks_all_published_metadata(self):

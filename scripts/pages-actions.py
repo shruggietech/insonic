@@ -141,7 +141,7 @@ def published_documentation(source_root, revision, output, api, assets_api, *, f
     """Retrieve the exact published docs without downloading the product packages."""
     version = release.versions(source_root)
     release.exact_source(revision, source_root, tag='v' + version)
-    release.trusted_history(revision, api)
+    release.trusted_history(revision, assets_api)
     metadata = {}
 
     def fetch_metadata(url):
