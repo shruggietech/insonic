@@ -33,3 +33,34 @@ evidence is in [S080 verification](../080-working-archive/verification.md).
   export and an unavailable legacy original. It confirmed a normal import
   could link to its dependent processing job. Native WebView and elected
   local-model results are recorded against their exact package in the PR.
+
+The original S082 desktop passed both elected CI paths at `345daeda` and
+merged at `7f725cc1`. The [PR verification record](https://github.com/shruggietech/insonic/pull/274#issuecomment-7399386438)
+links the real local model, resumed CUDA job, installed desktop checks,
+verified package files and exact build identities.
+
+## v1.5.0 follow-up
+
+- The site and package version metadata, contracts and new documentation
+  identify v1.5.0. Published v1.4.0 documentation, screenshots and schemas
+  match the base revision. The new site and offline exports validated 349
+  documentation pages. The desktop frontend passed 115 tests and its type
+  check. The full Go suite, Windows desktop Go tests and Go vet passed.
+- The released Windows v1.4.0 CLI created the disposable predecessor
+  library, including a timed known-speaker cue, saved settings and a
+  64,044-byte exact original. The v1.5.0 compatibility exercise uses that
+  library. Native UI package qualification uses its own restored fixture.
+- The retained original v1.4.0 documentation archive staged through the
+  Actions Pages path with a simulated destination. It retained 1,515
+  historical documentation paths, all 277 immutable schema files, and 80
+  generated legacy aliases. Staged byte readback matched all 2,646 URL
+  mappings. The live cutover and its exact public readback follow merge.
+- A rendered v1.5.0 static export with fixture publication identity also
+  passed the compatibility projection and simulated byte readback. The
+  input fit the 128 MiB archive policy. The 287 generated aliases brought
+  the staged payload to 149,129,819 bytes within the separate 160 MiB limit.
+  The verifier matched 3,076 URL mappings and the historical schema digests.
+- The consolidated dependency proposals retain the pinned Wails and
+  WebView2 source checksums. Local module integrity and Windows override
+  provenance checks passed. The four originating PRs remain open pending
+  owner merge of their reviewed replacement.

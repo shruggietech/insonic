@@ -57,3 +57,41 @@
 Use the existing SQLite and configured storage profiles and CLI-first
 contracts. Broader acoustic deduplication, pipeline model retuning, hosted
 frontier processing, and archive migration are outside the approved slice.
+
+## Release follow-up
+
+**Approved** 2026-12-04. This extends S082 after its desktop implementation
+merged in [PR #274](https://github.com/shruggietech/insonic/pull/274).
+[Follow-up issue #275](https://github.com/shruggietech/insonic/issues/275)
+tracks the release preparation and transition.
+
+### User outcomes
+
+1. Install v1.5.0, open an existing v1.4.0 library, and use Find, Ask,
+   playback, and original export. Follow a new import through processing.
+2. Keep the public website and historical documentation and schema links
+   available while moving publication to a workflow on `main`.
+3. Return the repository to one standing branch between deliberate work.
+   Continue receiving dependency security alerts.
+
+### Requirements and acceptance
+
+- **FR-007 / SC-005** The release preparation synchronizes executable,
+  package, documentation, and schema versions. Qualify Windows and Linux
+  packages through existing lanes. Reopen a disposable v1.4.0 library
+  through the new shared runtime and retain its accepted data and exact
+  original. Exercise the S082 UI path through the maintained packaged
+  desktop qualification. Keep published version snapshots intact.
+- **FR-008 / SC-006** Use exact verified release or website exports and
+  deploy from trusted `main`. Keep the domain, HTTPS, historical routes,
+  schema bytes, and exact published asset verification. Failed qualification
+  or deployment leaves evidence for diagnosis and permits recovery. Retire
+  `gh-pages` only after the new deployment and historical URL parity pass.
+- **FR-009 / SC-007** Keep routine dependency changes in deliberate batches.
+  Account for the four current update PRs, verify elected updates on the
+  current base, and retire their heads after disposition. Keep security
+  alerts active and apply the existing review and merge process.
+- **FR-010 / SC-008** Use owned fixtures and retained recovery evidence.
+  Stop with the reviewed, green PR for the owner's squash merge. Official
+  release, live Pages cutover, and retirement of serving refs follow the
+  merge. The live S4 archive and backup are outside this slice's work.

@@ -1,0 +1,146 @@
+name: Pages artifact publication
+on:
+  workflow_call:
+    inputs:
+      revision:
+        required: true
+        type: string
+      source:
+        required: true
+        type: string
+      bootstrap:
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: pages-publication
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.source == 'release' || inputs.source == 'website')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      actions: read
+      pages: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_REVISION: ${{ inputs.revision }}
+      PAGES_BOOTSTRAP: ${{ inputs.bootstrap }}
+    steps:
+      - name: Check out trusted main tooling from this dispatch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the configured Actions Pages destination
+        run: python scripts/pages-actions.py preflight
+      - name: Verify trusted release source ancestry
+        if: inputs.source == 'release'
+        run: python scripts/release.py trusted --revision "$SOURCE_REVISION"
+      - name: Check out the elected release as data
+        if: inputs.source == 'release'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.revision }}
+          path: build/pages/source
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check original published assets and stage verified documentation
+        if: inputs.source == 'release'
+        run: |
+          python scripts/release.py published --source-root build/pages/source --revision "$SOURCE_REVISION" --output build/pages/candidate
+          bootstrap=()
+          if [ "$PAGES_BOOTSTRAP" = 'true' ]; then bootstrap=(--bootstrap); fi
+          python scripts/pages-actions.py stage-release --source-root build/pages/source --candidate build/pages/candidate --directory build/pages/public --output build/pages/attempt.json "${bootstrap[@]}"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: inputs.source == 'website'
+        with:
+          digest-mismatch: error
+          skip-decompress: false
+          name: website-export-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/pages/website
+      - name: Stage the same-run qualified website export
+        if: inputs.source == 'website'
+        run: python scripts/pages-actions.py stage-website --archive build/pages/website/documentation.tar.gz --receipt build/pages/website/website.json --directory build/pages/public --output build/pages/attempt.json
+      - name: Retain staged deployment identity and expected inventory
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          archive: true
+          name: pages-attempt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/pages/attempt.json
+            build/pages/public/pages-publication.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload only the verified static directory
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          name: insonic-pages-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/pages/public
+  deploy:
+    name: Deploy Pages artifact
+    needs: stage
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: insonic-pages-${{ github.run_id }}-${{ github.run_attempt }}
+  verify:
+    needs: deploy
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      actions: read
+      pages: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          digest-mismatch: error
+          skip-decompress: false
+          name: pages-attempt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/pages/attempt
+      - name: Read back the selected deployment, historical paths and package links
+        run: python scripts/pages-actions.py verify --receipt build/pages/attempt/public/pages-publication.json --output build/pages/live.json
+      - run: python scripts/bootstrap-actions.py setup-node --output build/actions/setup-node
+      - uses: ./build/actions/setup-node
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Capture eight live landing layouts
+        run: node scripts/check-live-site-ui.mjs --receipt build/pages/live.json --output build/pages/live-ui --browser /usr/bin/google-chrome
+      - name: Confirm the same deployment after browser verification
+        run: python scripts/pages-actions.py completion --receipt build/pages/attempt/public/pages-publication.json
+      - name: Retain run-specific live evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          archive: true
+          name: pages-verification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/pages/live.json
+            build/pages/live-ui
+          if-no-files-found: warn
+          retention-days: 14

@@ -11,14 +11,18 @@ on:
         default: false
         type: boolean
       promote_docs:
-        description: Promote documentation using INSONIC_DOCUMENTATION_DEPLOYMENT_JSON repository variable after publication
+        description: Promote verified documentation after publication, or promote an existing exact release
         default: false
         type: boolean
       documentation-transport:
-        description: Explicit documentation destination (existing Pages or configured generic host)
+        description: Explicit documentation destination (GitHub Actions Pages or configured generic host)
         default: pages
         type: choice
         options: [ pages, generic ]
+      pages-bootstrap:
+        description: First Actions deployment only, while the known legacy v1.4.0 site is live
+        default: false
+        type: boolean
       highlights:
         description: Brief release highlights (publication only, at most 180 words)
         default: ''
@@ -353,48 +357,20 @@ jobs:
           persist-credentials: false
       - name: Verify trusted main source ancestry
         run: python scripts/release.py trusted --revision "$SOURCE_REVISION"
-      - name: Verify existing Pages destination without changing configuration
-        run: python scripts/release.py pages-preflight
+      - name: Verify the Actions Pages destination without changing configuration
+        run: python scripts/pages-actions.py preflight
   promote-pages:
-    concurrency:
-      group: pages-publication
-      cancel-in-progress: false
     if: always() && github.ref == 'refs/heads/main' && inputs.promote_docs && inputs.documentation-transport == 'pages' && needs.pages-preflight.result == 'success' && (!inputs.publish || needs.publish.result == 'success')
     needs:
       - publish
       - pages-preflight
-    runs-on: ubuntu-24.04
-    timeout-minutes: 65
     permissions:
-      contents: write
-      pages: write
+      contents: read
       actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      SOURCE_REVISION: ${{ inputs.revision }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: main
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Verify trusted main tooling and source ancestry
-        run: python scripts/release.py trusted --revision "$SOURCE_REVISION"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ inputs.revision }}
-          path: build/release/source
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Retrieve original exact published assets
-        run: python scripts/release.py published --source-root build/release/source --revision "$SOURCE_REVISION" --output build/release/candidate
-      - name: Promote verified original documentation and verify exact Pages build
-        run: python scripts/release.py pages-promote --source-root build/release/source --candidate build/release/candidate --output build/release/pages-promotion.json
-      - name: Retain Pages attempt identity even on failure
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pages-promotion-${{ github.run_attempt }}
-          archive: true
-          path: build/release/pages-promotion.json
-          if-no-files-found: warn
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      source: release
+      revision: ${{ inputs.revision }}
+      bootstrap: ${{ inputs.pages-bootstrap }}

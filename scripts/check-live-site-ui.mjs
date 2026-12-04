@@ -76,6 +76,7 @@ export async function checkLiveSite({ receipt, output, executable = '/usr/bin/go
   const guard = setTimeout(() => { controller.abort(); if (server) void server.kill().catch(() => {}); }, milliseconds('docs_browser_seconds'));
   const report = { kind: 'live-website-browser-verification', method: 'bounded-live-response-rendering',
     site_revision: receipt.revision, release_revision: receipt.release_revision, pages_commit: receipt.pages_commit,
+    run_id: receipt.run_id, run_attempt: receipt.run_attempt,
     version: receipt.version, cases: [], resources: [], blocked_requests: 0, cleanup: {}, passed: false };
   const fetch = async url => {
     assert(selected.has(url), 'Browser resource is absent from the verified live inventory.');

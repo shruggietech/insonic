@@ -157,17 +157,22 @@ test('deployment routes separate Pages authority from generic host secrets', () 
   const preflight = workflow.jobs['pages-preflight'], promotion = workflow.jobs['promote-pages'];
   assert.equal(preflight.permissions.pages, 'read');
   assert.equal(promotion.permissions.pages, 'write');
-  assert.equal(promotion.permissions.contents, 'write');
+  assert.equal(promotion.permissions.contents, 'read');
   for (const job of [preflight, promotion]) {
     assert.equal(job.environment, undefined);
     assert.ok(job.if.includes("github.ref == 'refs/heads/main'"));
     assert.ok(job.if.includes("inputs.documentation-transport == 'pages'"));
     assert.ok(!JSON.stringify(job).includes('secrets.'));
-    assert.equal(job.steps[0].with.ref, 'main');
-    assert.equal(job.steps[0].with['persist-credentials'], false);
   }
-  assert.ok(promotion.steps.some(step => step.run?.includes('release.py published --source-root')));
-  assert.ok(promotion.steps.some(step => step.run?.includes('release.py pages-promote --source-root')));
+  assert.equal(preflight.steps[0].with.ref, 'main');
+  assert.equal(preflight.steps[0].with['persist-credentials'], false);
+  assert.ok(preflight.steps.some(step => step.run?.includes('pages-actions.py preflight')));
+  assert.equal(promotion.uses, './.github/workflows/pages.yml');
+  assert.equal(promotion.with.source, 'release');
+  const pages = parse(readFileSync(new URL('.github/workflows/pages.yml', source), 'utf8'));
+  const stage = pages.jobs.stage;
+  assert.ok(stage.steps.some(step => step.run?.includes('release.py published --source-root')));
+  assert.ok(stage.steps.some(step => step.run?.includes('pages-actions.py stage-release --source-root')));
   assert.ok(workflow.jobs.promote.if.includes("inputs.documentation-transport == 'generic'"));
 });
 
