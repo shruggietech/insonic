@@ -125,7 +125,7 @@ A separate generated import supplied an accepted Cueson document. The
 result retained all 16 cue IDs, text and timed payloads and reported
 supplied transcription. The import skipped recognition.
 
-## Pending long fixture evidence
+## Held-out fixture
 
 The first packaged candidate committed its first 180-second window and
 retained the checkpoint after cancellation and retry. It then rejected the
@@ -138,5 +138,125 @@ The deterministic worker suite tests the observed message and the retained
 turn timing. The corrected package will use a fresh job because processing
 jobs retain the identity of the worker they originally elected.
 
-The held-out long comparison and corrected packaged candidate acceptance
-are in progress.
+On the same 2,944,000 samples with CUDA and the same model pins, the fixed
+worker exited successfully with one JSON record, all 33 identical turns,
+and the incidental warning absent from the captured streams. The new
+[Windows CLI package job](https://github.com/shruggietech/insonic/actions/runs/47423550815/job/145360539730)
+emitted the verified portable archive at
+`d251bfe291280d31331304e38b7398c65d09d147` (same tree as PR head
+`3b60341d90f63e7fd1cbdc54e62634b5eae2bc4a`). Its SHA-256 is
+`a71abf052e5bf2d24fb084a77de023e011e431a40154c4e3089a54cd09365e20`.
+The packaged worker matched the real protocol probe's SHA-256,
+`ec0f170de59f2ff9a15e5d0470e3e3e6a7b1ff4859a888aa45eaba4263fd65a6`.
+The corrected package accepted the same supplied Cueson control again.
+On fresh long work, it reused the first checkpoint after another
+cancellation and committed the previously failing second window.
+
+### Corrected packaged workflow
+
+- All 11 local CUDA windows completed. The first committed at 82.063 s.
+  Cancel/retry preserved the durable work ID and the first window's digest
+  and owner generation. Submission to completion took 852.703 s including
+  retry. Worker sums were 378.097 s for recognition and 278.497 s for
+  diarization.
+- The normal CLI exported the byte-exact original and the exact native
+  Cueson document, plus a 28,001-byte SRT. Eleven intake observations and
+  the original occurrence identity matched before and after processing.
+  The 291 timed cues had valid source intervals.
+- All 120 authored turns had timed text. The transcript contained 120
+  literal errors in 3,030 words, 93 of 116 name anchors and 116 of 116
+  numeric anchors. Both intentional repetitions occurred at their original
+  turns. The quiet terminal number appeared once and the quiet name's
+  first name was spelled `Myra` instead of authored `Mira`.
+- The 30-minute seam phrase appeared once. The exact phrase search
+  resolved the source and playback decoded signal at 1,798.000 s within
+  the original authored 1,797.700–1,805.897 s turn.
+- There were 28 timed local labels and 22 dominant labels for two voices.
+  One label uniquely covered at least half of 100 of 120 turns. Across
+  cores, no raw labels linked 3,248 same-voice pairs or 3,255
+  different-voice pairs. Respectively 989 and 1,031 pairs lacked two
+  comparable majority labels. Using the existing mapping command, two
+  labels from separate cores resolved the same registered speaker.
+  Speaker-filtered searches played the intended cues at 36.880 s and
+  390.500 s.
+- The leading and interior digital silence controls had zero text
+  cues. The music-only interval had one wholly contained text cue
+  (1.40 s of overlap). The trailing digital-silence interval had four
+  wholly contained text cues (3.40 s of overlap).
+
+### Released Windows comparison
+
+The released CLI processed the same 1,980-second PCM with its default
+30-second recognition cores. It ran broad diarization first in seven
+300-second cores (251.328 s) and reused those source-clock assignments
+while generating new text. This separates the recognition comparison from
+the cost of running the second model at every default checkpoint. The
+released job preserved all 43 ready checkpoints at its last pause and
+completed all 66 after retry. Its 2,435.383 seconds of active recognition
+work exclude the intervals given to the candidate, and include preparation
+on retry. Recognition worker time summed to 1,742.059 seconds. The released
+original and native subtitle exports also verified.
+
+| Held-out measurement | Released 30-second recognition | Tuned packaged workflow |
+| --- | ---: | ---: |
+| Recognition worker time | 1,742.059 s | 378.097 s |
+| Literal word errors | 195 / 3,030 | 120 / 3,030 |
+| Name anchors in authored turns | 91 / 116 | 93 / 116 |
+| Numeric anchors in authored turns | 115 / 116 | 116 / 116 |
+| Authored turns with some timed text | 120 / 120 | 120 / 120 |
+| 30-minute boundary phrase | 1 | 1 |
+| Intentional repeated phrase | 1 at each turn | 1 at each turn |
+| Text cues wholly in music-only interval | 3 | 1 |
+| Text cues wholly in trailing digital silence | 1 | 4 |
+
+Both recognized the quiet count and used a different spelling for the
+quiet name. The tuned configuration improved total errors and important
+anchors on this fixture. Silence behavior includes a tradeoff. It reduced
+text within the music-only control from 3.88 s to 1.40 s and increased
+text within the trailing digital silence from 1.40 s to 3.40 s. The
+three-minute opt-in therefore retains an observable risk of extra text
+during long pauses. Across-core speaker results depend on the diarization
+core size. The broad released diarization is a separate observation and
+the paired continuity counts above describe the tuned package alone.
+
+### Held-out prototype and quiet controls
+
+Both earlier batch-64 recipes used the identical 33-minute PCM and
+completed on CUDA without lowering the chosen batch. The first ran
+whole-input recognition in 13.313 s. The second ran recognition in
+15.032 s using its two 1,800-second cores with five seconds of context.
+These times cover the direct recognition producers. The Windows CLI
+figures above include work such as verifying source and model files,
+checkpointing and accepting a current document.
+
+Both earlier recipes had 278 literal errors in 3,030 words, 93 of 116
+name anchors and 103 of 116 numeric anchors. Both missed timed coverage
+for one authored turn. Each found the 30-minute phrase once, with
+intersecting text extending across 1,765.890–1,855.500 s. Broad cues covered
+43.690 s of the music-only control and 20.350 s of interior digital
+silence. Both repeated the intentional phrase twice, with broad source
+intervals overlapping both occurrences.
+
+In the exact final mapped window (1,798–1,980 s), the direct sequential
+decoder reproduced the four wholly silent cues. Standard voice activity
+detection returned zero cues in the digital tail and kept both complete
+authored turns, the clipped boundary name and the quiet number. Both
+settings missed the authored quiet first-name spelling. With speech
+detection, authored turn time covered by text changed from 86.585% to
+85.719%, and the count cue began 300 milliseconds earlier. Direct elapsed
+time changed from 6.681 s to 4.917 s. This is a measured tradeoff between
+silence errors and alignment on a single tail with long silence. The
+elected preset uses the existing sequential decoder across source types.
+
+Three quiet turns cut from the held-out PCM at −35.083 dBFS also exercised
+nonzero gain. The unboosted and +12 dB sequential runs each had 4 literal
+errors in 71 words, preserved two of three name anchors, and kept all
+three numeric anchors and turns. Combining the same gain with speech
+detection gave 7 errors and lowered timed coverage from 97.883% to
+96.434% of authored turn time. The quiet name still had a spelling error.
+
+The recipe adopts the window size that improved end-to-end timing and
+recognition within the existing durable job behavior. The direct
+experiments show meaningful model-loading and batching costs, plus
+fixture-specific silence, alignment and quiet-text tradeoffs. Those
+engine settings remain separate from this recipe.
