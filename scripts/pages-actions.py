@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
 import time
 from urllib.parse import quote
 
@@ -135,6 +137,34 @@ def live_history(api, bootstrap, deadline, fetch):
     return baseline, entries
 
 
+def published_documentation(source_root, revision, output, api, assets_api, *, fetch=website.package_response):
+    """Retrieve the exact published docs without downloading the product packages."""
+    version = release.versions(source_root)
+    release.exact_source(revision, source_root, tag='v' + version)
+    release.trusted_history(revision, api)
+    metadata = {}
+
+    def fetch_metadata(url):
+        if url not in metadata:
+            metadata[url] = fetch(url)
+        return metadata[url]
+
+    product = website.published_product(api, version, fetch_metadata, include_documentation=True)
+    if product['release_revision'] != revision:
+        raise ValueError('Published Pages source differs from the selected release')
+    artifact = product['documentation']
+    if artifact['size_bytes'] > pages.STATIC_PAYLOAD_BYTES:
+        raise ValueError('Published Pages archive exceeds its compressed size limit')
+    archive = output / artifact['name']
+    assets_api.download_asset(artifact['id'], archive, artifact['size_bytes'], artifact['sha256'])
+    if release.file_entry(archive) != {key: artifact[key] for key in ('name', 'size_bytes', 'sha256')}:
+        raise ValueError('Downloaded Pages archive differs from the published release')
+    release.verify_documentation(archive, version, revision, require_release=True)
+    if website.published_product(api, version, fetch_metadata, include_documentation=True) != product:
+        raise ValueError('Published Pages authority changed during archive retrieval')
+    return archive, version, product
+
+
 def stage(archive, version, revision, product, api, identity, output, *, bootstrap=False, fetch=public.http.read):
     preflight(api)
     deadline = time.monotonic() + timing.SUBPROCESS_SECONDS
@@ -199,13 +229,15 @@ def main():
     parser.add_argument('command', choices=('preflight', 'stage-release', 'stage-website', 'verify', 'smoke', 'completion'))
     parser.add_argument('--archive', type=Path)
     parser.add_argument('--receipt', type=Path)
-    parser.add_argument('--candidate', type=Path)
     parser.add_argument('--source-root', type=Path)
+    parser.add_argument('--revision')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--directory', type=Path)
     parser.add_argument('--bootstrap', action='store_true')
     parser.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.bootstrap and args.command != 'stage-release':
+        parser.error('--bootstrap requires stage-release')
     if not args.worker:
         with website.processes.ProcessTree([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], '--worker'],
                                            cwd=website.ROOT, env=dict(os.environ)) as owned:
@@ -227,20 +259,21 @@ def main():
         attempt = pages.PromotionReceipt(args.output, {**identity, 'phase': 'qualifying', 'site': SITE})
         try:
             if args.command == 'stage-release':
-                value = release.promotion_authority(args.candidate, release.GitHub(token, read_only=True), source_root=args.source_root)
-                archive = args.candidate / 'documentation.tar.gz'
-                version, revision = value['version'], value['revision']
-                product = website.published_product(api, version)
-                if product['release_revision'] != revision:
-                    raise ValueError('Pages release package authority differs from the candidate')
+                with tempfile.TemporaryDirectory(prefix='pages-release-', dir=args.output.parent) as temporary:
+                    assets_api = release.GitHub(token, read_only=True)
+                    archive, version, product = published_documentation(args.source_root, args.revision,
+                                                                       Path(temporary), api, assets_api)
+                    attempt.record({'phase': 'staging', 'version': version, 'revision': args.revision,
+                                    'archive_sha256': product['documentation']['sha256']})
+                    raw = stage(archive, version, args.revision, product, api, identity,
+                                args.directory, bootstrap=args.bootstrap)
             else:
                 value = json.loads(args.receipt.read_text(encoding='utf-8'))
                 website.qualified(args.archive, value, api)
-                archive = args.archive
                 version, revision = value['version'], value['site_revision']
                 product = website.published_product(api, version)
-            attempt.record({'phase': 'staging', 'version': version, 'revision': revision})
-            raw = stage(archive, version, revision, product, api, identity, args.directory, bootstrap=args.bootstrap)
+                attempt.record({'phase': 'staging', 'version': version, 'revision': revision})
+                raw = stage(args.archive, version, revision, product, api, identity, args.directory)
             attempt.record({'phase': 'staged', 'manifest_sha256': hashlib.sha256(raw).hexdigest()})
         except Exception as error:
             attempt.failed(error)
@@ -276,6 +309,6 @@ def main():
 if __name__ == '__main__':
     try:
         sys.exit(main())
-    except (ValueError, KeyError, TypeError, OSError, TimeoutError):
+    except (ValueError, KeyError, TypeError, OSError, TimeoutError, tarfile.TarError):
         print('Pages phase failed. Inspect the run-specific evidence for the failed stage.', file=sys.stderr)
         sys.exit(1)

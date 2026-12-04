@@ -4,6 +4,14 @@ All notable changes to this project will be documented here. The format follows 
 
 ## [Unreleased]
 
+### Fixed
+
+- Retrieve only the verified documentation archive when staging a published
+  release for GitHub Pages. The release manifest, checksums and public asset
+  metadata still bind the complete release.
+- Publish the verified candidate from a selected successful qualification run
+  without rebuilding the accepted deliverables.
+
 ## [1.5.0] - 2026-12-04
 
 ### Added

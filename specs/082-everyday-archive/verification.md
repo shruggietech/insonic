@@ -64,3 +64,17 @@ verified package files and exact build identities.
   WebView2 source checksums. Local module integrity and Windows override
   provenance checks passed. The four originating PRs remain open pending
   owner merge of their reviewed replacement.
+
+## Live staging recovery
+
+- The owner squash merged release preparation at `97f6583d`. The first
+  [Actions bootstrap](https://github.com/shruggietech/insonic/actions/runs/47309749642)
+  timed out while retrieving the complete v1.4.0 release before deployment.
+  Restoring the branch-based Pages settings kept the v1.4.0 site serving.
+- The Pages job deploys the exact published documentation archive. It can
+  establish authority from the tag, checked manifest and checksums, API sizes
+  and digests for every asset, and an exact digest read of the docs archive.
+  Installer checks run during candidate qualification and publication.
+- A candidate-only release run can supply the verified original artifact to
+  the hosted publisher. The publisher retains all exact source and review
+  gates before uploading the complete draft and verifying its bytes.

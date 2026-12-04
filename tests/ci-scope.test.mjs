@@ -184,7 +184,16 @@ test('workflow attempts avoid artifact-name collisions and consume only matching
  });
  const matches = (selector, value) => new RegExp('^' + selector.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(value);
  for (const documents of [[workflow('ci'), workflow('native-qualification'), workflow('media-source')], [workflow('release'), workflow('native-qualification'), workflow('media-source')]]) {
-  const steps = transfers(documents).filter(step => documents[0].name === 'CI' || !step.if?.includes('inputs.reuse-ci-go-dependencies'));
+  const publisher = documents[0].jobs.publish;
+  const retained = publisher?.steps.find(step => step.with?.['artifact-ids']);
+  if (publisher) {
+   assert.equal(retained.if, "inputs.candidate-run != ''");
+   assert.equal(retained.with['artifact-ids'], '${{ needs.retained-candidate.outputs.artifact-id }}');
+   assert.equal(retained.with['run-id'], '${{ inputs.candidate-run }}');
+   assert.equal(retained.with['digest-mismatch'], 'error');
+  }
+  const steps = transfers(documents).filter(step => step !== retained &&
+   (documents[0].name === 'CI' || !step.if?.includes('inputs.reuse-ci-go-dependencies')));
   for (const step of steps) {
    assert.ok((step.with.name ?? step.with.pattern).endsWith('-${{ github.run_attempt }}'));
    if (step.uses.includes('/upload-')) assert.ok(!step.with.overwrite); // Workflow naming cannot guarantee platform retention.

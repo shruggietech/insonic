@@ -67,9 +67,11 @@ test('release version checks include desktop locks and the shared runtime bindin
 test('publication and promotion execute trusted tools and isolate deployment credentials', () => {
   const workflow = parse(readFileSync(new URL('.github/workflows/release.yml', source), 'utf8'));
   const job = workflow.jobs.publish;
-  assert.ok(job.if.includes('inputs.publish && needs.candidate.result'));
+  assert.ok(job.if.includes("inputs.candidate-run == '' && needs.candidate.result == 'success'"));
   assert.ok(job.if.includes("needs.deployment-preflight.result == 'success'"));
-  for (const os of ['linux', 'windows']) assert.equal(workflow.jobs[`media-${os}`].if, 'inputs.publish || !inputs.promote_docs');
+  for (const os of ['linux', 'windows']) {
+    assert.equal(workflow.jobs[`media-${os}`].if, "inputs.candidate-run == '' && (inputs.publish || !inputs.promote_docs)");
+  }
   assert.equal(job.permissions.checks, 'read');
   assert.equal(job.permissions.actions, 'read');
   const publication = job.steps.find(step => step.run?.startsWith('python scripts/release.py publish '));
@@ -103,6 +105,33 @@ test('publication and promotion execute trusted tools and isolate deployment cre
     }
     assert.ok(trustedJob.steps.every(step => !step.run?.includes('build/release/source/scripts/')));
   }
+});
+
+test('retained candidate publication downloads only the selected previous artifact and reuses the existing publisher', () => {
+  const workflow = parse(readFileSync(new URL('.github/workflows/release.yml', source), 'utf8'));
+  assert.equal(workflow.on.workflow_dispatch.inputs['candidate-run'].default, '');
+  const selector = workflow.jobs['retained-candidate'];
+  assert.equal(selector.if, "inputs.candidate-run != ''");
+  assert.equal(selector.permissions.contents, 'read');
+  assert.equal(selector.permissions.actions, 'read');
+  assert.ok(selector.steps[0].if.includes("github.ref != 'refs/heads/main' || !inputs.publish"));
+  assert.ok(selector.steps.some(step => step.run?.includes('scripts/release.py retained-candidate ')));
+  const publisher = workflow.jobs.publish;
+  assert.ok(publisher.needs.includes('retained-candidate'));
+  assert.ok(publisher.if.includes("inputs.candidate-run != '' && needs.retained-candidate.result == 'success'"));
+  const original = publisher.steps.find(step => step.with?.name === 'release-candidate-${{ github.run_attempt }}');
+  const retained = publisher.steps.find(step => step.with?.['artifact-ids']);
+  assert.equal(original.if, "inputs.candidate-run == ''");
+  assert.equal(retained.if, "inputs.candidate-run != ''");
+  assert.equal(retained.uses, original.uses);
+  assert.equal(retained.with['artifact-ids'], '${{ needs.retained-candidate.outputs.artifact-id }}');
+  assert.equal(retained.with['run-id'], '${{ inputs.candidate-run }}');
+  assert.equal(retained.with['github-token'], '${{ github.token }}');
+  assert.equal(retained.with.repository, 'shruggietech/insonic');
+  assert.equal(retained.with['digest-mismatch'], 'error');
+  assert.equal(retained.with.path, original.with.path);
+  assert.ok(publisher.steps.some(step => step.run?.includes('scripts/release.py publish --source-root')));
+  assert.equal(workflow.jobs.docs.if, "inputs.candidate-run == '' && (inputs.publish || !inputs.promote_docs)");
 });
 
 test('media jobs select the toolkit installed by the pinned MSYS2 action', () => {
@@ -171,8 +200,8 @@ test('deployment routes separate Pages authority from generic host secrets', () 
   assert.equal(promotion.with.source, 'release');
   const pages = parse(readFileSync(new URL('.github/workflows/pages.yml', source), 'utf8'));
   const stage = pages.jobs.stage;
-  assert.ok(stage.steps.some(step => step.run?.includes('release.py published --source-root')));
-  assert.ok(stage.steps.some(step => step.run?.includes('pages-actions.py stage-release --source-root')));
+  assert.ok(stage.steps.some(step => step.run?.includes('pages-actions.py stage-release --source-root build/pages/source --revision')));
+  assert.ok(!stage.steps.some(step => step.run?.includes('release.py published --source-root')));
   assert.ok(workflow.jobs.promote.if.includes("inputs.documentation-transport == 'generic'"));
 });
 

@@ -33,11 +33,45 @@ export function validateText(file, bytes) {
   return { problems, text };
 }
 
+function retainedReleaseArtifact(workflow, jobName, job, step) {
+  const selection = workflow?.jobs?.['retained-candidate'];
+  const inputs = step.with ?? {};
+  return jobName === 'publish'
+    && typeof job.if === 'string' && job.if.startsWith("always() && github.ref == 'refs/heads/main' && inputs.publish && ")
+    && job.if.includes("(inputs.candidate-run != '' && needs.retained-candidate.result == 'success')")
+    && Array.isArray(job.needs) && job.needs.includes('retained-candidate')
+    && selection?.if === "inputs.candidate-run != ''"
+    && Object.keys(selection.permissions ?? {}).length === 2
+    && selection.permissions?.contents === 'read' && selection.permissions?.actions === 'read'
+    && selection.outputs?.['artifact-id'] === '${{ steps.select.outputs.artifact_id }}'
+    && selection.env?.RETAINED_RUN_ID === '${{ inputs.candidate-run }}'
+    && selection.env?.SOURCE_REVISION === '${{ inputs.revision }}'
+    && Array.isArray(selection.steps)
+    && selection.steps[0]?.if === "github.ref != 'refs/heads/main' || !inputs.publish"
+    && typeof selection.steps[0].run === 'string' && selection.steps[0].run.trimEnd().endsWith('exit 1')
+    && selection.steps[0]['continue-on-error'] === undefined
+    && selection.steps[1]?.with?.ref === '${{ github.sha }}'
+    && selection.steps[1].with['persist-credentials'] === false
+    && selection.steps.some(candidate => candidate?.id === 'select'
+      && typeof candidate.run === 'string'
+      && candidate.run.includes('python scripts/release.py retained-candidate --revision "$SOURCE_REVISION" --run-id "$RETAINED_RUN_ID"'))
+    && step.if === "inputs.candidate-run != ''"
+    && step.uses === 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333'
+    && inputs['run-id'] === '${{ inputs.candidate-run }}'
+    && inputs['artifact-ids'] === '${{ needs.retained-candidate.outputs.artifact-id }}'
+    && inputs['github-token'] === '${{ github.token }}'
+    && inputs.repository === 'shruggietech/insonic'
+    && inputs.path === 'build/release/candidate'
+    && inputs['digest-mismatch'] === 'error' && inputs['skip-decompress'] === false
+    && !Object.hasOwn(inputs, 'name') && !Object.hasOwn(inputs, 'pattern');
+}
+
 export function validateYAML(file, text) {
   const document = parseDocument(text, { version: '1.2', prettyErrors: false, uniqueKeys: true });
   const problems = document.errors.map(error => location(file, 0, `Invalid YAML (${error.message})`));
   if (problems.length || !file.startsWith('.github/workflows/')) return problems;
   const workflow = document.toJS();
+  const manual = Object.keys(workflow?.on ?? {}).length === 1 && Object.hasOwn(workflow?.on ?? {}, 'workflow_dispatch');
   for (const [jobName, job] of Object.entries(workflow?.jobs ?? {})) {
     if (!Array.isArray(job?.steps)) continue;
     for (const [index, step] of job.steps.entries()) {
@@ -57,16 +91,23 @@ export function validateYAML(file, text) {
       // Manual incident replay selects a fixed foreign run and attempt. It never
       // produces package/publication authority; ordinary CI keeps same-attempt naming.
       const incidentReplay = file === '.github/workflows/installer-invocation-diagnostic.yml'
-        && Object.keys(workflow.on ?? {}).length === 1 && Object.hasOwn(workflow.on ?? {}, 'workflow_dispatch')
+        && manual
         && actionName === 'download-artifact' && step.if === "matrix.kind == 'desktop-startup'"
         && Number.isSafeInteger(inputs['run-id']) && inputs['run-id'] > 0
         && typeof selector === 'string' && /^windows-desktop-input-[a-f0-9]{40}-[1-9][0-9]*$/.test(selector);
       const windowCalibration = file === '.github/workflows/installer-invocation-diagnostic.yml'
-        && Object.keys(workflow.on ?? {}).length === 1 && Object.hasOwn(workflow.on ?? {}, 'workflow_dispatch')
+        && manual
         && actionName === 'download-artifact' && step.if === "matrix.kind == 'window-calibration'"
         && inputs['run-id'] === '${{ inputs.calibration_run }}'
         && selector === 'windows-desktop-input-${{ inputs.calibration_revision }}-${{ inputs.calibration_attempt }}';
-      if (!incidentReplay && !windowCalibration && (typeof selector !== 'string' || !/\$\{\{\s*github\.run_attempt\s*\}\}/.test(selector))) report('Artifact names/patterns must include github.run_attempt');
+      const retainedRelease = file === '.github/workflows/release.yml' && manual
+        && retainedReleaseArtifact(workflow, jobName, job, step);
+      if (incidentReplay || windowCalibration || retainedRelease) continue;
+      if (actionName === 'download-artifact' && ['run-id', 'repository', 'artifact-ids'].some(key => Object.hasOwn(inputs, key))) {
+        report('Cross-run artifact downloads require an approved source outside the github.run_attempt boundary');
+      } else if (typeof selector !== 'string' || !/\$\{\{\s*github\.run_attempt\s*\}\}/.test(selector)) {
+        report('Artifact names/patterns must include github.run_attempt');
+      }
     }
   }
   return problems;

@@ -907,6 +907,58 @@ def current_release_suite(api, revision, context=None):
     return run['check_suite_id'] if run and run['head_sha'] == revision else None
 
 
+def retained_candidate(api, revision, run_id, context=None):
+    """Select the original qualified artifact from an earlier release run."""
+    if not re.fullmatch(r'[1-9][0-9]{0,18}', run_id) or not re.fullmatch(r'[a-f0-9]{40}', revision):
+        raise ValueError('retained candidate requires a run ID and full source revision')
+    identifier = int(run_id)
+    current = current_release_run(api, context)
+    if current is None or identifier >= current['id']:
+        raise ValueError('retained candidate requires an earlier trusted release run')
+    repository_id = current['repository'].get('id')
+    endpoint = f'repos/{REPOSITORY}/actions/runs/{identifier}'
+    run = api.call('GET', endpoint)
+    if (not is_release_workflow_run(run, identifier)
+            or type(repository_id) is not int or repository_id <= 0
+            or run['repository'].get('id') != repository_id
+            or (run.get('head_repository') or {}).get('id') != repository_id
+            or run['workflow_id'] != current['workflow_id'] or run['head_sha'] != revision
+            or run.get('status') != 'completed' or run.get('conclusion') != 'success'):
+        raise ValueError('retained candidate run is not a successful exact-source release run')
+    attempt = run.get('run_attempt')
+    if type(attempt) is not int or attempt <= 0:
+        raise ValueError('retained candidate attempt is invalid')
+    response = api.call('GET', endpoint + f'/attempts/{attempt}/jobs?per_page=100') or {}
+    jobs = response.get('jobs')
+    if not isinstance(jobs, list) or response.get('total_count') != len(jobs):
+        raise ValueError('retained candidate job inventory is incomplete')
+    candidates = [job for job in jobs if job.get('name') == 'candidate']
+    if len(candidates) != 1 or any(candidates[0].get(key) != expected for key, expected in {
+        'run_id': identifier, 'run_attempt': attempt, 'head_sha': revision,
+        'status': 'completed', 'conclusion': 'success',
+    }.items()):
+        raise ValueError('retained candidate job did not qualify this source and attempt')
+
+    name = f'release-candidate-{attempt}'
+    response = api.call('GET', endpoint + f'/artifacts?name={name}&per_page=100') or {}
+    artifacts = response.get('artifacts')
+    if response.get('total_count') != 1 or not isinstance(artifacts, list) or len(artifacts) != 1:
+        raise ValueError('retained candidate artifact is missing or ambiguous')
+    artifact = artifacts[0]
+    source = artifact.get('workflow_run') or {}
+    if (artifact.get('name') != name or artifact.get('expired') is not False
+            or type(artifact.get('id')) is not int or artifact['id'] <= 0
+            or type(artifact.get('size_in_bytes')) is not int or artifact['size_in_bytes'] <= 0
+            or not re.fullmatch(r'sha256:[a-f0-9]{64}', artifact.get('digest') or '')
+            or any(source.get(key) != expected for key, expected in {
+                'id': identifier, 'head_branch': 'main', 'head_sha': revision,
+                'repository_id': repository_id, 'head_repository_id': repository_id,
+            }.items())):
+        raise ValueError('retained candidate artifact identity or digest is invalid')
+    return {'run_id': identifier, 'run_attempt': attempt, 'artifact_id': artifact['id'],
+            'artifact_name': name, 'artifact_digest': artifact['digest']}
+
+
 def external_source_checks(api, revision, checks, context=None):
     current = current_release_run(api, context)
     if current is None:
@@ -1186,6 +1238,7 @@ def main():
     p = sub.add_parser('candidate'); p.add_argument('--revision', required=True); p.add_argument('--assets', type=Path, required=True); p.add_argument('--output', type=Path, required=True); p.add_argument('receipts', nargs='+', type=Path)
     p = sub.add_parser('collect'); p.add_argument('--revision', required=True); p.add_argument('--input', type=Path, required=True); p.add_argument('--output', type=Path, required=True); p.add_argument('--summary', action='store_true', help='Print concise completion metadata; retain the complete verified manifest in the output directory')
     p = sub.add_parser('trusted'); p.add_argument('--revision', required=True)
+    p = sub.add_parser('retained-candidate'); p.add_argument('--revision', required=True); p.add_argument('--run-id', required=True)
     p = sub.add_parser('publish'); p.add_argument('--candidate', type=Path, required=True); p.add_argument('--highlights', type=Path, required=True); p.add_argument('--source-root', type=Path, default=ROOT)
     p = sub.add_parser('published'); p.add_argument('--revision', required=True); p.add_argument('--output', type=Path, required=True); p.add_argument('--source-root', type=Path, default=ROOT)
     p = sub.add_parser('verify-public'); p.add_argument('--candidate', type=Path, required=True); p.add_argument('--source-root', type=Path, default=ROOT); p.add_argument('--site', default='https://insonic.io/'); p.add_argument('--pages-commit'); p.add_argument('--output', type=Path)
@@ -1201,6 +1254,8 @@ def main():
     elif options.command == 'candidate': result = candidate(options.receipts, options.assets, options.output, options.revision)
     elif options.command == 'collect': result = collect(options.input, options.output, options.revision, summary=options.summary)
     elif options.command == 'trusted': result = trusted_history(options.revision, GitHub(os.environ.get('GH_TOKEN', '')))
+    elif options.command == 'retained-candidate':
+        result = retained_candidate(GitHub(os.environ.get('GH_TOKEN', ''), read_only=True), options.revision, options.run_id)
     elif options.command == 'publish': result = publish(options.candidate, options.highlights.read_text(encoding='utf-8'), GitHub(os.environ.get('GH_TOKEN', '')), root=options.source_root, trusted_root=ROOT)
     elif options.command == 'published': result = published_candidate(options.output, options.revision, GitHub(os.environ.get('GH_TOKEN', '')), root=options.source_root, trusted_root=ROOT)
     elif options.command == 'verify-public':
