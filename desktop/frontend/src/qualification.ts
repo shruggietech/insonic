@@ -437,9 +437,32 @@ async function qualifyJourney(
     }
   }
   flags.ui_library_import = 'passed';
+  const importJobs = await call('work.list', '', {limit: 100});
+  const admissionIDs = new Map<string, string>();
+  for (const job of importJobs.items.filter((item: Obj) => item.kind === 'media.import' && !initialImportIDs.has(item.work_id ?? item.id))) {
+    const id = job.work_id ?? job.id;
+    const shown = await call('work.show', id);
+    const outcomes = await call('work.results', id, {limit: 25});
+    const item = outcomes.items[0];
+    if (!shown.result?.items?.every((result: Obj) => result.selection?.preset_id === savedPreset.id &&
+      result.selection.options.timezone === 'Europe/London') || outcomes.items.length !== 1 ||
+      item?.original_preservation !== 'verified' || !item.media_id) {
+      throw new Error('Mounted import did not retain the selected preset and verified item result.');
+    }
+    const recording = await call('media.show', item.media_id);
+    admissionIDs.set(recording.title, id);
+  }
+  const videoAdmissionID = admissionIDs.get('Desktop qualification video');
+  if (!videoAdmissionID || !admissionIDs.has('Desktop qualification audio') || admissionIDs.size !== 2)
+    throw new Error('The two mounted imports did not resolve to their recorded media titles.');
+  const showsJob = (id: string) => {
+    const jobs = document.querySelector('[aria-label="Jobs controls"]');
+    const fields = jobs?.querySelector('dl.facts')?.children;
+    return jobs?.querySelector('h3')?.textContent === 'Job details' && !!fields && [...fields].some(field =>
+      field.querySelector('dt')?.textContent === 'id' && field.querySelector('dd')?.textContent === id);
+  };
   await click('Open import job');
-  if (!document.body.textContent?.includes('media.import')) throw new Error('The import outcome did not open the durable import job.');
-  const importJobs=await call('work.list','',{limit:100});for(const j of importJobs.items.filter((j:Obj)=>j.kind==='media.import'&&!initialImportIDs.has(j.work_id??j.id))){const shown=await call('work.show',j.id??j.work_id);if(!shown.result?.items?.every((i:Obj)=>i.selection?.preset_id===savedPreset.id&&i.selection.options.timezone==='Europe/London'))throw new Error('Mounted import preset selection missing: '+JSON.stringify({work:j.work_id??j.id,keys:Object.keys(shown),result:shown.result,expected:savedPreset.id}));}
+  await wait(() => showsJob(videoAdmissionID), 'The import outcome did not open the exact durable video import job.');
   await click('Import presets');
   await click('Edit Qualification import');
   await fill('Import processing pipeline', fixtures.processing_pipeline_id);
@@ -463,9 +486,8 @@ async function qualifyJourney(
   if (!pendingImport) throw new Error('The elected import result is unavailable.');
   const resultPage = await call('work.results', pendingImport.work_id ?? pendingImport.id, {limit: 25});
   const childID = resultPage.items[0]?.queued_job_ids?.[0];
-  if (!childID) throw new Error('The saved local fixture did not queue a processing child.');
-  await wait(() => document.body.textContent?.includes('Job details') === true && document.body.textContent.includes(childID),
-    'The import result did not open the exact durable processing job.');
+  if (!childID) throw new Error('The saved fixture did not queue a processing child.');
+  await wait(() => showsJob(childID), 'The import result did not open the exact durable processing job.');
   flags.ui_daily_import_outcome = 'passed';
   await click('Import presets');await click('Edit Qualification import');await click('Delete preset');const remaining=await call('import-presets.list','',{limit:100});if(remaining.items.some((p:Obj)=>p.id===savedPreset.id))throw new Error('Mounted preset deletion failed.');
   await click('Library');
