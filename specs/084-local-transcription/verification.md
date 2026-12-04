@@ -2,17 +2,15 @@
 
 ## Prototype decisions
 
-The Recordings pilot restored optional GPU minibatching after observing low
-GPU utilization in the previous run. It selected 64 as a pilot value and
-retained smaller successful batches after CUDA memory pressure. Its paired
-7.26-second check had the same words and took about 13 seconds at both
-settings. A later 36.90-second AMR file produced a cue 90 ms past the
-decoded end at batch 64 and recovered with sequential decoding. See
-Recordings S000 owner decisions, S006 research and verification, and S008
-verification. Facet reused a loaded Faster-Whisper model and exposed
-minibatch size, speech detection and pre-inference gain. Its hosted text
-fragment concurrency and hierarchical synthesis are separate from local
-audio inference.
+An earlier local pilot restored optional GPU minibatching after observing
+low GPU utilization. It selected 64 and retained smaller successful
+batches after CUDA memory pressure. Its paired 7.26-second check produced
+the same words in about 13 seconds at batch one and batch 64. A later
+36.90-second AMR file produced a cue 90 ms past the decoded end at
+batch 64 and recovered with sequential decoding. Another prior workflow
+reused a loaded Faster-Whisper model and exposed batch size, speech detection
+and pre-inference gain. The current comparison measures those controls
+independently of the window size and hosted text fragment concurrency.
 
 ## Fixture and baseline
 
@@ -42,21 +40,103 @@ diarization. It exported the exact original and SRT, retained all ten
 authored anchors and the single boundary phrase, and returned a phrase hit
 after mapping the timed local token to a known speaker.
 
-On the normalized input, the released CLI with a 180-second core, 2-second
-context and concurrency one completed in 80.437 seconds without interruption.
-Recognition took 34.341 seconds and diarization took 24.501 seconds. The
-profile produced 14 literal word errors in 304 reference words and retained
-all ten anchors. Two labels dominated the 16 turns. One further label
-covered a fragment. Of the 56 authored same-speaker pairs, all shared
-a dominant label. None of the 64 different-speaker pairs shared it. The
-baseline on the original short input had 20 literal word errors, ten
-dominant labels, and 0 of 50 same-speaker pairs linked across 30-second
-cores. Since the elapsed baseline included interruption and mixed input
-encodings, use the same-normalized-input comparison for the throughput
-claim. The 180-second short fixture fits a single core and supplies no
-cross-core continuity evidence by itself.
+The following runs used the identical normalized input and released CLI,
+the same local models, two seconds of context per edge and one active window.
+Neither run included interruption.
 
-## Pending candidate evidence
+| Measurement | Default 30 seconds | Tuned 180 seconds |
+| --- | ---: | ---: |
+| Wall time | 331.125 s | 80.437 s |
+| Recognition worker total | 136.395 s | 34.341 s |
+| Diarization worker total | 104.935 s | 24.501 s |
+| Completed windows | 5 | 1 |
+| Literal word errors | 20 / 304 | 14 / 304 |
+| Authored anchors | 10 / 10 | 10 / 10 |
+| Reference turns with text | 16 / 16 | 16 / 16 |
+| Timed labels / dominant labels | 11 / 10 | 3 / 2 |
+| Same-voice pairs sharing dominant labels | 6 / 56 | 56 / 56 |
+| False links between distinct voices | 0 / 64 | 0 / 64 |
 
-The same-audio default comparison, direct prototype controls, held-out
-long comparison and packaged candidate acceptance are in progress.
+Elapsed time was 4.12 times faster. No default same-speaker pair across
+cores shared a label (0 of 50). The tuned short input fits a single core,
+so its labels do not measure cross-core continuity. A label dominates
+a turn when it uniquely covers at least half the authored interval after
+unioning overlapping assignments. Authored clip times bound the evidence
+but include leading and trailing synthesis padding.
+
+## Controlled recognition experiments
+
+These test-only runs used the same 16 kHz short PCM, model and CUDA
+execution. Compare wall times within this table. The measurements exclude
+the CLI's model-file preparation, worker launch, canonical audio, diarization
+and document acceptance.
+
+| Direct experiment | Elapsed | Model loads | Literal word errors |
+| --- | ---: | ---: | ---: |
+| Five 30-second clips, reload model | 25.317 s | 5 (13.635 s) | 17 / 304 |
+| Same clips, resident model | 13.309 s | 1 (2.636 s) | 17 / 304 |
+| Whole input, sequential | 12.679 s | 1 | 14 / 304 |
+| Whole input, speech detection | 12.251 s | 1 | 14 / 304 |
+| Whole input, elected gain of 0 dB | 12.850 s | 1 | 14 / 304 |
+| Whole input, speech detection and elected gain | 13.126 s | 1 | 14 / 304 |
+| Whole input, plus decoder silence threshold | 12.555 s | 1 | 14 / 304 |
+| Whole input, batched decoder at 8 | 5.481 s | 1 | 14 / 304 |
+| Whole input, batched decoder at 64 | 5.760 s | 1 | 14 / 304 |
+
+The whole-input cases retained all ten anchors and the seam phrase once,
+and emitted no raw segment end beyond the media bounds. The batched
+decoder also changes how speech windows are formed and how sequential
+decoder options apply, so these are measured configurations. The
+same-window resident measurement isolates the model lifetime better than
+the whole-input configurations. The production election reduces launches
+and model loads by enlarging checkpoint cores and retains sequential
+recognition. The short gain election was zero, which leaves the effect of a
+nonzero boost open.
+
+The two earlier recognition implementations ran on this same PCM and
+engine. Using their sequential and batched paths, respectively, the
+first observed 14.265 s and 6.719 s. The second observed 13.610 s and
+6.453 s. The selected batch sizes were 1 and 64, with no backoff. All
+four results had 14 literal word errors in 304 words, 10 of 10 anchors,
+and one occurrence of the boundary phrase in the authored interval.
+The first applied 0 dB of boost. The second attenuated its temporary
+inference audio by 0.819 dB to honor its peak ceiling. The short WAV
+supplies fewer than 64 speech chunks. It measures the benefit of batching
+on this sample, with batch sizing still open for larger workloads.
+
+Peak worker working sets on the short CLI runs were 3.436 GB recognition
+and 1.884 GB diarization with default cores, and 3.440 GB and 1.887 GB
+with tuned cores. These are process RAM observations.
+
+## Windows candidate identity
+
+The [Windows CLI package job](https://github.com/shruggietech/insonic/actions/runs/47418472652/job/145342593500)
+built merge revision `55d571039811333aedadedd49ef2ede0eeec2708` with the
+same tree as initial PR head `3e1e694321dc2c40a77075bd3f628bf327c09ec1`.
+The Actions ZIP and portable archive matched their recorded digests,
+all 1,836 inventoried files matched, and the executable reported clean
+source with version 1.5.0. The portable archive SHA-256 is
+`3b73e10f2f1e38c60e930e14ce1560c4e80c08e21d75da81eab3dcb578320874`.
+
+The packaged command generated the chosen template, saved it with the
+ordinary pipeline operation, and read back the same configuration. Both
+configured local workers and model installations qualified for CUDA.
+A separate generated import supplied an accepted Cueson document. The
+result retained all 16 cue IDs, text and timed payloads and reported
+supplied transcription. The import skipped recognition.
+
+## Pending long fixture evidence
+
+The first packaged candidate committed its first 180-second window and
+retained the checkpoint after cancellation and retry. It then rejected the
+second engine response. The exact 178–362 second context produced 19 valid
+recognition segments and 33 valid speaker turns in isolated probes.
+The diarizer printed a convergence message ahead of the JSON response.
+The same response passed the Go adapter and timing checks when the diagnostic
+prefix was absent. The worker now reserves stdout for its JSON envelope.
+The deterministic worker suite tests the observed message and the retained
+turn timing. The corrected package will use a fresh job because processing
+jobs retain the identity of the worker they originally elected.
+
+The held-out long comparison and corrected packaged candidate acceptance
+are in progress.

@@ -15,11 +15,12 @@ insonic pipelines set $pipeline.pipeline.id --input './local-dialogue.json'
 insonic pipelines inspect $pipeline.pipeline.id
 ```
 
-This recipe uses three-minute cores, two seconds of overlap, one active
-window, and diarization batch one. Elect the saved pipeline for new imports
+This recipe uses three-minute cores with up to two seconds of context
+on each side, one active window, and diarization batch one.
+Elect the saved pipeline for new imports
 or a `recordings process` request. Complete windows remain checkpoints if
-processing is interrupted. An incomplete window can require up to three
-minutes of source audio to be processed again. Speaker labels represent a
+processing is interrupted. Retrying an incomplete window can process its
+three-minute core and overlap again. Speaker labels represent a
 voice within a window. Use the existing mapping command to associate
 evidence from separate windows with the same known person.
 

@@ -8,8 +8,8 @@ All notable changes to this project will be documented here. The format follows 
 
 - Generate a reusable local dialogue pipeline with
   `insonic pipelines template local-dialogue`. The opt-in pipeline uses
-  three-minute processing windows to improve local speech throughput and
-  reduce speaker label fragmentation within each window.
+  three-minute processing windows to reduce repeated model setup and keep
+  more of a conversation in each diarization window.
 
 ### Changed
 
@@ -20,6 +20,8 @@ All notable changes to this project will be documented here. The format follows 
 
 ### Fixed
 
+- Keep incidental inference messages out of the local worker's JSON
+  response so valid model results can be accepted.
 - Preserve a saved pipeline's window and local diarization batch settings
   when editing its other fields in the desktop app.
 - Omit unused framework routing data for current documentation aliases while

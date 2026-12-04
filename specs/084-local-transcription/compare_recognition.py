@@ -96,6 +96,7 @@ def main():
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--case", action="append", help="Run only these named experiments")
     args = parser.parse_args()
 
     worker = load("processing_worker", "scripts/processing-worker.py")
@@ -139,6 +140,11 @@ def main():
         ("whole-batched-8", gained, count, {**bounds, "batch_size": 8}, True, gain_db),
         ("whole-batched-64", gained, count, {**bounds, "batch_size": 64}, True, gain_db),
     )
+    if args.case:
+        selected = set(args.case)
+        if selected - {name for name, *_ in cases}:
+            parser.error("unknown recognition comparison case")
+        cases = tuple(case for case in cases if case[0] in selected)
     receipt = {"source_sha256": sha256(args.audio), "model_revision": revision,
                "duration_us": count * 1_000_000 // RATE, "device": "cuda",
                "compute_type": "float16", "packages": versions, "cases": {}}

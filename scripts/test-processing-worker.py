@@ -319,6 +319,26 @@ class WorkerTests(unittest.TestCase):
             with self.assertRaisesRegex(worker.WorkerError, "engine_ci_forbidden"):
                 worker.main()
 
+    def test_engine_stdout_cannot_corrupt_the_protocol_response(self):
+        worker = load("processing_stdout", "processing-worker.py")
+        stdout, stderr = io.StringIO(), io.StringIO()
+
+        def noisy_run(request):
+            self.assertEqual(request, {"operation": "diarize"})
+            print("WARNING: Value of auxiliary function has decreased!")
+            return {"turns": [{"label": "fixture", "start_us": 0, "end_us": 1000000}], "no_speech": False}
+
+        with (patch.dict(os.environ, {name: "" for name in worker.CI_VARIABLES}),
+              patch("sys.stdin", io.StringIO('{"operation":"diarize"}')),
+              patch("sys.stdout", stdout), patch("sys.stderr", stderr),
+              patch.object(worker, "run", noisy_run)):
+            worker.main()
+
+        self.assertEqual(stdout.getvalue().splitlines(), [
+            '{"turns":[{"label":"fixture","start_us":0,"end_us":1000000}],"no_speech":false}',
+        ])
+        self.assertEqual(stderr.getvalue(), "")
+
     def test_maintainer_qualification_requires_explicit_opt_in(self):
         qualifier = load("qualifier_guard", "qualify-processing.py")
         with patch.dict(os.environ, {}, clear=True):
