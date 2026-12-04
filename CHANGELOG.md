@@ -4,8 +4,17 @@ All notable changes to this project will be documented here. The format follows 
 
 ## [Unreleased]
 
+### Changed
+
+- Group documentation topics by task and show the current section in a nested
+  page outline, including in offline help.
+- Make the matching Windows setup download easier to find, group alternate
+  packages, and explain when an imported recording is ready for CLI search.
+
 ### Fixed
 
+- Omit unused framework routing data for current documentation aliases while
+  retaining published version paths and complete static pages.
 - Retrieve only the verified documentation archive when staging a published
   release for GitHub Pages. The release manifest, checksums and public asset
   metadata still bind the complete release.

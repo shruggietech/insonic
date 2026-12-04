@@ -2,7 +2,7 @@
 // Maintainer-only rendering of trusted repository JSX; never part of the export.
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -10,23 +10,30 @@ import { root } from '../lib/docs.mjs';
 import { relativeTarget } from './postbuild.mjs';
 import { getBrandMessaging } from '../lib/brand.mjs';
 
-export async function landingRenderer() {
+async function componentRenderer(name) {
   const cache = path.join(root, 'site/node_modules/.cache');
   await mkdir(cache, { recursive: true });
   const fixture = await mkdtemp(path.join(cache, 'insonic-landing-'));
-  const filename = path.join(fixture, 'landing.cjs');
-  const require = createRequire(import.meta.url);
+  const filename = path.join(fixture, 'component.mjs');
   try {
-    await build({ entryPoints: [path.join(root, 'site/app/components/LandingPage.jsx')], outfile: filename,
-      bundle: true, platform: 'node', format: 'cjs', packages: 'external', jsx: 'automatic', logLevel: 'silent' });
-    const LandingPage = require(filename).default;
-    const brand = getBrandMessaging();
-    return latest => renderToStaticMarkup(createElement(LandingPage, { latest, brand }));
+    await build({ entryPoints: [path.join(root, 'site/app/components', name + '.jsx')], outfile: filename,
+      bundle: true, platform: 'node', format: 'esm', packages: 'external', jsx: 'automatic', logLevel: 'silent' });
+    const { default: Component } = await import(pathToFileURL(filename));
+    return props => renderToStaticMarkup(createElement(Component, props));
   } finally {
-    delete require.cache[filename];
     if (path.dirname(fixture) !== cache || !path.basename(fixture).startsWith('insonic-landing-')) throw new Error('Unexpected owned landing render path.');
     await rm(fixture, { recursive: true, force: true });
   }
+}
+
+export async function landingRenderer() {
+  const render = await componentRenderer('LandingPage');
+  const brand = getBrandMessaging();
+  return latest => render({ latest, brand });
+}
+
+export function documentationActionsRenderer() {
+  return componentRenderer('DocumentationActions');
 }
 
 export function replaceLanding(html, rendered) {

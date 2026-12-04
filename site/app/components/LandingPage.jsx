@@ -44,35 +44,44 @@ export default function LandingPage({ latest, brand }) {
         <p>{released ? `Download v${latest.version} for Windows or Linux.` : `v${latest.version} ${latest.status === 'candidate' ? 'is a prepared release candidate' : 'is the system specification baseline'}; official product downloads have not been published for this version.`}</p>
         <p>Desktop + CLI includes application windows and terminal commands. CLI only provides terminal commands.</p>
         <div className="download-grid">
-          {releaseDownloads(latest.version).map(platform => (
-            <article key={platform.label} aria-labelledby={`download-${platform.platform}`}>
-              <h3 id={`download-${platform.platform}`}>{platform.label}</h3>
-              <p>{platform.label} x86-64 (Intel or AMD). {platform.label === 'Windows'
-                ? 'Both clients require Microsoft Visual C++ x64. Desktop also requires WebView2.'
-                : 'Both packages require Perl. Desktop also requires GTK 3, WebKitGTK 4.1 and GStreamer decoders.'}</p>
-              {platform.installer && <section className="download-group" aria-labelledby="windows-installer-heading">
-                <h4 id="windows-installer-heading">Windows setup (recommended)</h4>
-                <p>Choose Desktop, CLI or both. Both are selected by default. Setup retains a local recovery source for upgrades. The raw MSI is also available.</p>
-                <div className="download-actions">
-                  {released && <><a className="button button-secondary" href={platform.setup}>Download Windows setup EXE</a><a className="text-action" href={platform.installer}>Download raw MSI</a></>}
-                  <a className="text-action" href={latestPath('windows-installation')}>Windows installation, updates and removal</a>
-                </div>
-              </section>}
-              <section className="download-group" aria-labelledby={`portable-${platform.platform}`}>
-                <h4 id={`portable-${platform.platform}`}>Portable {platform.label === 'Windows' ? 'ZIP' : 'tar.gz'} packages</h4>
-                <p>Extract an archive to use a portable copy. Choose the application with its CLI or terminal commands only.</p>
-                <div className="download-actions">
-                  {released ? <>
-                    <a className={platform.installer ? 'text-action' : 'button button-secondary'} href={platform.desktop}>Download {platform.label} Desktop + CLI {platform.label === 'Windows' ? 'ZIP' : 'tar.gz'}</a>
-                    <a className="text-action" href={platform.cli}>Download {platform.label} CLI-only {platform.label === 'Windows' ? 'ZIP' : 'tar.gz'}</a>
-                  </> : <p className="download-pending">{platform.label} download pending</p>}
-                  <a className="text-action" href={latestPath('desktop') + (platform.label === 'Windows' ? '#install-a-windows-zip' : '#linux-prerequisites-and-installation')}>
-                    {platform.label === 'Windows' ? 'Windows ZIP installation and maintenance' : 'Linux prerequisites and installation'}
-                  </a>
-                </div>
-              </section>
-            </article>
-          ))}
+          {releaseDownloads(latest.version).map(platform => {
+            const windows = platform.platform === 'windows_amd64';
+            const format = windows ? 'ZIP' : 'tar.gz';
+            const guideFragment = windows ? '#install-a-windows-zip' : '#linux-prerequisites-and-installation';
+            return (
+              <article key={platform.platform} aria-labelledby={`download-${platform.platform}`}>
+                <h3 id={`download-${platform.platform}`}>{platform.label}</h3>
+                <p>{platform.label} x86-64 (Intel or AMD). {windows
+                  ? 'Both clients require Microsoft Visual C++ x64. Desktop also requires WebView2.'
+                  : 'Both packages require Perl. Desktop also requires GTK 3, WebKitGTK 4.1 and GStreamer decoders.'}</p>
+                {!released && <p className="download-pending">{platform.label} download pending</p>}
+                {platform.setup && <section className="download-group" aria-labelledby="windows-installer-heading">
+                  <h4 id="windows-installer-heading">Windows setup (recommended)</h4>
+                  <p>Choose Desktop, CLI or both. Both are selected by default. Setup retains a local recovery source for upgrades.</p>
+                  <div className="download-actions">
+                    {released && <a className="button" href={platform.setup}>Download Windows setup EXE</a>}
+                    <a className="text-action" href={latestPath('windows-installation')}>Windows installation, updates and removal</a>
+                  </div>
+                </section>}
+                <section className="download-group" aria-labelledby={`portable-${platform.platform}`}>
+                  <h4 id={`portable-${platform.platform}`}>Portable {format} packages</h4>
+                  <div className="download-actions">
+                    {released && <>
+                      <a className={platform.setup ? 'text-action' : 'button'} href={platform.desktop}>Download {platform.label} Desktop + CLI {format}</a>
+                      <a className="text-action" href={platform.cli}>Download {platform.label} CLI-only {format}</a>
+                    </>}
+                    <a className="text-action" href={latestPath('desktop') + guideFragment}>
+                      {windows ? 'Windows ZIP installation and maintenance' : 'Linux prerequisites and installation'}
+                    </a>
+                  </div>
+                </section>
+                {released && platform.installer && <section className="download-group" aria-labelledby="windows-advanced-heading">
+                  <h4 id="windows-advanced-heading">Advanced Windows installation</h4>
+                  <a className="text-action" href={platform.installer}>Download raw MSI</a>
+                </section>}
+              </article>
+            );
+          })}
         </div>
       </section>
     </main>

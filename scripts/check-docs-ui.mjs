@@ -314,7 +314,7 @@ export async function landingGeometry(page) {
       return { label: element.getAttribute('aria-label') || element.textContent.trim(), x: box.x, y: box.y, width: box.width, height: box.height, text_clipped, center_blocked };
     };
     return {
-      primary_actions: document.querySelectorAll('.product-landing a.button:not(.button-secondary)').length,
+      primary_actions: document.querySelectorAll('.product-hero a.button:not(.button-secondary)').length,
       controls: [...document.querySelectorAll('a[href],button:not([disabled])')].filter(visible).filter(element => !element.matches('.skip-link')).map(measure),
       groups: [...document.querySelectorAll('.download-actions')].map(group => [...group.querySelectorAll('a[href]')].filter(visible).map(measure)),
     };
@@ -417,6 +417,79 @@ async function checkLanding({ page, browser, contexts, configure, navigate, repo
   report.cases.push({ name: 'Whole landing: real snapshot and same-source released state, all links, geometry, full-page light/dark captures, enlargement, keyboard/pointer/touch activation', passed: true });
 }
 
+async function checkDocumentationNavigation(page, navigate, report, { version, status, offline }) {
+  const guide = `${report.origin}/public/docs/v${version}/windows-installation/`;
+  const start = '#install-normally';
+  const subsection = '#windows-protected-your-pc';
+  const outline = page.getByRole('navigation', { name: 'On this page' });
+  const current = () => outline.locator('[aria-current="location"]');
+  const waitForLocation = fragment => page.waitForFunction(expected => {
+    const links = document.querySelectorAll('nav[aria-label="On this page"] a[aria-current="location"]');
+    return links.length === 1 && links[0].getAttribute('href') === expected;
+  }, fragment);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await navigate(page, guide + start);
+  const sidebar = page.locator('.docs-sidebar');
+  const groups = await sidebar.locator('nav ul ul').count();
+  assert(groups >= 4, 'Documentation topics must be grouped by task.');
+  assert(await sidebar.locator('a[aria-current="page"]').count() === 1, 'Only the current article may be marked current in the sidebar.');
+  assert(await sidebar.locator('a[href*="/references/"]').count() > 0, 'Versioned repository references must be discoverable from ordinary articles.');
+  const outlineLinks = await outline.locator('a').evaluateAll(links => links.map(link => {
+    const id = decodeURIComponent(link.hash.slice(1));
+    return { tag: document.getElementById(id)?.tagName, nested: Boolean(link.closest('li')?.parentElement?.closest('li')) };
+  }));
+  assert(outlineLinks.length > 0 && outlineLinks.every(link => ['H2', 'H3'].includes(link.tag)), 'Every outline link must resolve to an article heading.');
+  assert(outlineLinks.some(link => link.tag === 'H3' && link.nested), 'The outline must nest subsections under a parent heading.');
+  await waitForLocation(start);
+  const setup = `https://github.com/shruggietech/insonic/releases/download/v${version}/insonic_${version}_windows_amd64_setup.exe`;
+  const setupLink = page.locator(`main a.button[href="${setup}"]`);
+  assert(await setupLink.count() === (status === 'released' ? 1 : 0), 'Installation guide must only promote the matching published setup executable.');
+  if (status !== 'released') assert(await page.locator('main a[href*="/releases/download/"]').count() === 0, 'Candidate installation guide must not advertise release downloads.');
+  const sublink = outline.locator(`a[href="${subsection}"]`);
+  await sublink.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForURL(url => url.hash === subsection);
+  await waitForLocation(subsection);
+  assert(await page.locator(subsection).evaluate(heading => {
+    const bounds = heading.getBoundingClientRect();
+    return bounds.top >= 0 && bounds.bottom <= window.innerHeight;
+  }), 'Keyboard fragment navigation must bring the selected heading into view.');
+  assert(await page.locator('.table-of-contents').evaluate(rail => getComputedStyle(rail).position === 'sticky' && rail.getBoundingClientRect().top >= 0), 'Wide outline must remain visible beside the scrolled article.');
+  await page.goBack();
+  await page.waitForURL(url => url.hash === start);
+  await waitForLocation(start);
+  await page.goForward();
+  await page.waitForURL(url => url.hash === subsection);
+  await waitForLocation(subsection);
+  await page.locator('#unattended-setup').evaluate(heading => heading.scrollIntoView());
+  await waitForLocation('#unattended-setup');
+  assert(new URL(page.url()).hash === subsection && await current().count() === 1, 'Passive scrolling must mark one section without rewriting the fragment.');
+  await navigate(page, guide + '#support-checklist');
+  await waitForLocation('#support-checklist');
+
+  for (const width of [1199, 1200, 1201]) {
+    await page.setViewportSize({ width, height: 900 });
+    await navigate(page, guide);
+    const rail = await page.locator('.table-of-contents').evaluate(element => ({ sticky: getComputedStyle(element).position === 'sticky', open: element.querySelector('details').open }));
+    assert(rail.sticky === (width >= 1200) && rail.open === rail.sticky, `Outline styling and initial disclosure disagree at ${width}px.`);
+  }
+  for (const [width, url] of [[1024, `${report.origin}/public/docs/latest/windows-installation/`], [390, pathToFileURL(path.join(offline, `docs/v${version}/windows-installation/index.html`)).href]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await navigate(page, url);
+    assertPage(await inspectPage(page), `Outline at ${width}px`, { compact: width < 960 });
+    const summary = page.locator('.table-of-contents summary');
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    const link = outline.locator(`a[href="${subsection}"]`);
+    await link.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForURL(currentURL => currentURL.hash === subsection);
+    await waitForLocation(subsection);
+  }
+  report.cases.push({ name: 'Grouped and versioned topics, nested active outline, native hash history, responsive navigation and file-based help', passed: true });
+}
+
 export async function createDocumentationFixture(options={}) {
   return createOwnedFixture('insonic-docs-ui-',{...options,markerName:'docs-ui-owner.json',kind:'insonic-docs-ui',initialize:async(directory,filesystem)=>{
     const env=browserEnvironment(directory,options.browser);
@@ -476,6 +549,10 @@ export async function checkDocumentationUI(options = parseOptions([])) {
     report.websocket_isolation_probe = await verifyWebSocketIsolation(browser, contexts, network, deadline);
     report.cases.push({ name: 'Owned loopback WebSocket probe is recorded and blocked before any server connection, upgrade or traffic', passed: true });
     const page = await context.newPage();
+    await checkLanding({ page, browser, contexts, configure, navigate, report, output: options.output, releasedURL, version });
+    await checkDocumentationNavigation(page, navigate, report, { version, status: manifest.versions.find(entry => entry.version === version).status, offline: options.offline });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
     const urlFor = (filename, directory, mount) => `${report.origin}/${mount}/${path.relative(directory, filename).split(path.sep).join('/')}`;
     for (const [mount, directory, files] of [['public', options.out, publicFiles], ['offline', options.offline, offlineFiles]]) {
       for (const filename of files) {
@@ -486,8 +563,6 @@ export async function checkDocumentationUI(options = parseOptions([])) {
       }
     }
     report.cases.push({ name: 'All exported public and offline pages: 320px reflow, compact navigation, landmarks, names, alternatives and unique IDs', passed: true });
-    await checkLanding({ page, browser, contexts, configure, navigate, report, output: options.output, releasedURL, version });
-    await page.setViewportSize({ width: 320, height: 900 });
     const representatives = ['index', 'architecture', 'contracts', 'changelog', 'windows-installation'].map(slug => `docs/v${version}/${slug}/index.html`);
     const references = [publicFiles.find(filename => filename.includes(`${path.sep}v${version}${path.sep}references${path.sep}`)), publicFiles.find(filename => /[\\/]docs[\\/]v[^\\/]+[\\/]references[\\/]/.test(filename) && !filename.includes(`${path.sep}v${version}${path.sep}`))];
     for (const reference of new Set(references.filter(Boolean))) representatives.push(path.relative(options.out, reference).split(path.sep).join('/'));
@@ -552,6 +627,13 @@ export async function checkDocumentationUI(options = parseOptions([])) {
     report.cases.push({ name: 'Offline file URLs with JavaScript disabled: all representative templates and native disclosure', passed: true });
     const expandedImage = 'offline-navigation-expanded-320.png';
     await fallback.screenshot({ path: path.join(options.output, expandedImage) }); report.screenshots.push(expandedImage);
+    await navigate(fallback, pathToFileURL(path.join(options.offline, `docs/v${version}/windows-installation/index.html`)).href, { scripts: false });
+    await fallback.locator('.table-of-contents summary').focus();
+    await fallback.keyboard.press('Enter');
+    await fallback.locator('.table-of-contents a[href="#windows-protected-your-pc"]').focus();
+    await fallback.keyboard.press('Enter');
+    await fallback.waitForURL(url => url.hash === '#windows-protected-your-pc');
+    report.cases.push({ name: 'Offline subsection fragments work without JavaScript', passed: true });
 
     const denied = await browser.newContext({ viewport: { width: 390, height: 900 }, colorScheme: 'light', reducedMotion: 'reduce', serviceWorkers: 'block' });
     contexts.push(denied); await configure(denied);

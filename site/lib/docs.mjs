@@ -39,33 +39,68 @@ export function referencePath(version, slug) {
   return `/docs/v${version}/references/${slug}/`;
 }
 
-export function getRepositoryReferences() {
+const topicGroups = [
+  ['Get started', ['index', 'windows-installation', 'desktop', 'setup', 'cli']],
+  ['Build a library', ['ingestion', 'media', 'storage', 'processing-setup', 'pipelines', 'subtitles', 'models']],
+  ['Find and verify', ['speakers', 'voice-models', 'graph', 'answers']],
+  ['Technical reference', ['product', 'architecture', 'technology', 'schema', 'contracts', 'security', 'secrets', 'glossary']],
+  ['Project and releases', ['development', 'releases', 'roadmap', 'changelog']],
+];
+
+export function groupDocumentationPages(pages) {
+  const unassigned = new Map(pages.map(page => [page.slug, page]));
+  const groups = topicGroups.map(([title, slugs]) => ({
+    title,
+    pages: slugs.flatMap(slug => {
+      const page = unassigned.get(slug);
+      unassigned.delete(slug);
+      return page ? [page] : [];
+    }),
+  }));
+  if (unassigned.size > 0) groups.push({ title: 'Other topics', pages: [...unassigned.values()] });
+  return groups.filter(group => group.pages.length > 0);
+}
+
+const referenceSnapshots = new Map();
+
+function readRepositoryReferences(entry) {
+  // A production export reads each immutable version once. Dev renders pick up file edits.
+  const production = process.env.NODE_ENV === 'production';
+  if (production && referenceSnapshots.has(entry.version)) return referenceSnapshots.get(entry.version);
+  const paths = new Set();
+  const slugs = new Set();
   const references = [];
-  for (const entry of getManifest().versions) {
-    const paths = new Set();
-    for (const page of entry.pages) {
-      if (page.slug === 'changelog') continue;
-      const source = fs.readFileSync(path.join(docsRoot, `v${entry.version}`, `${page.slug}.md`), 'utf8');
-      const tokens = new MarkdownIt().parse(source, {});
-      for (const token of tokens) for (const child of token.children || []) {
-        if (child.type !== 'link_open') continue;
-        const href = child.attrGet('href');
-        if (!href?.startsWith('../')) continue;
-        const repositoryPath = path.posix.normalize(`docs/v${entry.version}/${href.split('#')[0]}`);
-        if (repositoryPath.startsWith('../')) throw new Error(`Documentation link leaves the repository: ${href}`);
-        paths.add(repositoryPath);
-      }
-    }
-    for (const repositoryPath of paths) {
-      const snapshot = path.join(docsRoot, `v${entry.version}`, 'references', repositoryPath);
-      const filename = fs.existsSync(snapshot) ? snapshot : path.join(root, repositoryPath);
-      if (entry.status !== 'specification' && !fs.existsSync(snapshot)) throw new Error(`Release documentation must freeze its reference: ${snapshot}`);
-      const slug = repositoryPath.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      if (references.some((item) => item.entry.version === entry.version && item.slug === slug)) throw new Error(`Duplicate repository reference route: ${repositoryPath}`);
-      references.push({ entry, repositoryPath, slug, source: fs.readFileSync(filename, 'utf8') });
+  const parser = new MarkdownIt();
+  for (const page of entry.pages) {
+    if (page.slug === 'changelog') continue;
+    const source = fs.readFileSync(path.join(docsRoot, `v${entry.version}`, `${page.slug}.md`), 'utf8');
+    const tokens = parser.parse(source, {});
+    for (const token of tokens) for (const child of token.children || []) {
+      if (child.type !== 'link_open') continue;
+      const href = child.attrGet('href');
+      if (!href?.startsWith('../')) continue;
+      const repositoryPath = path.posix.normalize(`docs/v${entry.version}/${href.split('#')[0]}`);
+      if (repositoryPath.startsWith('../')) throw new Error(`Documentation link leaves the repository: ${href}`);
+      paths.add(repositoryPath);
     }
   }
+  for (const repositoryPath of paths) {
+    const snapshot = path.join(docsRoot, `v${entry.version}`, 'references', repositoryPath);
+    const frozen = fs.existsSync(snapshot);
+    if (entry.status !== 'specification' && !frozen) throw new Error(`Release documentation must freeze its reference: ${snapshot}`);
+    const slug = repositoryPath.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    if (slugs.has(slug)) throw new Error(`Duplicate repository reference route: ${repositoryPath}`);
+    slugs.add(slug);
+    const filename = frozen ? snapshot : path.join(root, repositoryPath);
+    references.push({ repositoryPath, slug, source: fs.readFileSync(filename, 'utf8') });
+  }
+  if (production) referenceSnapshots.set(entry.version, references);
   return references;
+}
+
+export function getRepositoryReferences(selectedEntry) {
+  const entries = selectedEntry ? [selectedEntry] : getManifest().versions;
+  return entries.flatMap(entry => readRepositoryReferences(entry).map(reference => ({ ...reference, entry })));
 }
 
 export function readDocument(version, slug) {
@@ -85,6 +120,8 @@ export function readDocument(version, slug) {
 
 export function renderDocument(source, entry, repositoryPath) {
   const headings = [];
+  let currentSection = null;
+  let references;
   const identifiers = new Map();
   const md = new MarkdownIt({
     html: false,
@@ -120,7 +157,16 @@ export function renderDocument(source, entry, repositoryPath) {
         identifiers.set(base, count + 1);
         const id = count ? `${base}-${count}` : base;
         token.attrSet('id', id);
-        if (token.tag === 'h2') headings.push({ id, title });
+        if (token.tag === 'h1') currentSection = null;
+        if (token.tag === 'h2') {
+          currentSection = { id, title, children: [] };
+          headings.push(currentSection);
+        }
+        if (token.tag === 'h3') {
+          const items = currentSection ? currentSection.children : headings;
+          items.push({ id, title, children: [] });
+        }
+        if (token.tag === 'h2' || token.tag === 'h3') token.attrSet('tabindex', '-1');
       }
       for (const child of token.children || []) {
         if (child.type === 'image') {
@@ -142,7 +188,8 @@ export function renderDocument(source, entry, repositoryPath) {
           const [pathname, fragment = ''] = href.split('#');
           const targetPath = path.posix.normalize(path.posix.join(repositoryPath ? path.posix.dirname(repositoryPath) : `docs/v${entry.version}`, pathname));
           if (targetPath.startsWith('../')) throw new Error(`Documentation link leaves the repository: ${href}`);
-          const targetReference = getRepositoryReferences().find((item) => item.entry.version === entry.version && item.repositoryPath === targetPath);
+          references ??= getRepositoryReferences(entry);
+          const targetReference = references.find((item) => item.repositoryPath === targetPath);
           if (targetReference) {
             child.attrSet('href', `${referencePath(entry.version, targetReference.slug)}${fragment ? `#${fragment}` : ''}`);
             continue;
