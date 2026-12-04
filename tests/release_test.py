@@ -123,6 +123,85 @@ class GitHubFixture:
         path.write_bytes(self.asset_bytes[asset_id])
 
 
+class RetainedCandidateTests(unittest.TestCase):
+    endpoint = f'repos/{release.REPOSITORY}/actions/runs/'
+    context = {'GITHUB_RUN_ID': '77', 'GITHUB_REPOSITORY': release.REPOSITORY, 'GITHUB_SHA': 'b' * 40}
+    jobs = '66/attempts/2/jobs?per_page=100'
+    artifacts = '66/artifacts?name=release-candidate-2&per_page=100'
+
+    def fixture(self):
+        repository = {'id': 12, 'full_name': release.REPOSITORY}
+        current = {**GitHubFixture().workflow, 'repository': repository, 'head_sha': self.context['GITHUB_SHA']}
+        selected = {**current, 'id': 66, 'check_suite_id': 33, 'head_repository': repository,
+                    'head_sha': REVISION, 'run_attempt': 2, 'status': 'completed', 'conclusion': 'success'}
+        job = {'name': 'candidate', 'run_id': 66, 'run_attempt': 2, 'head_sha': REVISION,
+               'status': 'completed', 'conclusion': 'success'}
+        artifact = {'id': 123, 'name': 'release-candidate-2', 'digest': 'sha256:' + 'c' * 64,
+                    'expired': False, 'size_in_bytes': 100, 'workflow_run': {
+                        'id': 66, 'head_sha': REVISION, 'head_branch': 'main',
+                        'repository_id': 12, 'head_repository_id': 12,
+                    }}
+        return {'77': current, '66': selected,
+                self.jobs: {'total_count': 1, 'jobs': [job]},
+                self.artifacts: {'total_count': 1, 'artifacts': [artifact]}}
+
+    def select(self, responses, run_id='66'):
+        test = self
+
+        class API:
+            def call(self, method, endpoint):
+                test.assertEqual(method, 'GET')
+                test.assertTrue(endpoint.startswith(test.endpoint))
+                return copy.deepcopy(responses[endpoint.removeprefix(test.endpoint)])
+
+        return release.retained_candidate(API(), REVISION, run_id, self.context)
+
+    def test_selects_only_the_exact_successful_earlier_attempt(self):
+        self.assertEqual(self.select(self.fixture()), {
+            'run_id': 66, 'run_attempt': 2, 'artifact_id': 123,
+            'artifact_name': 'release-candidate-2', 'artifact_digest': 'sha256:' + 'c' * 64,
+        })
+        for run_id in ('77', '78', '0', '066', '../66'):
+            with self.subTest(run_id=run_id), self.assertRaises(ValueError):
+                self.select(self.fixture(), run_id)
+
+    def test_rejects_unsuccessful_or_unrelated_candidate_runs(self):
+        for changed in (
+            {'head_sha': 'd' * 40}, {'head_repository': {'id': 13}}, {'workflow_id': 10},
+            {'path': '.github/workflows/website.yml'}, {'head_branch': 'feature'},
+            {'event': 'pull_request'}, {'repository': {'id': 13, 'full_name': release.REPOSITORY}},
+            {'status': 'in_progress'}, {'conclusion': 'failure'}, {'run_attempt': 0},
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                responses = self.fixture()
+                responses['66'].update(changed)
+                self.select(responses)
+
+    def test_rejects_incomplete_job_or_wrong_attempt(self):
+        for changed in ({'run_attempt': 1}, {'head_sha': 'd' * 40}, {'run_id': 65},
+                        {'conclusion': 'skipped'}, {'status': 'in_progress'}, {'name': 'docs'}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                responses = self.fixture()
+                responses[self.jobs]['jobs'][0].update(changed)
+                self.select(responses)
+
+    def test_rejects_expired_unpinned_or_unrelated_candidate_artifacts(self):
+        for changed in ({'expired': True}, {'digest': None}, {'digest': 'md5:invalid'},
+                        {'name': 'release-candidate-1'}, {'workflow_run': {}}, {'size_in_bytes': 0}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                responses = self.fixture()
+                responses[self.artifacts]['artifacts'][0].update(changed)
+                self.select(responses)
+        responses = self.fixture()
+        responses[self.artifacts]['total_count'] = 2
+        with self.assertRaisesRegex(ValueError, 'missing or ambiguous'):
+            self.select(responses)
+        responses = self.fixture()
+        responses[self.artifacts]['artifacts'][0]['workflow_run']['id'] = 65
+        with self.assertRaisesRegex(ValueError, 'identity or digest'):
+            self.select(responses)
+
+
 class ReleaseDeliveryTests(unittest.TestCase):
     def test_notarization_is_historical_validation_only(self):
         signing = {'configured': True, 'verified': True, 'status': 'notarized'}

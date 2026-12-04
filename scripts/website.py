@@ -133,11 +133,13 @@ def package_response(url, *, head=False, limit=16 << 20):
     raise ValueError('official package redirect limit exceeded')
 
 
-def published_product(api, version, fetch=package_response):
+def published_product(api, version, fetch=package_response, *, include_documentation=False):
     tag = 'v' + version
     value = api.call('GET', ENDPOINT + '/releases/tags/' + tag)
     if (not value or value.get('draft') is not False or value.get('prerelease') is not False or value.get('tag_name') != tag):
         raise ValueError('website version requires an official existing published release')
+    if include_documentation and not value.get('published_at'):
+        raise ValueError('documentation requires an official publication timestamp')
     revision = pages.commit_sha(value.get('target_commitish'))
     release.verify_tag(api, tag, revision)
     assets = api.call('GET', ENDPOINT + f'/releases/{value["id"]}/assets?per_page=100')
@@ -177,9 +179,14 @@ def published_product(api, version, fetch=package_response):
     checksum_entries = entries + [{'name': 'release-manifest.json', 'sha256': hashlib.sha256(metadata['release-manifest.json']).hexdigest()}]
     expected_sums = ''.join(e['sha256'] + '  ' + e['name'] + '\n' for e in sorted(checksum_entries, key=lambda e: e['name'])).encode()
     if metadata['SHA256SUMS'] != expected_sums: raise ValueError('published checksums differ from manifest')
-    return {'release_revision': revision, 'release_id': value['id'], 'packages': [
+    product = {'release_revision': revision, 'release_id': value['id'], 'packages': [
         {'name': name, 'url': by_name[name]['browser_download_url'], 'size_bytes': by_name[name]['size'], 'sha256': by_name[name]['digest'][7:]}
         for name in sorted(expected_names)]}
+    if include_documentation:
+        asset = by_name['documentation.tar.gz']
+        product['documentation'] = {'id': asset['id'], 'name': asset['name'],
+                                    'size_bytes': asset['size'], 'sha256': asset['digest'][7:]}
+    return product
 
 
 def immutable_schemas(destination, files):

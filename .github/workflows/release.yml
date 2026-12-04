@@ -10,6 +10,10 @@ on:
         description: Publish the verified candidate on its existing exact version tag
         default: false
         type: boolean
+      candidate-run:
+        description: Successful release run ID whose original candidate to publish
+        default: ''
+        type: string
       promote_docs:
         description: Promote verified documentation after publication, or promote an existing exact release
         default: false
@@ -35,7 +39,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   docs:
-    if: inputs.publish || !inputs.promote_docs
+    if: inputs.candidate-run == '' && (inputs.publish || !inputs.promote_docs)
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
@@ -105,7 +109,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   media-linux:
-    if: inputs.publish || !inputs.promote_docs
+    if: inputs.candidate-run == '' && (inputs.publish || !inputs.promote_docs)
     uses: ./.github/workflows/media-source.yml
     with:
       revision: ${{ inputs.revision }}
@@ -138,7 +142,7 @@ jobs:
       signtool-executable: ${{ vars.INSONIC_SIGNTOOL_EXECUTABLE }}
       windows-sign-timestamp-url: ${{ vars.INSONIC_WINDOWS_SIGN_TIMESTAMP_URL }}
   media-windows:
-    if: inputs.publish || !inputs.promote_docs
+    if: inputs.candidate-run == '' && (inputs.publish || !inputs.promote_docs)
     uses: ./.github/workflows/media-source.yml
     with:
       revision: ${{ inputs.revision }}
@@ -230,8 +234,37 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
+  retained-candidate:
+    if: inputs.candidate-run != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact-id: ${{ steps.select.outputs.artifact_id }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_REVISION: ${{ inputs.revision }}
+      RETAINED_RUN_ID: ${{ inputs.candidate-run }}
+    steps:
+      - name: Require publication from main
+        if: github.ref != 'refs/heads/main' || !inputs.publish
+        run: |
+          echo 'A retained candidate can only be selected for publication from main.' >&2
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Select the exact candidate artifact from the original successful run
+        id: select
+        run: |
+          selected="$(python scripts/release.py retained-candidate --revision "$SOURCE_REVISION" --run-id "$RETAINED_RUN_ID")"
+          printf '%s\n' "$selected"
+          python -c 'import json,sys; print("artifact_id=" + str(json.load(sys.stdin)["artifact_id"]))' <<< "$selected" >> "$GITHUB_OUTPUT"
   deployment-preflight:
-    if: inputs.promote_docs && inputs.documentation-transport == 'generic' && github.ref == 'refs/heads/main'
+    if: inputs.promote_docs && inputs.documentation-transport == 'generic' && github.ref == 'refs/heads/main' && (inputs.candidate-run == '' || inputs.publish)
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     environment: documentation-deployment
@@ -254,9 +287,15 @@ jobs:
       - name: Validate configured destination and dedicated deployment credentials before publication
         run: python scripts/release.py deployment --configuration build/release/documentation-deployment.json
   publish:
-    if: always() && github.ref == 'refs/heads/main' && inputs.publish && needs.candidate.result == 'success' && (!inputs.promote_docs || (inputs.documentation-transport == 'generic' && needs.deployment-preflight.result == 'success') || (inputs.documentation-transport == 'pages' && needs.pages-preflight.result == 'success'))
+    if: >-
+      always() && github.ref == 'refs/heads/main' && inputs.publish &&
+      ((inputs.candidate-run == '' && needs.candidate.result == 'success') ||
+      (inputs.candidate-run != '' && needs.retained-candidate.result == 'success')) &&
+      (!inputs.promote_docs || (inputs.documentation-transport == 'generic' && needs.deployment-preflight.result == 'success') ||
+      (inputs.documentation-transport == 'pages' && needs.pages-preflight.result == 'success'))
     needs:
       - candidate
+      - retained-candidate
       - deployment-preflight
       - pages-preflight
     runs-on: ubuntu-24.04
@@ -292,10 +331,22 @@ jobs:
           go-version-file: build/release/source/go.mod
           cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.candidate-run == ''
         with:
           digest-mismatch: error
           skip-decompress: false
           name: release-candidate-${{ github.run_attempt }}
+          path: build/release/candidate
+      - name: Download the verified retained artifact
+        if: inputs.candidate-run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          repository: shruggietech/insonic
+          run-id: ${{ inputs.candidate-run }}
+          artifact-ids: ${{ needs.retained-candidate.outputs.artifact-id }}
+          digest-mismatch: error
+          skip-decompress: false
           path: build/release/candidate
       - name: Write brief highlights as data
         run: python -c "import os,pathlib; pathlib.Path('build/release/highlights.md').write_text(os.environ['RELEASE_HIGHLIGHTS'],encoding='utf-8',newline='\n')"
@@ -339,7 +390,7 @@ jobs:
       - name: Promote matching published documentation through configured host
         run: python scripts/release.py promote --source-root build/release/source --candidate build/release/candidate --configuration build/release/documentation-deployment.json
   pages-preflight:
-    if: inputs.promote_docs && inputs.documentation-transport == 'pages' && github.ref == 'refs/heads/main'
+    if: inputs.promote_docs && inputs.documentation-transport == 'pages' && github.ref == 'refs/heads/main' && (inputs.candidate-run == '' || inputs.publish)
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     permissions:

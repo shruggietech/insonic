@@ -36,6 +36,7 @@ The published v1.4.0 manual remains the guide to the v1.4.0 packages.
 4. Retire the legacy branch only after live parity. Disposition the four
    dependency PRs after the replacement is merged, then prune their heads.
 5. Assemble the v1.5.0 candidate from the exact reviewed merged revision.
-   Reuse the original accepted candidate for official publication and
-   matching docs promotion with `pages-bootstrap=false`. Read back the
+   Reuse the original accepted candidate with the release workflow's
+   `candidate-run` input when it has already passed qualification. Use
+   `pages-bootstrap=false` for the matching public docs promotion. Read back the
    release asset identity and live docs before closeout.

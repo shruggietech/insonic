@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { parse } from 'yaml';
 import { checkRepository, markdownAnchors, markdownTargets, validateLinks, validateMarkdown, validateText, validateVersions, validateYAML } from '../scripts/check.mjs';
 
 test('text integrity detects damaged encoding, BOM, CRLF, and conflict markers', () => {
@@ -148,4 +149,32 @@ test('only the manual native diagnostic may replay a statically pinned incident 
  for(const changed of [{...download,if:undefined},{...download,with:{...download.with,'run-id':'dynamic'}},{...download,with:{...download.with,name:'windows-desktop-input-main-1'}}])assert.match(validateYAML('.github/workflows/installer-invocation-diagnostic.yml',workflow(changed)).join('\n'),/run_attempt/);
  const automatic=JSON.stringify({on:{push:{}},jobs:{diagnostic:{steps:[download]}}});
  assert.match(validateYAML('.github/workflows/installer-invocation-diagnostic.yml',automatic).join('\n'),/run_attempt/);
+});
+
+test('only the trusted publisher may restore the verified retained candidate across runs', async () => {
+  const file = '.github/workflows/release.yml';
+  const original = parse(await readFile(new URL('../' + file, import.meta.url), 'utf8'));
+  const check = (workflow, path = file) => validateYAML(path, JSON.stringify(workflow));
+  assert.deepEqual(check(original), []);
+  const selection = original.jobs['retained-candidate'];
+  const publisher = original.jobs.publish;
+  const download = publisher.steps.findIndex(step => step.with?.['artifact-ids']);
+  for (const change of [
+    workflow => { workflow.on.push = {}; },
+    workflow => { workflow.jobs.publish.if = 'always()'; },
+    workflow => { workflow.jobs['retained-candidate'].permissions.contents = 'write'; },
+    workflow => { workflow.jobs['retained-candidate'].steps[1].with.ref = '${{ inputs.revision }}'; },
+    workflow => { workflow.jobs.publish.steps[download].with['artifact-ids'] = '123'; },
+    workflow => { workflow.jobs.publish.steps[download].with['run-id'] = '123'; },
+    workflow => { workflow.jobs.publish.steps[download].with.repository = 'another/repository'; },
+    workflow => { workflow.jobs.publish.steps[download].with['digest-mismatch'] = 'warn'; },
+  ]) {
+    const changed = structuredClone(original);
+    change(changed);
+    assert.match(check(changed).join('\n'), /Cross-run artifact/);
+  }
+  const step = structuredClone(publisher.steps[download]);
+  step.with.name = 'release-candidate-${{ github.run_attempt }}';
+  assert.match(check({ on: original.on, jobs: { publish: { ...publisher, steps: [step] }, 'retained-candidate': selection } },
+    '.github/workflows/ci.yml').join('\n'), /Cross-run artifact/);
 });

@@ -49,13 +49,12 @@ jobs:
           path: build/pages/source
           fetch-depth: 0
           persist-credentials: false
-      - name: Check original published assets and stage verified documentation
+      - name: Verify the published release and stage its original documentation
         if: inputs.source == 'release'
         run: |
-          python scripts/release.py published --source-root build/pages/source --revision "$SOURCE_REVISION" --output build/pages/candidate
           bootstrap=()
           if [ "$PAGES_BOOTSTRAP" = 'true' ]; then bootstrap=(--bootstrap); fi
-          python scripts/pages-actions.py stage-release --source-root build/pages/source --candidate build/pages/candidate --directory build/pages/public --output build/pages/attempt.json "${bootstrap[@]}"
+          python scripts/pages-actions.py stage-release --source-root build/pages/source --revision "$SOURCE_REVISION" --directory build/pages/public --output build/pages/attempt.json "${bootstrap[@]}"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         if: inputs.source == 'website'
         with:
