@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"github.com/shruggietech/insonic/internal/graph"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,6 +43,9 @@ func Query(c Corpus, refs graph.References, q contracts.QueryInput) (Result, err
 	// Copy hydrated rows: viewport filtering must never mutate a shared corpus.
 	rows := map[string]Row{}
 	for id, r := range c.Rows {
+		// Hydration may append speaker relationships. Keep those writes out
+		// of the shared immutable rows even when the slice has spare capacity.
+		r.SpeakerIDs = slices.Clip(r.SpeakerIDs)
 		rows[id] = r
 	}
 	c.Rows = rows
@@ -64,12 +68,39 @@ func Query(c Corpus, refs graph.References, q contracts.QueryInput) (Result, err
 			edges = append(edges, e)
 		}
 	}
+	hydrateLineage(c.Rows, edges)
+	return evaluateQuery(c, available, edges, q)
+}
+
+// PrepareCatalogSearch hydrates a privately owned current-catalog corpus
+// before publication to concurrent readers. Explicit calendar filters still
+// use Query, which applies their timezone and scope before hydration.
+func PrepareCatalogSearch(c *Corpus) error {
+	if err := applyDates(c, nil); err != nil {
+		return err
+	}
+	hydrateLineage(c.Rows, c.Refs.Edges)
+	return nil
+}
+
+func SearchPreparedCatalog(c Corpus, q contracts.QueryInput) (Result, error) {
+	if err := q.Validate(); err != nil {
+		return Result{}, err
+	}
+	if q.Definition.Mode != "normalized" || q.Definition.Operation != "text-search" || q.Definition.Filters.RecordingDates != nil {
+		return Result{}, contracts.Fail("unsupported_capability")
+	}
+	// Every node in this snapshot came directly from the current catalog.
+	return evaluateQuery(c, nil, c.Refs.Edges, q)
+}
+
+func hydrateLineage(rows map[string]Row, edges []graph.Edge) {
 	// Resolve assertion source ownership from current cited cues, and lineage filters
 	// through relationships rather than storing another speaker-assignment array.
 	for pass := 0; pass < 4; pass++ {
 		for _, e := range edges {
-			from, ok := c.Rows[e.From]
-			to, tok := c.Rows[e.To]
+			from, ok := rows[e.From]
+			to, tok := rows[e.To]
 			if !ok || !tok {
 				continue
 			}
@@ -93,11 +124,15 @@ func Query(c Corpus, refs graph.References, q contracts.QueryInput) (Result, err
 				if e.Kind == "has-version" {
 					from.ModelKind = to.ModelKind
 				}
-				c.Rows[e.From] = from
-				c.Rows[e.To] = to
+				rows[e.From] = from
+				rows[e.To] = to
 			}
 		}
 	}
+}
+
+func evaluateQuery(c Corpus, available map[string]bool, edges []graph.Edge, q contracts.QueryInput) (Result, error) {
+	out := Result{Rows: []Row{}, Edges: []graph.Edge{}, CatalogRevision: c.Revision, Basis: "current-catalog-references"}
 	f := q.Definition.Filters
 	texts := []string{strings.ToLower(f.Text)}
 	speakerText := map[string]bool{}
@@ -196,11 +231,11 @@ func Query(c Corpus, refs graph.References, q contracts.QueryInput) (Result, err
 	op := q.Definition.Operation
 	selected := map[string]bool{}
 	for id, r := range c.Rows {
-		if !available[id] || !matches(r) {
+		if available != nil && !available[id] {
 			continue
 		}
 		kindOK := op == "graph-view" || op == "evidence-traverse" || (op == "media-list" && r.Kind == "media") || (op == "speaker-search" && r.Kind == "speaker") || (op == "model-list" && (r.Kind == "model" || r.Kind == "model-version" || r.Kind == "base-model")) || ((op == "text-search" || op == "time-range") && (r.Kind == "cue" || r.Kind == "assertion" || r.Kind == "segment"))
-		if kindOK {
+		if kindOK && matches(r) {
 			selected[id] = true
 		}
 	}
@@ -238,7 +273,16 @@ func Query(c Corpus, refs graph.References, q contracts.QueryInput) (Result, err
 	}
 	ordered := []Row{}
 	for id := range selected {
-		ordered = append(ordered, c.Rows[id])
+		row := c.Rows[id]
+		if op == "text-search" {
+			row.MediaTitle = c.Rows["media:"+row.MediaID].Label
+			for _, speakerID := range row.SpeakerIDs {
+				if name := c.Rows["speaker:"+speakerID].Label; name != "" {
+					row.SpeakerNames = append(row.SpeakerNames, name)
+				}
+			}
+		}
+		ordered = append(ordered, row)
 	}
 	value := func(r Row, field string) string {
 		field = mapOrderField(field)
@@ -289,12 +333,14 @@ func Query(c Corpus, refs graph.References, q contracts.QueryInput) (Result, err
 	if q.Definition.Pagination != nil {
 		limit = q.Definition.Pagination.Limit
 	}
-	digestInput := q
-	digestInput.Definition.Pagination = &contracts.QueryPagination{Limit: limit}
-	// Bind the pagination policy as well as values; pre-policy cursors conflict.
-	raw, _ := json.Marshal([]any{"rows-and-edges-v2", digestInput, ordered, edges})
-	sum := sha256.Sum256(raw)
-	digest := hex.EncodeToString(sum[:])
+	pageDigest := func() string {
+		digestInput := q
+		digestInput.Definition.Pagination = &contracts.QueryPagination{Limit: limit}
+		// Bind the pagination policy as well as values; pre-policy cursors conflict.
+		raw, _ := json.Marshal([]any{"rows-and-edges-v2", digestInput, ordered, edges})
+		sum := sha256.Sum256(raw)
+		return hex.EncodeToString(sum[:])
+	}
 	selectedEdges := []graph.Edge{}
 	for _, e := range edges {
 		if selected[e.From] && selected[e.To] {
@@ -302,6 +348,7 @@ func Query(c Corpus, refs graph.References, q contracts.QueryInput) (Result, err
 		}
 	}
 	offset, edgeOffset := 0, 0
+	var digest string
 	if p := q.Definition.Pagination; p != nil {
 		if p.Cursor != "" {
 			b, e := base64.RawURLEncoding.DecodeString(p.Cursor)
@@ -309,6 +356,7 @@ func Query(c Corpus, refs graph.References, q contracts.QueryInput) (Result, err
 			if e != nil || contracts.DecodeExplore(b, &cur) != nil {
 				return out, contracts.Fail("invalid_request")
 			}
+			digest = pageDigest()
 			if cur.Digest != digest {
 				return out, contracts.Fail("conflict")
 			}
@@ -348,6 +396,9 @@ func Query(c Corpus, refs graph.References, q contracts.QueryInput) (Result, err
 	if end < len(ordered) || edgeEnd < len(selectedEdges) {
 		if end == offset && edgeEnd == edgeOffset {
 			return Result{}, contracts.Fail("output_limit")
+		}
+		if digest == "" {
+			digest = pageDigest()
 		}
 		b, _ := json.Marshal(cursor{Digest: digest, Offset: end, EdgeOffset: edgeEnd})
 		out.NextCursor = base64.RawURLEncoding.EncodeToString(b)

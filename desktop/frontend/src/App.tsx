@@ -26,6 +26,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     [name, setName] = useState('My voice archive'),
     [create, setCreate] = useState(false),
     [screen, setScreen] = useState('Library'),
+    [jobSelection, setJobSelection] = useState(''),
     [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
     [busy, setBusy] = useState(0);
@@ -179,6 +180,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
             onClick={() => {
               ++generation.current;
               client.invalidate();
+              setJobSelection('');
               setScreen(v);
               setError('');
               setNotice('');
@@ -257,9 +259,16 @@ export function App({ bridge }: { bridge: NativeBridge }) {
             aria-label={`${screen} controls`}
           >
             {screen === 'Library' ? (
-              <Library client={client} run={run} />
+              <Library client={client} run={run} openJob={id => {
+                ++generation.current;
+                client.invalidate();
+                setJobSelection(id);
+                setError('');
+                setNotice('');
+                setScreen('Jobs');
+              }} />
             ) : screen === 'Explore' ? (<Explore client={client} run={run}/>) : screen === 'Jobs' ? (
-              <Jobs client={client} run={run} />
+              <Jobs client={client} run={run} initialWorkID={jobSelection} />
             ) : screen === 'Import presets' ? (<ImportPresets client={client} run={run}/>) : screen === 'Pipelines' ? (
               <Pipelines client={client} run={run} />
             ) : screen === 'Speakers' ? (

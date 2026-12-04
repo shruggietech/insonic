@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Actions,
   Area,
@@ -14,6 +14,9 @@ import {
 } from './components';
 import { appendCapture, Client, rationalSeconds, type Obj } from './client';
 import { ModelChoice } from './models';
+import { ImportProgress } from './import-progress';
+import { Originals } from './originals';
+import { PlaybackPlayer, usePlayback } from './playback';
 import { SpeakerTraining, RosterMatching } from './speaker-models';
 import {
   lines,
@@ -37,7 +40,7 @@ export function Pager({ next, load }: { next: unknown; load: () => void }) {
     </Button>
   ) : null;
 }
-function CatalogChoice({
+export function CatalogChoice({
   label,
   operation,
   value,
@@ -122,7 +125,7 @@ function useList(client: Client, operation: string, run: Run) {
   }, [client.workspace]);
   return { page, load };
 }
-export function Library({ client, run }: Props) {
+export function Library({ client, run, openJob }: Props & { openJob?: (id: string) => void }) {
   const { page, load } = useList(client, 'media.list', run);
   const [entry, setEntry] = useState<Obj>();
   const [metadata, setMetadata] = useState<Obj>();
@@ -131,7 +134,7 @@ export function Library({ client, run }: Props) {
     [existingRoster,setExistingRoster]=useState(''),[declareRoster,setDeclareRoster]=useState(false),[knownSpeakers,setKnownSpeakers]=useState('');
   const [roster,setRoster]=useState<Obj>(),[rosterMode,setRosterMode]=useState<'add'|'remove'|'replace'>('add'),[rosterRefs,setRosterRefs]=useState('');
   const [importPreset,setImportPreset]=useState('');
-  const [importFeedback,setImportFeedback]=useState<Obj>();
+  const [importFeedback,setImportFeedback]=useState<{kind:'admission'|'refresh';result:Obj}>();
   const [source, setSource] = useState(''),
     [subtitle, setSubtitle] = useState(''),
     [title, setTitle] = useState(''),
@@ -177,21 +180,16 @@ export function Library({ client, run }: Props) {
     [participation, setParticipation] = useState<Obj[]>([]);
   const [localVoice, setLocalVoice] = useState(''),
     [person, setPerson] = useState('');
-  const [playback, setPlayback] = useState<Obj>();
-  const media = useRef<HTMLMediaElement | null>(null),
-    selected = useRef(0);
-  const pendingSeek = useRef<{url:string;seconds:number} | undefined>(undefined);
-  const applyPendingSeek = () => {
-    const pending = pendingSeek.current, node = media.current;
-    if (pending && node?.getAttribute('src') === pending.url)
-      node.currentTime = pending.seconds;
-  };
-  const confirmPendingSeek = () => {
-    const pending = pendingSeek.current, node = media.current;
-    if (pending && node?.getAttribute('src') === pending.url && node.readyState >= 2 &&
-        !node.seeking && Math.abs(node.currentTime - pending.seconds) < 0.001)
-      pendingSeek.current = undefined;
-  };
+  const selected = useRef(0);
+  const playback = usePlayback(client, () => {
+    setCues(undefined);
+    setMappings({ items: [] });
+    setLocalVoice('');
+    setPerson('');
+    run(async () => {
+      throw new Error('Playback authority changed or expired. Refresh current results and reacquire playback.');
+    });
+  });
   const entryID = entry?.id ?? entry?.media_id ?? '';
   const select = async (id: string) => {
     client.invalidate();
@@ -199,7 +197,7 @@ export function Library({ client, run }: Props) {
     setEntry(undefined);
     setRoster(undefined);
     setRosterRefs('');
-    setPlayback(undefined);
+    playback.clear();
     setPlaybackTrack('');
     setCues(undefined);
     setMetadata(undefined);
@@ -266,86 +264,29 @@ export function Library({ client, run }: Props) {
     ...(fold ? { dst_fold: fold } : {}),
     ...(gap ? { dst_gap: gap } : {}),
   });
-  const play = async (seek?: number) => {
-    const generation = selected.current;
-    const response = playbackTrack!=='' && client.bridge.PlaybackTrack
- ? await client.bridge.PlaybackTrack(entryID,entry?.revision??0,cues?.revision??0,cues?.document_digest??'',Number(playbackTrack))
- : await client.bridge.Playback(
-      entryID,
-      entry?.revision ?? 0,
-      cues?.revision ?? 0,
-      cues?.document_digest ?? '',
-    );
-    if (generation !== selected.current) {
-      if (response.result?.url)
-        await client.bridge.ClosePlayback(response.result.url);
-      return;
-    }
-    if (response.error) throw new Error(response.error.message);
-
-    setPlayback({ ...response.result, seek });
-  };
+  const mediaRevision = entry?.revision ?? 0;
+  const recordingRevision = cues?.revision ?? 0;
+  const documentDigest = cues?.document_digest ?? '';
+  const playbackIdentity = (track = playbackTrack) => ({
+    mediaID: entryID, mediaRevision, recordingRevision, documentDigest,
+    streamIndex: track === '' ? undefined : Number(track),
+  });
+  const play = (seek?: number) => playback.play(playbackIdentity(), seek);
   useEffect(() => {
-    return () => {
-      if (playback?.url)
-        void client.bridge.ClosePlayback(playback.url).catch(() => {});
-    };
-  }, [playback?.url]);
-  useEffect(() => {
-    if (!playback?.url) return;
-    let active = true,
-      checking = false;
-    const generation = selected.current;
-    const timer = setInterval(async () => {
-      if (checking) return;
-      checking = true;
-      try {
-        const response = await client.bridge.VerifyPlayback(playback.url);
-        if (!active || generation !== selected.current) return;
-        if (response.error) throw new Error(response.error.message);
-      } catch {
-        if (!active || generation !== selected.current) return;
-        media.current?.pause();
-        setPlayback(undefined);
-        setCues(undefined);
-        setMappings({ items: [] });
-        setLocalVoice('');
-        setPerson('');
-        run(async () => {
-          throw new Error(
-            'Playback authority changed or expired. Refresh current results and reacquire playback.',
-          );
-        });
-      } finally {
-        checking = false;
-      }
-    }, 5000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [playback?.url]);
+    playback.keepOnly(playbackIdentity());
+  }, [entryID, mediaRevision, recordingRevision, documentDigest, playbackTrack]);
   useEffect(
     () => () => {
       selected.current++;
     },
     [],
   );
-  useLayoutEffect(() => {
-    // Native decoders may lose a metadata-time seek while data becomes ready.
-    // Keep the elected source position pending until seeked confirms it; later
-    // readiness events must never rewind ordinary playback after confirmation.
-    pendingSeek.current = playback?.seek === undefined ? undefined : {
-      url:playback.url,
-      seconds:Math.max(0,playback.seek-(playback.timeline_offset_seconds??0)),
-    };
-    if (media.current && media.current.readyState >= 1) applyPendingSeek();
-  }, [playback]);
   return (
     <>
       <Card heading="Add audio or video">
  <CatalogChoice label="Saved import preset" operation="import-presets.list" value={importPreset} onChange={setImportPreset} client={client} run={run} empty="Explicit import choices"/>
- {importFeedback&&<Facts value={importFeedback}/>}
+ {importFeedback?.kind==='admission' && importFeedback.result.work_id ? <ImportProgress key={importFeedback.result.work_id} client={client} workID={importFeedback.result.work_id}
+   openRecording={id => run(() => select(id))} openJob={openJob} /> : importFeedback && <Facts value={importFeedback.result}/>}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -381,7 +322,7 @@ export function Library({ client, run }: Props) {
                   },
                 ],
               });
-              setImportFeedback(admitted);
+              setImportFeedback({kind:'admission',result:admitted});
               setSource('');
               await load();
             });
@@ -504,7 +445,7 @@ export function Library({ client, run }: Props) {
               }}
             />
             <Actions>
-              {(entry.facts?.streams??[]).filter((stream:Obj)=>stream.codec_type==='audio').length>1 && <Select label="Playback audio track" value={playbackTrack} onChange={setPlaybackTrack} options={[
+              {(entry.facts?.streams??[]).filter((stream:Obj)=>stream.codec_type==='audio').length>1 && <Select label="Playback audio track" value={playbackTrack} onChange={track=>{playback.keepOnly(playbackIdentity(track));setPlaybackTrack(track)}} options={[
                 {value:'',label:'First audio track'},...(entry.facts?.streams??[]).filter((stream:Obj)=>stream.codec_type==='audio').map((stream:Obj)=>({value:String(stream.index),label:`Track ${stream.index}: ${stream.tags?.language??'unknown language'}, ${stream.channels??'?'} channels`}))
               ]}/>}
               <Button onClick={() => run(() => play())}>Play recording audio</Button>
@@ -525,7 +466,7 @@ export function Library({ client, run }: Props) {
                 variant="secondary"
                 onClick={() =>
                   run(async () => {
-                    setImportFeedback(await client.call('media.refresh', entryID, importPreset?{preset:importPreset}:{}));
+                    setImportFeedback({kind:'refresh',result:await client.call('media.refresh', entryID, importPreset?{preset:importPreset}:{})});
                     await refresh();
                   })
                 }
@@ -579,49 +520,17 @@ export function Library({ client, run }: Props) {
                 )}
               </details>
             )}
-            {playback && (
+            {playback.ticket && (
               <>
                 <p>
-                  {playback.preview
+                  {playback.ticket.preview
                     ? 'Playing the documented decoded preview, linked to the original source.'
                     : 'Playing the identity-verified original.'}
                 </p>
-                {entry.class === 'video' ? (
-                  <video
-                    key={playback.url}
-                    aria-label="Original video"
-                    controls
-                    src={playback.url}
-                    ref={(node) => {
-                      media.current = node;
-                    }}
-                    onLoadedMetadata={applyPendingSeek}
-                    onLoadedData={applyPendingSeek}
-                    onCanPlay={applyPendingSeek}
-                    onSeeked={confirmPendingSeek}
-                    onError={() =>
-                      run(async () => {
-                        throw new Error(
-                          'This codec is unavailable in the native webview. Use an externally decoded preview as described in offline help.',
-                        );
-                      })
-                    }
-                  />
-                ) : (
-                  <audio
-                    key={playback.url}
-                    aria-label="Original audio"
-                    controls
-                    src={playback.url}
-                    ref={(node) => {
-                      media.current = node;
-                    }}
-                    onLoadedMetadata={applyPendingSeek}
-                    onLoadedData={applyPendingSeek}
-                    onCanPlay={applyPendingSeek}
-                    onSeeked={confirmPendingSeek}
-                  />
-                )}
+                <PlaybackPlayer controller={playback} forceVideo={entry.class === 'video'}
+                  audioLabel="Original audio" videoLabel="Original video" onDecodeError={() => run(async () => {
+                    throw new Error('This codec is unavailable in the native webview. Open offline help for preview options.');
+                  })} />
               </>
             )}
           </Card>
@@ -1140,15 +1049,31 @@ export function Library({ client, run }: Props) {
               </Card>
             </>
           )}
+          <Originals key={`originals:${entryID}`} client={client} run={run} mediaID={entryID} />
         </section>
       )}
     </>
   );
 }
-export function Jobs({ client, run }: Props) {
+export function Jobs({ client, run, initialWorkID }: Props & { initialWorkID?: string }) {
   const { page, load } = useList(client, 'work.list', run);
   const [detail, setDetail] = useState<Obj>(),
     [results, setResults] = useState<Obj>();
+  const detailRequest = useRef(0);
+  const inspect = async (id: string) => {
+    const request = ++detailRequest.current;
+    setDetail(undefined);
+    setResults(undefined);
+    const work = await client.call('work.show', id);
+    const page = await client.call('work.results', id, { limit: 25 });
+    if (request !== detailRequest.current) return;
+    setDetail(work);
+    setResults(page);
+  };
+  useEffect(() => {
+    if (initialWorkID) run(() => inspect(initialWorkID));
+    return () => { detailRequest.current++; };
+  }, [initialWorkID]);
   return (
     <Card heading="Jobs">
       <Actions>
@@ -1181,19 +1106,7 @@ export function Jobs({ client, run }: Props) {
               <Actions>
                 <Button
                   variant="ghost"
-                  onClick={() =>
-                    run(async () => {
-                      client.invalidate();
-                      setDetail(undefined);
-                      setResults(undefined);
-                      setDetail(await client.call('work.show', job.id));
-                      setResults(
-                        await client.call('work.results', job.id, {
-                          limit: 25,
-                        }),
-                      );
-                    })
-                  }
+                  onClick={() => run(() => inspect(job.id))}
                 >
                   Inspect job
                 </Button>
@@ -1238,6 +1151,21 @@ export function Jobs({ client, run }: Props) {
       {detail && (
         <>
           <h3>Job details</h3>
+          <Actions>
+            <Button variant="secondary" onClick={() => run(() => inspect(detail.id ?? detail.work_id))}>Refresh selected job</Button>
+            {['pending', 'running', 'interrupted'].includes(detail.state) && <Button variant="secondary" onClick={() => run(async () => {
+              const id = detail.id ?? detail.work_id;
+              await client.call('work.cancel', id);
+              await inspect(id);
+              await load();
+            })}>Cancel this job</Button>}
+            {['failed', 'cancelled', 'interrupted'].includes(detail.state) && detail.kind !== 'recordings.assemble' && <Button onClick={() => run(async () => {
+              const id = detail.id ?? detail.work_id;
+              const retry = await client.call('work.retry', id);
+              await inspect(retry.work_id ?? retry.id ?? id);
+              await load();
+            })}>Retry this job</Button>}
+          </Actions>
           <Facts
             value={{
               id: detail.id,
@@ -1259,12 +1187,12 @@ export function Jobs({ client, run }: Props) {
             }
             load={() =>
               run(async () => {
-                setResults(
-                  await client.call('work.results', detail.id, {
-                    after_ordinal: results?.next_ordinal,
-                    limit: 25,
-                  }),
-                );
+                const request = detailRequest.current;
+                const page = await client.call('work.results', detail.id, {
+                  after_ordinal: results?.next_ordinal,
+                  limit: 25,
+                });
+                if (request === detailRequest.current) setResults(page);
               })
             }
           />

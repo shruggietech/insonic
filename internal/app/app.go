@@ -9,6 +9,7 @@ import (
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"github.com/shruggietech/insonic/internal/credentialcmd"
+	"github.com/shruggietech/insonic/internal/explore"
 	"github.com/shruggietech/insonic/internal/graph"
 	"github.com/shruggietech/insonic/internal/processing"
 	"github.com/shruggietech/insonic/internal/voicemodels"
@@ -29,6 +30,8 @@ type App struct {
 	AnswerFixture        func(context.Context, assistance.Request, assistance.Config) (assistance.Generated, error) // Explicit deterministic fixture construction only.
 	AssistanceFixture    assistance.Fixture                                                                         // Non-nil only in explicit deterministic test/qualification construction.
 	graphMu              sync.Mutex
+	searchMu             sync.Mutex
+	searchCorpus         *explore.Corpus
 	Graph                graph.Adapter
 	recordingFactory     func() (*recordingExecution, error)
 	speakerFactory       func(*voicemodels.Service) *voicemodels.Service // Explicit deterministic fixtures only.

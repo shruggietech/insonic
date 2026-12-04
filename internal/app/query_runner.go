@@ -88,17 +88,78 @@ func (a *App) runQuery(ctx context.Context, q contracts.QueryInput, operation st
 }
 
 func (a *App) runCatalogQuery(ctx context.Context, q contracts.QueryInput) (explore.Result, error) {
-	revision, records, err := a.Catalog.ExplorationRecords(ctx)
-	if err != nil {
-		return explore.Result{}, err
+	var c *explore.Corpus
+	var out explore.Result
+	var err error
+	if q.Definition.Operation == "text-search" && q.Definition.Filters.RecordingDates == nil {
+		c, err = a.catalogSearchCorpus(ctx)
+		if err == nil {
+			out, err = explore.SearchPreparedCatalog(*c, q)
+		}
+	} else {
+		c, err = a.buildCatalogCorpus(ctx)
+		if err == nil {
+			out, err = explore.Query(*c, c.Refs, q)
+		}
 	}
-	c, err := explore.Build(catalog.Snapshot{Records: records, Revision: revision})
-	if err != nil {
-		return explore.Result{}, err
-	}
-	out, err := explore.Query(c, c.Refs, q)
 	if ctx.Err() != nil {
 		return explore.Result{}, contracts.Fail("cancelled")
 	}
 	return out, err
+}
+
+func (a *App) buildCatalogCorpus(ctx context.Context) (*explore.Corpus, error) {
+	revision, records, err := a.Catalog.ExplorationRecords(ctx)
+	if err != nil {
+		return nil, err
+	}
+	corpus, err := explore.Build(catalog.Snapshot{Records: records, Revision: revision})
+	if err != nil {
+		return nil, err
+	}
+	return &corpus, nil
+}
+
+// Retain only the latest observed catalog revision. A refresh reads one
+// consistent catalog snapshot, and does not hold a catalog writer lock.
+func (a *App) catalogSearchCorpus(ctx context.Context) (*explore.Corpus, error) {
+	for !a.searchMu.TryLock() {
+		select {
+		case <-ctx.Done():
+			return nil, contracts.Fail("cancelled")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	defer a.searchMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, contracts.Fail("cancelled")
+	}
+	revision, err := a.Catalog.Revision(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if cached := a.searchCorpus; cached != nil && cached.Revision == revision {
+		return cached, nil
+	}
+	a.searchCorpus = nil
+	corpus, err := a.buildCatalogCorpus(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, contracts.Fail("cancelled")
+	}
+	// Search needs names, terminology and date selections after hydration.
+	// Release raw transcript documents and the rest of the source records.
+	records := corpus.Records
+	library := make([]catalog.LibraryEntry, len(records.Library))
+	for i, entry := range records.Library {
+		library[i] = catalog.LibraryEntry{ID: entry.ID, Dates: entry.Dates}
+	}
+	corpus.Records = catalog.Records{Library: library, Speakers: records.Speakers, Aliases: records.Aliases, Terms: records.Terms}
+	if err := explore.PrepareCatalogSearch(corpus); err != nil {
+		return nil, err
+	}
+	a.searchCorpus = corpus
+	return a.searchCorpus, nil
 }

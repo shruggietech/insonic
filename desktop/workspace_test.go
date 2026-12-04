@@ -58,7 +58,9 @@ func TestNativeChooserOnlyAcceptsNamedKinds(t *testing.T) {
 	if _, err := b.Choose("arbitrary"); err == nil {
 		t.Fatal("unknown dialog admitted")
 	}
-	if value, err := b.Choose("media"); err != nil || value != "media" {
-		t.Fatal("native picker unavailable")
+	for _, kind := range []string{"media", "original-output"} {
+		if value, err := b.Choose(kind); err != nil || value != kind {
+			t.Fatalf("native %s picker unavailable", kind)
+		}
 	}
 }

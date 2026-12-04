@@ -26,6 +26,7 @@ const MaxRequestFrame = contracts.MaxWorkPayload + (64 << 10)
 
 type Options struct {
 	AssistanceFixture assistance.Fixture // Explicit deterministic qualification only.
+	AnswerFixture     func(context.Context, assistance.Request, assistance.Config) (assistance.Generated, error)
 	Idle              time.Duration
 	Ready             chan<- struct{}
 	Input             *credentialcmd.Input
@@ -83,6 +84,7 @@ func Serve(ctx context.Context, w *workspace.Workspace, options Options) error {
 		return contracts.Condition("unavailable", "runtime_catalog")
 	}
 	application.AssistanceFixture = options.AssistanceFixture
+	application.AnswerFixture = options.AnswerFixture
 	defer application.Close()
 	if options.Idle <= 0 {
 		options.Idle = 30 * time.Second

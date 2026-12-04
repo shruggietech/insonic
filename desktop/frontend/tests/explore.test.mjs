@@ -40,6 +40,25 @@ function mock(){
 }
 async function mount(b){document.body.innerHTML='<div id="root"></div>';root=createRoot(document.getElementById('root'));await act(async()=>root.render(createElement(App,{bridge:b})));await tick();await click('Explore')}
 async function unmount(){await act(async()=>root.unmount())}
+test('Find searches by phrase and known speaker and plays the accepted source time', async()=>{
+ const b=mock(), operate=b.Operate;
+ b.Operate=async request=>{
+  const response=await operate(request);
+  if(request.operation==='speakers.list')response.result={items:[{speaker:{id:qid,name:'Alex'}}]};
+  if(request.operation==='query.run')response.result={items:[{...row,media_title:'Meeting notes',speaker_ids:[qid],speaker_names:['Alex']}],total:1};
+  return response;
+ };
+ await mount(b);await click('Find');await fill('Search phrase','Source statement');await fill('Known speaker',qid);
+ await click('Search passages');
+ const request=b.calls.find(call=>call.operation==='query.run');
+ assert.deepEqual(request.data.definition.filters,{text:'Source statement',speaker_ids:[qid]});
+ const table=document.querySelector('table');
+ assert.match(table.textContent,/Meeting notes.*Alex.*Source statement.*0:02/);
+ assert.equal(b.calls.some(call=>call.operation==='Playback'),false);
+ await click('Play passage');
+ assert.deepEqual(b.calls.find(call=>call.operation==='Playback').args,[mid,4,9,'5'.repeat(64)]);
+ await unmount();
+});
 test('Explore reaches later calendar rows with keyboard viewport navigation and source-bound timeline playback',async()=>{
  const b=mock();await mount(b);await click('Load more calendar recordings');assert.match(document.body.textContent,/Undated recording/);
  const group=document.querySelector('[aria-label^="Recording calendar"]');await act(async()=>group.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true})));await tick();const cal=b.calls.filter(r=>r.operation==='timeline.calendar');assert.notEqual(cal.at(-1).data.filter.from,cal[0].data.filter.from);
@@ -61,12 +80,50 @@ test('force layout remains finite and deterministic for isolated, linked and coi
 });
 
 test('late source ticket is closed after selection changes',async()=>{
- const b=mock();let resolve;b.Playback=async()=>new Promise(r=>{resolve=r});await mount(b);
+ const b=mock(),operate=b.Operate;let resolve;b.Playback=async()=>new Promise(r=>{resolve=r});
+ b.Operate=async request=>{const response=await operate(request);if(request.operation==='timeline.calendar')response.result.items[1].media_id=qid;return response};
+ await mount(b);
  const first=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('First period'));await act(async()=>first.click());await tick();
  await act(async()=>button('Play from source').click());await tick();
  const second=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('Another period'));await act(async()=>second.click());await tick();
  await act(async()=>resolve({result:{url:'/media/stale',mime_type:'audio/wav'}}));await tick();
  assert.equal(document.querySelector('audio'),null);assert.ok(b.calls.some(c=>c.operation==='ClosePlayback'&&c.url==='/media/stale'));await unmount();
+});
+
+test('concurrent same-source Explore seeks share a preparation and apply the latest source time',async()=>{
+ const b=mock(),operate=b.Operate,verify=[];
+ const second={...row,id:'cue:second',text:'Later statement',source_start_us:'4200000',seek_seconds:4.2};
+ b.Operate=async request=>{const response=await operate(request);if(request.operation==='timeline.recording')response.result={items:[row,second],total:2};return response};
+ let finish;
+ b.Playback=async(...args)=>{b.calls.push({operation:'Playback',args});return new Promise(resolve=>{finish=resolve})};
+ b.VerifyPlayback=async url=>{verify.push(url);return {result:{valid:true}}};
+ await mount(b);
+ try {
+  const entry=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('First period'));
+  await act(async()=>entry.click());await tick();
+  const play=[...document.querySelectorAll('button')].filter(x=>x.textContent==='Play from source');
+  await act(async()=>{play[0].click();play[1].click()});
+  assert.equal(b.calls.filter(x=>x.operation==='Playback').length,1);
+  await act(async()=>finish({result:{url:'/media/shared',mime_type:'audio/wav',timeline_offset_seconds:0.2}}));
+  const audio=document.querySelector('audio');
+  Object.defineProperty(audio,'readyState',{value:2});
+  await act(async()=>audio.dispatchEvent(new Event('loadedmetadata',{bubbles:true})));
+  assert.equal(audio.currentTime,4);
+  await act(async()=>play[0].click());await tick();
+  assert.equal(audio.currentTime,1.8);
+  assert.equal(document.querySelector('audio'),audio);
+  assert.deepEqual(verify,['/media/shared']);
+  assert.equal(b.calls.filter(x=>x.operation==='Playback').length,1);
+  let paused=false;
+  audio.pause=()=>{paused=true};
+  b.VerifyPlayback=async()=>({error:{code:'conflict',message:'Current recording changed.'}});
+  await act(async()=>play[0].click());await tick();
+  assert.equal(paused,true);
+  assert.equal(document.querySelector('audio'),null);
+  assert.match(document.querySelector('[role=alert]').textContent,/Refresh current results/);
+  assert.equal(b.calls.filter(x=>x.operation==='Playback').length,1);
+ } finally {await unmount()}
+ assert.deepEqual(b.calls.filter(x=>x.operation==='ClosePlayback').map(x=>x.url),['/media/shared']);
 });
 
 

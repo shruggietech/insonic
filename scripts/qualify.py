@@ -399,7 +399,9 @@ def desktop():
     with native_webview_environment(runtime_env) as profile_env:
         output = child(args, env=profile_env, timeout=timing.GUI_SECONDS, allow_detached=True)
     write_receipt(BUILD / 'webview-receipt.json', output,
-                  {'frontend_bridge_ipc': 'passed', 'native_webview': 'passed', 'ui_model_references': 'passed', 'ui_compact_density': 'passed', 'schema_version': VERSION})
+                  {'frontend_bridge_ipc': 'passed', 'native_webview': 'passed', 'ui_model_references': 'passed', 'ui_compact_density': 'passed',
+                   'ui_daily_find': 'passed', 'ui_daily_answer': 'passed', 'ui_daily_originals': 'passed',
+                   'ui_daily_import_outcome': 'passed', 'answer_synthesis': 'deterministic-fixture', 'schema_version': VERSION})
     exit_args = [executable, '--exit-qualification']
     if platform.system() == 'Linux':
         exit_args = xvfb_command(exit_args)

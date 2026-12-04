@@ -35,6 +35,7 @@ func newQualificationProgress(mode string, out io.Writer, clock func() time.Time
 func validQualificationStep(step string) bool {
 	switch step {
 	case "module", "fixtures", "mounted", "ready", "library-import", "audio-playback", "video-playback", "metadata-date", "assembly", "cue-seek", "terms", "speakers", "pipelines", "jobs", "settings", "keyboard-help", "explore-calendar", "explore-query", "explore-graph", "query-assistance", "rosters", "audio-replacement", "model-references", "import-presets", "complete",
+		"daily-find", "daily-answer", "daily-originals", "daily-import-outcome",
 		"journey-entered", "journey-fixtures-request", "journey-fixtures-returned", "help-open-request", "help-open-returned", "help-control-ready", "help-frame-ready", "help-fonts-ready", "help-network-blocked", "help-reference-dispatched", "help-navigation-complete", "help-closed", "help-journey-complete", "complete-smoke-request", "watchdog-timeout":
 		return true
 	}

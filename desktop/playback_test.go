@@ -16,7 +16,7 @@ import (
 	"github.com/shruggietech/insonic/schemas"
 )
 
-func playbackFixture(t *testing.T) (*Bridge, *atomic.Bool, string) {
+func playbackFixture(t *testing.T, track ...int) (*Bridge, *atomic.Bool, string) {
 	t.Helper()
 	w, err := workspace.Init(t.TempDir(), "Playback fixture")
 	if err != nil {
@@ -27,6 +27,9 @@ func playbackFixture(t *testing.T) (*Bridge, *atomic.Bool, string) {
 		t.Fatal(err)
 	}
 	d := playbackDescriptor{PlaybackID: contracts.ID(), MediaID: contracts.ID(), Revision: 1, Path: path, Digest: strings.Repeat("a", 64), SizeBytes: 10, MIMEType: "audio/wav", SourceDigest: strings.Repeat("a", 64), SourceSizeBytes: 10}
+	if len(track) != 0 {
+		d.StreamIndex = &track[0]
+	}
 	stale := &atomic.Bool{}
 	b := &Bridge{Workspace: w}
 	b.playbackCall = func(selected *workspace.Workspace, request contracts.Request) contracts.Response {
@@ -44,7 +47,12 @@ func playbackFixture(t *testing.T) (*Bridge, *atomic.Bool, string) {
 		}
 		return contracts.Response{Kind: "runtime-response", Version: contracts.Version, WorkspaceID: w.Config.WorkspaceID, Result: d}
 	}
-	response := b.Playback(d.MediaID, 1, 0, "")
+	var response contracts.Response
+	if d.StreamIndex == nil {
+		response = b.Playback(d.MediaID, 1, 0, "")
+	} else {
+		response = b.PlaybackTrack(d.MediaID, 1, 0, "", *d.StreamIndex)
+	}
 	if response.Error != nil {
 		t.Fatal(response.Error)
 	}
@@ -53,6 +61,38 @@ func playbackFixture(t *testing.T) (*Bridge, *atomic.Bool, string) {
 		t.Fatal("native playback authority leaked into browser")
 	}
 	return b, stale, response.Result.(map[string]any)["url"].(string)
+}
+
+func TestExplicitTrackPlaybackReusesVerifiedRanges(t *testing.T) {
+	b, _, url := playbackFixture(t, 1)
+	defer ClosePlaybackHandles(b)
+	server := PlaybackServer{Bridge: b}
+	if current := b.VerifyPlayback(url); current.Error != nil {
+		t.Fatal("equivalent decoded track selection failed verification", current.Error)
+	}
+	for _, sample := range []struct{ byteRange, expected string }{{"bytes=2-4", "234"}, {"bytes=6-7", "67"}} {
+		request := httptest.NewRequest(http.MethodGet, url, nil)
+		request.Header.Set("Range", sample.byteRange)
+		result := httptest.NewRecorder()
+		server.ServeHTTP(result, request)
+		if result.Code != http.StatusPartialContent || result.Body.String() != sample.expected {
+			t.Fatal("explicit track range failed", result.Code, result.Body.String())
+		}
+	}
+	original := b.playbackCall
+	b.playbackCall = func(selected *workspace.Workspace, request contracts.Request) contracts.Response {
+		response := original(selected, request)
+		if request.Operation == "media.playback-check" {
+			changed := response.Result.(playbackDescriptor)
+			other := 2
+			changed.StreamIndex = &other
+			response.Result = changed
+		}
+		return response
+	}
+	if b.VerifyPlayback(url).Error == nil {
+		t.Fatal("different track authority passed verification")
+	}
 }
 
 func TestScopedPlaybackRangesAndCurrentAuthority(t *testing.T) {

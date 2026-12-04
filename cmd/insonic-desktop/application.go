@@ -43,6 +43,8 @@ func applicationOptions(bridge *desktop.Bridge, startup, domReady func(context.C
 					return wailsruntime.OpenFileDialog(ctx, wailsruntime.OpenDialogOptions{Title: "Choose subtitles", Filters: []wailsruntime.FileFilter{{DisplayName: "Subtitles", Pattern: "*.srt;*.vtt;*.ass;*.ssa;*.cueson;*.json"}}})
 				case "output":
 					return wailsruntime.SaveFileDialog(ctx, wailsruntime.SaveDialogOptions{Title: "Export subtitles"})
+				case "original-output":
+					return wailsruntime.SaveFileDialog(ctx, wailsruntime.SaveDialogOptions{Title: "Save original recording"})
 				}
 				return "", contracts.Fail("invalid_request")
 			})

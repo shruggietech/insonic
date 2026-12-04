@@ -7,13 +7,18 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"github.com/shruggietech/insonic/internal/qualificationtiming"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/shruggietech/insonic/internal/artifact"
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"github.com/shruggietech/insonic/internal/library"
@@ -228,11 +233,16 @@ func TestDesktopPlaybackPreparationRenewsLeaseWithoutBlockingRegistry(t *testing
 
 func desktopMedia(t *testing.T, a *App, copyMode bool) catalog.LibraryEntry {
 	t.Helper()
-	ctx := context.Background()
 	source := filepath.Join(t.TempDir(), "source.wav")
 	if e := os.WriteFile(source, []byte("verified current playback fixture"), 0600); e != nil {
 		t.Fatal(e)
 	}
+	return desktopMediaFrom(t, a, copyMode, source)
+}
+
+func desktopMediaFrom(t *testing.T, a *App, copyMode bool, source string) catalog.LibraryEntry {
+	t.Helper()
+	ctx := context.Background()
 	service, e := a.artifactService()
 	if e != nil {
 		t.Fatal(e)
@@ -251,7 +261,11 @@ func desktopMedia(t *testing.T, a *App, copyMode bool) catalog.LibraryEntry {
 	if e != nil {
 		t.Fatal(e)
 	}
-	entry := catalog.LibraryEntry{ID: contracts.ID(), AssetID: contracts.ID(), Title: "Desktop fixture", Class: "audio", Mode: "reference", SourceLocator: source, Digest: digest, Size: size, Facts: json.RawMessage(`{"extension":"wav"}`), Metadata: json.RawMessage(`{"capture_state":"failed"}`), Dates: json.RawMessage(`{}`), ReportPublicationIDs: json.RawMessage(`[]`)}
+	facts, e := json.Marshal(library.Facts{Extension: strings.TrimPrefix(filepath.Ext(source), ".")})
+	if e != nil {
+		t.Fatal(e)
+	}
+	entry := catalog.LibraryEntry{ID: contracts.ID(), AssetID: contracts.ID(), Title: "Desktop fixture", Class: "audio", Mode: "reference", SourceLocator: source, Digest: digest, Size: size, Facts: facts, Metadata: json.RawMessage(`{"capture_state":"failed"}`), Dates: json.RawMessage(`{}`), ReportPublicationIDs: json.RawMessage(`[]`)}
 	if copyMode {
 		publication, e := service.Publish(ctx, contracts.ID(), source, "original")
 		if e != nil {
@@ -342,6 +356,81 @@ func TestDesktopPlaybackLeasesIdentityAndReplacement(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDesktopPlaybackChecksUseOneS3Materialization(t *testing.T) {
+	a := configuredApp(t)
+	source, err := filepath.Abs("../../tests/fixtures/media/speech.flac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := desktopMediaFrom(t, a, true, source)
+	service, err := a.artifactService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	publication, err := a.Catalog.Publication(a.ctx, *entry.OriginalPublicationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(entry.SourceLocator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reads, writes, served atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			if r.Method != http.MethodHead {
+				writes.Add(1)
+			}
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if r.URL.Path != "/fixture/"+publication.Key {
+			http.NotFound(w, r)
+			return
+		}
+		reads.Add(1)
+		w.Header().Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
+		w.Header().Set("ETag", `"fixture"`)
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		n, _ := w.Write(data)
+		served.Add(int64(n))
+	}))
+	defer server.Close()
+	remote, err := artifact.NewS3(a.ctx, artifact.S3Config{Endpoint: server.URL, Bucket: "fixture", Region: "us-east-1", AddressingStyle: "path", Authentication: "anonymous"}, nil, server.Client().Transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := service.Store
+	service.Store = remote
+	defer func() { service.Store = previous; remote.Close() }()
+	opened := realRequest(a, "media.playback", entry.ID, map[string]any{"revision": entry.Revision})
+	if opened.Error != nil {
+		t.Fatal(opened.Error)
+	}
+	d := opened.Result.(PlaybackDescriptor)
+	if materialized, err := os.ReadFile(d.Path); err != nil || !bytes.Equal(materialized, data) {
+		t.Fatal("missing verified playback materialization", err)
+	}
+	command := map[string]any{"playback_id": d.PlaybackID}
+	var checks sync.WaitGroup
+	for range 4 {
+		checks.Go(func() {
+			verified := realRequest(a, "media.playback-check", entry.ID, command)
+			if verified.Error != nil || verified.Result.(PlaybackDescriptor).Path != d.Path {
+				t.Error("concurrent playback did not use the verified local copy", verified.Error)
+			}
+		})
+	}
+	checks.Wait()
+	if closed := realRequest(a, "media.playback-close", entry.ID, command); closed.Error != nil {
+		t.Fatal(closed.Error)
+	}
+	if reads.Load() != 1 || served.Load() != int64(len(data)) || writes.Load() != 0 {
+		t.Fatalf("playback storage activity: %d GETs, %d bytes, %d mutations", reads.Load(), served.Load(), writes.Load())
+	}
+	t.Logf("player materialized %d bytes in one GET and reused them for four concurrent checks with zero storage mutations", len(data))
 }
 
 func TestDesktopCuePagesPreserveIntegerTimingAndRejectStaleAuthority(t *testing.T) {

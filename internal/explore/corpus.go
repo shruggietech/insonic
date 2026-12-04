@@ -26,12 +26,14 @@ type Row struct {
 	Kind              string              `json:"kind"`
 	Label             string              `json:"label"`
 	MediaID           string              `json:"media_id,omitempty"`
+	MediaTitle        string              `json:"media_title,omitempty"`
 	MediaRevision     int64               `json:"media_revision,omitempty"`
 	RecordingRevision int64               `json:"recording_revision,omitempty"`
 	DocumentDigest    string              `json:"document_digest,omitempty"`
 	CueID             string              `json:"cue_id,omitempty"`
 	Text              string              `json:"text,omitempty"`
 	SpeakerIDs        []string            `json:"speaker_ids,omitempty"`
+	SpeakerNames      []string            `json:"speaker_names,omitempty"`
 	LocalSpeakerIDs   []string            `json:"local_speaker_ids,omitempty"`
 	StartUS           string              `json:"source_start_us,omitempty"`
 	EndUS             string              `json:"source_end_us,omitempty"`

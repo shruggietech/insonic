@@ -41,6 +41,15 @@ type playbackTicket struct {
 	Cancel     context.CancelFunc
 }
 
+func (d playbackDescriptor) matches(other playbackDescriptor) bool {
+	if (d.StreamIndex == nil) != (other.StreamIndex == nil) || d.StreamIndex != nil && *d.StreamIndex != *other.StreamIndex {
+		return false
+	}
+	// The runtime's decoded track pointer identifies a value, not a shared allocation.
+	d.StreamIndex, other.StreamIndex = nil, nil
+	return d == other
+}
+
 func (b *Bridge) callPlayback(w *workspace.Workspace, operation, media string, data any) contracts.Response {
 	raw, _ := json.Marshal(data)
 	req := contracts.Request{WorkspaceID: w.Config.WorkspaceID, Operation: operation, ItemID: media, Data: raw}
@@ -240,7 +249,7 @@ func (b *Bridge) VerifyPlayback(url string) contracts.Response {
 	active, live := b.tickets[id]
 	sameWorkspace := b.Workspace == ticket.Workspace
 	b.mu.RUnlock()
-	if !ok || verified != ticket.Descriptor || !live || !sameWorkspace || active.Descriptor != ticket.Descriptor {
+	if !ok || !verified.matches(ticket.Descriptor) || !live || !sameWorkspace || !active.Descriptor.matches(ticket.Descriptor) {
 		b.ClosePlayback(url)
 		return selected.failed(contracts.Fail("conflict"))
 	}
