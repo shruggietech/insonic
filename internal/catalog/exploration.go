@@ -104,8 +104,17 @@ func (s *Store) commitExtraction(ctx context.Context, claim Work, v Extraction, 
 	}
 	op := operationID("extraction-current", claim.ID, v.ID)
 	e = s.write(ctx, func(tx *sql.Tx, rev int64) error {
-		if _, e := s.workAuthority(ctx, tx, claim); e != nil {
+		w, e := s.workAuthority(ctx, tx, claim)
+		if e != nil {
 			return e
+		}
+		if w.Kind == "evidence.extract" {
+			var payload struct {
+				Hosted json.RawMessage `json:"hosted"`
+			}
+			if json.Unmarshal(w.Payload, &payload) == nil && len(payload.Hosted) != 0 {
+				return contracts.Fail("invalid_request")
+			}
 		}
 		_, ok, e := s.replay(ctx, tx, op, digest)
 		if e != nil {
@@ -266,6 +275,7 @@ func (s *Store) PutGraphLayout(ctx context.Context, op string, expected int64, v
 }
 func (s *Store) validateExplorationState(ctx context.Context, tx *sql.Tx) error {
 	expected := map[string]map[string]string{"query_proofs": {}, "layout_proofs": {}, "extraction_proofs": {}}
+	checkpointProofs := map[string]map[string]string{}
 	rows, e := tx.QueryContext(ctx, s.query("SELECT result FROM operation_receipt WHERE workspace_id=? ORDER BY revision"), s.workspace)
 	if e != nil {
 		return e
@@ -278,6 +288,9 @@ func (s *Store) validateExplorationState(ctx context.Context, tx *sql.Tx) error 
 		var r map[string]json.RawMessage
 		if strict([]byte(raw), &r) != nil {
 			e = contracts.Fail("invalid_request")
+			break
+		}
+		if e = collectExtractionCheckpointProofs(r, checkpointProofs); e != nil {
 			break
 		}
 		for key, m := range expected {
@@ -346,5 +359,5 @@ func (s *Store) validateExplorationState(ctx context.Context, tx *sql.Tx) error 
 	if !reflect.DeepEqual(expected, actual) {
 		return contracts.Fail("invalid_request")
 	}
-	return nil
+	return validateExtractionCheckpoints(r, checkpointProofs)
 }

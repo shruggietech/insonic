@@ -4,8 +4,13 @@ All notable changes to this project will be documented here. The format follows 
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-04
+
 ### Added
 
+- Run explicitly elected GPT transcript enrichment through the OpenAI
+  Responses API. Retry reuses accepted cue chunks, keeps prior findings
+  visible until publication, and reports request reservations and usage.
 - Generate a reusable local dialogue pipeline with
   `insonic pipelines template local-dialogue`. The opt-in pipeline uses
   three-minute processing windows to reduce repeated model setup and keep
@@ -692,7 +697,7 @@ All notable changes to this project will be documented here. The format follows 
 - Preserve closed GitHub Projects when rerunning repository setup.
 - Cover root schema-validation dependencies in grouped Dependabot updates and correct contributor installation guidance.
 
-[Unreleased]: https://github.com/shruggietech/insonic/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/shruggietech/insonic/compare/v1.6.0...HEAD
 
 ## Decisions (2026-10-08)
 
@@ -725,3 +730,5 @@ All notable changes to this project will be documented here. The format follows 
 [1.4.0]: https://github.com/shruggietech/insonic/compare/v1.3.1...v1.4.0
 
 [1.5.0]: https://github.com/shruggietech/insonic/compare/v1.4.0...v1.5.0
+
+[1.6.0]: https://github.com/shruggietech/insonic/compare/v1.5.0...v1.6.0

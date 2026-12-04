@@ -67,6 +67,7 @@ var operatorReasons = map[string]string{
 	"provider_protocol":                   "The provider returned an incompatible or malformed response. Check its adapter protocol and model output.",
 	"provider_timeout":                    "The provider deadline expired. Retry the elected service or increase its timeout within supported bounds.",
 	"provider_response_limit":             "The provider response exceeded its byte or metadata bound. Request smaller output, or raise the configurable response limit within supported bounds; fixed metadata bounds cannot be raised.",
+	"hosted_findings_limit":               "This extraction exceeded the 512 KiB findings limit. Preserve the current findings and select a shorter transcript for a new extraction.",
 	"native_result_limit":                 "The native query exceeded the 500-row or 512 KiB result bound. Narrow the query or return fewer or smaller values.",
 	"artifact_materialization_limit":      "The artifact exceeds the elected materialization max_bytes. Inspect its size and elect a sufficient max_bytes within supported bounds.",
 	"native_statement":                    "Submit one read statement with at most one trailing semicolon followed only by whitespace or comments. Split multiple statements into separate query native invocations.",

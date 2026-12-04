@@ -3,12 +3,144 @@
 """Exercise exact installed HTTP contracts with owned, non-inference fixtures."""
 import qualification_timing as timing
 import base64
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from pathlib import Path
 from cli_corpus import finish_server
 import threading
 import time
 from cli_media_qualification import pcm_fixture
+
+
+HOSTED_FINDINGS = {
+    0: ('Unit Cedar', 'closed', 'valve seven'),
+    128: ('Unit Flint', 'verified', 'pump two'),
+}
+
+
+class HostedResponsesFixture:
+    credential = '7886d5a6-01b6-46c2-805c-d030a62b1c2c'
+    token = 'generated-provider-fixture'
+    model = 'deterministic-hosted-fixture'
+    max_bytes = 16384
+    window = 64
+
+    def __init__(self, cues):
+        self.cue_ids = [cue['id'] for cue in cues]
+        self.calls = []
+        self.errors = []
+        self.interrupted = threading.Event()
+        self.release = threading.Event()
+
+    def response(self, raw, authorization):
+        request = json.loads(raw)
+        source = json.loads(request['input'])
+        targets = [cue['id'] for cue in source['target_cues']]
+        context = [cue['id'] for cue in source['context_cues']]
+        start = self.cue_ids.index(targets[0])
+        self.calls.append(start)
+        if (start % self.window or targets != self.cue_ids[start:start + self.window]
+                or context != self.cue_ids[max(0, start - 2):start]
+                or not 0 < len(raw) <= self.max_bytes or request.get('model') != self.model
+                or request.get('store') is not False or request.get('max_output_tokens') != 4096
+                or request.get('text', {}).get('format', {}).get('strict') is not True
+                or authorization != 'Bearer ' + self.token):
+            self.errors.append('Provider received a different request than elected')
+            return 400, b'{}'
+        if self.calls == [0, 64]:
+            self.interrupted.set()
+            if not self.release.wait(timing.phase_bound(timing.READINESS_SECONDS)):
+                self.errors.append('Provider did not observe cancellation before its fixture deadline')
+                return 503, b'{}'
+        assertions = []
+        if start in HOSTED_FINDINGS:
+            subject, relation, obj = HOSTED_FINDINGS[start]
+            assertions.append({'subject': subject, 'relation': relation, 'object': obj,
+                               'polarity': 'positive', 'modality': 'asserted', 'conditions': [],
+                               'cue_ids': targets[:1]})
+        result = {'status': 'completed', 'output': [{'type': 'message', 'role': 'assistant',
+                   'content': [{'type': 'output_text', 'text': json.dumps({'assertions': assertions})}]}]}
+        if start != 128:
+            result['usage'] = {'input_tokens': 20 + start, 'output_tokens': 4}
+        return 200, json.dumps(result).encode()
+
+
+def qualify_hosted(invoke, supplied, fixture, endpoint, media_id, record, prior):
+    invoke(['credentials', 'select', 'session'])
+    invoke(['credentials', 'load'], input=json.dumps({'session': {fixture.credential: fixture.token}}).encode())
+    configuration = {'adapter': 'openai-responses', 'contract_version': '1', 'endpoint': endpoint,
+                     'model': fixture.model, 'credential_id': fixture.credential,
+                     'window_cues': fixture.window, 'overlap_cues': 2, 'max_chunk_bytes': fixture.max_bytes,
+                     'max_calls': 2, 'timeout_ms': timing.READINESS_SECONDS * 1000}
+    request = {'expected_revision': record['revision'], 'document_digest': record['document_digest'],
+               'configuration': configuration}
+    limited = supplied(['evidence', 'extract', media_id], request, expected=1)['error']
+    if limited['code'] != 'input_limit' or fixture.calls:
+        raise ValueError('Installed hosted extraction sent requests for an infeasible call budget')
+    configuration['max_calls'] = 4
+    work_id = supplied(['evidence', 'extract', media_id], request)['result']['work_id']
+    if not fixture.interrupted.wait(timing.phase_bound(timing.READINESS_SECONDS)):
+        raise ValueError('Hosted extraction did not enter its interruption fixture')
+    active = invoke(['work', 'show', work_id])['result']['hosted_progress']
+    if (active['total_chunks'], active['accepted_chunks'], active['provider_requests']) != (3, 1, 2):
+        raise ValueError('Installed hosted progress did not observe the accepted and reserved chunks')
+    invoke(['work', 'cancel', work_id])
+    fixture.release.set()
+    invoke(['work', 'wait', work_id], expected=1)
+    cancelled = invoke(['work', 'show', work_id])['result']
+    if cancelled['state'] != 'cancelled' or cancelled['hosted_progress'] != active:
+        raise ValueError('Hosted cancellation lost durable progress')
+    if invoke(['evidence', 'show', media_id])['result'] != prior:
+        raise ValueError('Hosted cancellation changed currently accepted findings')
+    invoke(['work', 'retry', work_id])
+    completed = invoke(['work', 'wait', work_id])['result']
+    progress = completed['hosted_progress']
+    if (completed['state'] != 'succeeded' or progress['plan_digest'] != active['plan_digest']
+            or fixture.calls != [0, 64, 64, 128] or fixture.errors
+            or tuple(progress[key] for key in ('accepted_chunks', 'provider_requests', 'usage_chunks',
+                                               'input_tokens', 'output_tokens')) != (3, 4, 2, 104, 8)):
+        raise ValueError('Installed hosted retry lost its plan, repeated accepted work or misreported token usage')
+    current = invoke(['evidence', 'show', media_id])['result']
+    if (current['revision'] <= prior['revision'] or completed['result']['revision'] != current['revision']
+            or len(current['assertions']) != len(HOSTED_FINDINGS)):
+        raise ValueError('Hosted retry did not publish exactly one complete replacement')
+    timeline = supplied(['timeline', 'recording', media_id], {'pagination': {'limit': 500}})['result']
+    rows = [row for row in timeline['items'] if row['kind'] == 'assertion']
+    if len(rows) != len(HOSTED_FINDINGS):
+        raise ValueError('Hosted findings did not appear on the installed recording timeline')
+    query = {'definition': {'mode': 'normalized', 'operation': 'text-search',
+              'filters': {'media_ids': [media_id], 'text': 'Unit'}, 'pagination': {'limit': 20}}}
+    hits = supplied(['query', 'run'], query)['result']['items']
+    source_text = {row['cue_id']: row['text'] for row in hits if row['kind'] == 'cue'}
+    if {row['id'] for row in hits if row['kind'] == 'assertion'} != {row['id'] for row in rows}:
+        raise ValueError('Hosted findings were not discoverable by installed text search')
+    starts = []
+    for row, (start, finding) in zip(rows, HOSTED_FINDINGS.items(), strict=True):
+        statement = row['statement']
+        exact_span = {'cue_id': fixture.cue_ids[start], 'source_start_us': str(start * 1000),
+                      'source_end_us': str((start + 1) * 1000)}
+        if (tuple(statement[key] for key in ('subject', 'relation', 'object')) != finding
+                or row['media_id'] != media_id or row['recording_revision'] != record['revision']
+                or row['document_digest'] != record['document_digest']
+                or row['source_spans'] != [exact_span] or row['seek_seconds'] != start / 1000
+                or source_text.get(exact_span['cue_id']) != f'provider-cue-{start}. {" ".join(finding)}.'):
+            raise ValueError('Installed hosted finding has different authority or playback timing')
+        starts.append(row['seek_seconds'])
+    authority = {'revision': rows[0]['media_revision'], 'recording_revision': record['revision'],
+                 'document_digest': record['document_digest']}
+    playback = supplied(['media', 'playback', media_id], authority)['result']
+    ticket = {'playback_id': playback['playback_id']}
+    try:
+        checked = supplied(['media', 'playback-check', media_id], ticket)['result']
+        audio = Path(checked['path']).read_bytes()
+        if (any(checked[key] != value for key, value in authority.items()) or checked['media_id'] != media_id
+                or checked['size_bytes'] != len(audio) or checked['digest'] != hashlib.sha256(audio).hexdigest()):
+            raise ValueError('Installed playback did not resolve the hosted findings to current media bytes')
+    finally:
+        supplied(['media', 'playback-close', media_id], ticket)
+    return {'accepted_chunks': 3, 'provider_requests': 4, 'usage_chunks': 2, 'input_tokens': 104,
+            'output_tokens': 8, 'findings': len(rows), 'playback_seek_seconds': starts}
 
 
 def qualify(invoke, supplied, workspace):
@@ -17,7 +149,8 @@ def qualify(invoke, supplied, workspace):
     directory.mkdir()
     audio, subtitle = directory / 'source.wav', directory / 'source.srt'
     pcm_fixture(audio, 2)
-    subtitle.write_text(''.join(f'{i + 1}\n00:00:00,{i:03d} --> 00:00:00,{i + 1:03d}\nprovider-cue-{i}\n\n'
+    subtitle.write_text(''.join(f'{i + 1}\n00:00:00,{i:03d} --> 00:00:00,{i + 1:03d}\nprovider-cue-{i}. '
+                                f'{" ".join(HOSTED_FINDINGS.get(i, ("fixture text",)))}.\n\n'
                                 for i in range(130)), encoding='utf-8', newline='\n')
     work = invoke(['media', 'import', audio, '--new-entry', '--no-pipeline'])['result']
     media_id = invoke(['work', 'wait', work['work_id']])['result']['result']['items'][0]['media_id']
@@ -32,15 +165,19 @@ def qualify(invoke, supplied, workspace):
     other_record = invoke(['recordings', 'show', other_id])['result']['recording']
     foreign_cue = read_document(invoke, supplied, other_id, other_record['document_digest'])['cues'][0]['id']
     mode, calls, redirected = 'extract', [], []
+    hosted = HostedResponsesFixture(cues)
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
-            request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-            calls.append((self.path, request.get('operation')))
+            raw = self.rfile.read(int(self.headers['Content-Length']))
             if self.path == '/followed':
                 redirected.append(True)
             status, payload = 200, b''
-            if self.path == '/extract':
+            if self.path == '/responses':
+                status, payload = hosted.response(raw, self.headers.get('Authorization'))
+            elif self.path == '/extract':
+                request = json.loads(raw)
+                calls.append((self.path, request.get('operation')))
                 chunk = request['chunk']
                 if mode == 'spoof':
                     output = {'contract_version': '1', 'assertions': [], 'source_start_us': 'spoof-secret'}
@@ -54,6 +191,8 @@ def qualify(invoke, supplied, workspace):
                          'cue_ids': [cue_id]} for cue_id in ids]}
                 payload = json.dumps(output).encode()
             else:
+                request = json.loads(raw)
+                calls.append((self.path, request.get('operation')))
                 status = int(mode) if mode.isdigit() else 200
                 if status == 302:
                     self.send_response(status)
@@ -116,6 +255,7 @@ def qualify(invoke, supplied, workspace):
                     raise ValueError('Provider changed authoritative source provenance')
                 if assertion['polarity'] != 'negative' or assertion['modality'] != 'conditional' or assertion['conditions'] != ['unless revised']:
                     raise ValueError('Provider proposition qualifiers were lost')
+        hosted_result = qualify_hosted(invoke, supplied, hosted, endpoint + '/responses', media_id, record, evidence)
         mode = 'spoof'
         work = supplied(['evidence', 'extract', media_id], extraction)['result']
         invoke(['work', 'wait', work['work_id']])
@@ -156,8 +296,10 @@ def qualify(invoke, supplied, workspace):
         if 'materialization' not in human or 'max_bytes' not in human or 'child output' in human:
             raise ValueError('Human output did not explain the elected materialization bound')
     finally:
+        hosted.release.set()
         finish_server(server, thread)
-    return {'state': 'passed', 'issues': [146, 127, 130], 'extraction_aliases': 2, 'cues': len(cues),
+    return {'state': 'passed', 'issues': [146, 127, 130, 281], 'extraction_aliases': 2, 'cues': len(cues),
+            'hosted_extraction': hosted_result,
             'provider_failures': 9, 'operation_limits': 3, 'elapsed_seconds': round(time.monotonic() - started, 3)}
 
 

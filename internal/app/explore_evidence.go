@@ -15,8 +15,9 @@ type extractionInput struct {
 	Config           evidence.Config `json:"configuration"`
 }
 type extractionPayload struct {
-	MediaID string          `json:"media_id"`
-	Input   extractionInput `json:"input"`
+	MediaID string                    `json:"media_id"`
+	Input   extractionInput           `json:"input"`
+	Hosted  *hostedExtractionElection `json:"hosted,omitempty"`
 }
 
 func (a *App) submitExtraction(req contracts.Request) (any, error) {
@@ -29,6 +30,9 @@ func (a *App) submitExtraction(req contracts.Request) (any, error) {
 		return nil, e
 	}
 	in.Config = cfg
+	if cfg.Adapter == evidence.OpenAIResponses {
+		return a.submitHostedExtraction(req, in)
+	}
 	rec, e := a.Catalog.Recording(a.ctx, req.ItemID)
 	if e != nil {
 		return nil, e
@@ -39,7 +43,7 @@ func (a *App) submitExtraction(req contracts.Request) (any, error) {
 	if rec.DocumentDigest == "" {
 		return nil, contracts.Fail("invalid_request")
 	}
-	raw, _ := json.Marshal(extractionPayload{req.ItemID, in})
+	raw, _ := json.Marshal(extractionPayload{MediaID: req.ItemID, Input: in})
 	w, e := a.Catalog.EnqueueWork(a.ctx, req.RequestID, "evidence.extract", raw)
 	if e == nil {
 		a.recoverWork()
@@ -50,6 +54,9 @@ func (a *App) processEvidence(ctx context.Context, claim catalog.Work) (any, err
 	var payload extractionPayload
 	if strictPayload(claim.Payload, &payload) != nil {
 		return nil, contracts.Fail("invalid_request")
+	}
+	if payload.Hosted != nil || payload.Input.Config.Adapter == evidence.OpenAIResponses {
+		return a.processHostedExtraction(ctx, claim, payload)
 	}
 	if _, accepted, e := a.Catalog.AcceptedExtractionWork(ctx, claim.ID, payload.MediaID); e != nil {
 		return nil, e
