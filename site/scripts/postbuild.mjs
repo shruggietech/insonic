@@ -21,9 +21,25 @@ export function relativeTarget(filename, url, out) {
   return `${relative || 'index.html'}${query}${fragment}`;
 }
 
-export async function postbuild() {
-  const out = path.join(root, 'site/out');
-  for (const filename of await walk(out)) {
+function isLatestRouterPayload(relative, pages) {
+  if (!relative.startsWith('docs/latest/') || !relative.endsWith('.txt')) return false;
+  const parts = relative.split('/');
+  const segment = parts.findIndex(part => part.startsWith('__next.'));
+  if (segment < 0 && parts.at(-1) !== 'index.txt') return false;
+  const directory = parts.slice(0, segment < 0 ? -1 : segment).join('/');
+  return pages.has(`${directory}/index.html`);
+}
+
+export async function postbuild(out = path.join(root, 'site/out')) {
+  const entries = (await walk(out)).map(filename => ({ filename, relative: path.relative(out, filename).split(path.sep).join('/') }));
+  const pages = new Set(entries.filter(item => item.relative.endsWith('/index.html')).map(item => item.relative));
+  for (const { filename, relative } of entries) {
+    // The current aliases serve complete HTML and use the local static runtime.
+    // Keep already published router paths under versioned documentation.
+    if (isLatestRouterPayload(relative, pages)) {
+      await fs.unlink(filename);
+      continue;
+    }
     if (filename.endsWith('.html')) {
       let html = await fs.readFile(filename, 'utf8');
       // The site uses server-rendered pages and plain links. Keeping only the local

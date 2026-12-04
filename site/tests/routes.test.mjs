@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { getLatestEntry, latestPath, latestReferencePath, latestTopicSlugs, latestReferenceSlugs } from '../lib/docs-routes.mjs';
 import { getManifest, getRepositoryReferences, groupDocumentationPages, renderDocument } from '../lib/docs.mjs';
-import { relativeTarget } from '../scripts/postbuild.mjs';
+import { postbuild, relativeTarget } from '../scripts/postbuild.mjs';
 
 const manifest = {
   latest: '2.0.0',
@@ -41,6 +44,41 @@ test('portable links preserve query and fragment suffixes without treating them 
   assert.equal(relativeTarget('/export/docs/latest/setup/index.html', '/docs/v2.0.0/setup/?mode=compact#location', '/export'), '../../v2.0.0/setup/index.html?mode=compact#location');
   assert.equal(relativeTarget('/export/docs/index.html', '/docs/latest/#start', '/export'), 'latest/index.html#start');
   assert.equal(relativeTarget('/export/docs/index.html', 'https://example.org/docs/#start', '/export'), 'https://example.org/docs/#start');
+});
+
+test('static latest pages discard router payloads and preserve published version paths', async t => {
+  const parent = await fs.realpath(os.tmpdir());
+  const out = await fs.mkdtemp(path.join(parent, 'insonic-latest-export-'));
+  t.after(() => fs.rm(out, { recursive: true, force: true }));
+  const fixtures = new Map([
+    ['docs/latest/setup/index.html', '<a href="/docs/v2.0.0/setup/#library">Follow this guide</a>'],
+    ['docs/latest/setup/index.txt', 'full route'],
+    ['docs/latest/setup/__next._full.txt', 'duplicate route'],
+    ['docs/latest/setup/__next.docs/latest/setup/__PAGE__.txt', 'route segment'],
+    ['docs/latest/setup/example.txt', 'reader text'],
+    ['docs/latest/unlisted/index.txt', 'unrelated text'],
+    ['docs/v2.0.0/setup/index.html', '<h2 id="library">Library</h2>'],
+    ['docs/v2.0.0/setup/index.txt', 'published full route'],
+    ['docs/v2.0.0/setup/__next._full.txt', 'published route'],
+    ['reference-sources/v2.0.0/guide.txt', 'command source'],
+    ['docs-runtime.js.LEGAL.txt', 'runtime license'],
+  ]);
+  for (const [relative, content] of fixtures) {
+    const filename = path.join(out, relative);
+    await fs.mkdir(path.dirname(filename), { recursive: true });
+    await fs.writeFile(filename, content);
+  }
+  await postbuild(out);
+  const current = 'docs/latest/setup';
+  for (const name of ['index.txt', '__next._full.txt', '__next.docs/latest/setup/__PAGE__.txt']) {
+    const relative = `${current}/${name}`;
+    await assert.rejects(fs.access(path.join(out, relative)), { code: 'ENOENT' });
+    fixtures.delete(relative);
+  }
+  fixtures.set(`${current}/index.html`, '<a href="../../v2.0.0/setup/index.html#library">Follow this guide</a>');
+  for (const [relative, content] of fixtures) {
+    assert.equal(await fs.readFile(path.join(out, relative), 'utf8'), content, relative);
+  }
 });
 
 test('complex content retains semantic tables and keyboard-scrollable code/diagram containers', () => {

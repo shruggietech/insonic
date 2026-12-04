@@ -13,6 +13,8 @@ All notable changes to this project will be documented here. The format follows 
 
 ### Fixed
 
+- Omit unused framework routing data for current documentation aliases while
+  retaining published version paths and complete static pages.
 - Retrieve only the verified documentation archive when staging a published
   release for GitHub Pages. The release manifest, checksums and public asset
   metadata still bind the complete release.

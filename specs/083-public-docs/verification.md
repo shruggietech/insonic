@@ -12,4 +12,8 @@
 
 ## Merge handoff
 
-The PR records the local candidate result. GitHub records the final commit's required checks and two review rounds. Production documentation publication follows the owner merge and the maintained Pages process.
+The PR records the local candidate result. GitHub records the two bot review rounds and the final required checks. Both bot rounds covered the original implementation commit. The transfer-size correction received an independent review. Production documentation publication follows the owner merge and the maintained Pages process.
+
+## Transfer-size correction
+
+The first hosted candidate rendered and validated its pages, then exceeded the 128 MiB uncompressed documentation transfer limit. The grouped navigation was repeated in both static HTML and unused framework router payloads. Postbuild now drops those payloads only for current aliases that have complete HTML. Compatibility paths under `docs/v*`, reader text, schemas and notices remain eligible for transfer, and the transfer and stage bounds stay in force.
