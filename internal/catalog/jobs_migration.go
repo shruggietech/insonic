@@ -35,6 +35,15 @@ func (s *Store) finishOriginalMigration(ctx context.Context, tx *sql.Tx) error {
 			return sanitize(err)
 		}
 	}
+	return s.finishExtractionMigration(ctx, tx)
+}
+
+const historicalV13Digest = "d4d7050e6aa0564f9ca10fe10b7e5c633e7d35c09fbf6cfa123ece65eb0ab719"
+
+func (s *Store) finishExtractionMigration(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, domainNamed("ExtractionCheckpoints").ddl()); err != nil {
+		return sanitize(err)
+	}
 	if _, err := s.exec(ctx, tx, "UPDATE catalog_schema SET version=?,digest=? WHERE singleton=1", SchemaVersion, migrationDigest()); err != nil {
 		return sanitize(err)
 	}

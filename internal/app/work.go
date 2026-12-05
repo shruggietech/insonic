@@ -456,7 +456,11 @@ func (a *App) domainDispatch(req contracts.Request) (result any, err error) {
 	case "work.results":
 		return a.workResults(req)
 	case "work.show":
-		return a.Catalog.Work(a.ctx, req.ItemID)
+		work, err := a.Catalog.Work(a.ctx, req.ItemID)
+		if err == nil && work.Kind == "evidence.extract" {
+			return a.hostedWorkView(work)
+		}
+		return work, err
 	case "work.cancel":
 		a.workMu.Lock()
 		defer a.workMu.Unlock()

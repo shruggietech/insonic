@@ -69,6 +69,20 @@ func humanSummary(b *humanBuffer, value any, depth int) {
 	if humanCoverageSummary(b, fields) || humanRepairSummary(b, fields) {
 		return
 	}
+	if depth == 0 {
+		if progress, ok := fields["hosted_progress"].(map[string]any); ok {
+			b.line("Hosted enrichment: %s", humanValue(progress["model"]))
+			b.line("Accepted chunks: %s of %s", humanValue(progress["accepted_chunks"]), humanValue(progress["total_chunks"]))
+			b.line("Provider requests reserved: %s of %s", humanValue(progress["provider_requests"]), humanValue(progress["max_calls"]))
+			b.line("Per request: %s input bytes, %s response bytes, %s output tokens, %s ms",
+				humanValue(progress["max_chunk_bytes"]), humanValue(progress["max_response_bytes"]),
+				humanValue(progress["max_output_tokens"]), humanValue(progress["timeout_ms"]))
+			if progress["input_tokens"] != nil && progress["output_tokens"] != nil {
+				b.line("Reported usage from %s accepted chunks: %s input tokens, %s output tokens",
+					humanValue(progress["usage_chunks"]), humanValue(progress["input_tokens"]), humanValue(progress["output_tokens"]))
+			}
+		}
+	}
 	humanWorkerProbe(b, fields)
 	if environments, ok := fields["environments"].(map[string]any); ok {
 		for _, role := range []string{"recognition", "diarization"} {

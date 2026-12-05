@@ -54,6 +54,7 @@ var domains = []domainTable{
 	{"library_cleanup", "Cleanups", "id", "CHECK (state IN ('pending','done'))", nil},
 	{"speaker_mapping", "SpeakerMappings", "id", "CHECK (revision>0), UNIQUE (workspace_id,recording_id,local_speaker_id)", []string{"recording_id:current_recording:id", "speaker_id:speaker:id"}},
 	{"current_extraction", "Extractions", "id", "CHECK(revision>0 AND recording_revision>0 AND length(document_digest)=64)", []string{"id:current_recording:id"}},
+	{"extraction_chunk_checkpoint", "ExtractionCheckpoints", "id", "CHECK(chunk_index>=0 AND chunk_total>chunk_index AND attempts>0 AND generation>0 AND state IN ('reserved','accepted','limited')), UNIQUE(workspace_id,work_id,chunk_index)", []string{"work_id:work_operation:id"}},
 	{"current_speaker_discovery", "Discoveries", "id", "CHECK(revision>0 AND recording_revision>0 AND max_cues BETWEEN 1 AND 500 AND length(source_epoch)=64 AND length(document_digest)=64)", []string{"id:current_recording:id", "work_id:work_operation:id"}},
 	{"saved_query", "SavedQueries", "id,revision", "CHECK(revision>0)", nil},
 	{"graph_layout", "Layouts", "id", "CHECK(revision>0)", nil},
@@ -244,6 +245,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	var digest string
 	e = tx.QueryRowContext(ctx, "SELECT version,digest FROM catalog_schema WHERE singleton=1").Scan(&version, &digest)
 	if e == nil {
+		if version == 13 && digest == historicalV13Digest {
+			return s.finishExtractionMigration(ctx, tx)
+		}
 		if version == 12 && digest == historicalV12Digest {
 			return s.finishOriginalMigration(ctx, tx)
 		}
@@ -397,6 +401,10 @@ func validateRecord(value any) error {
 		}
 	case Extraction:
 		if !validExtraction(r) {
+			return contracts.Fail("invalid_request")
+		}
+	case ExtractionChunkCheckpoint:
+		if !validExtractionCheckpoint(r) {
 			return contracts.Fail("invalid_request")
 		}
 	case SavedQuery:
