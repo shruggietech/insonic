@@ -4,11 +4,38 @@ package main
 import (
 	"encoding/json"
 	"github.com/shruggietech/insonic/internal/contracts"
+	"github.com/shruggietech/insonic/internal/evidence"
 	"github.com/shruggietech/insonic/schemas"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestExtractionHelpTemplateElectsBuiltInAdapter(t *testing.T) {
+	template, _ := schemas.InputHelp("evidence.extract")
+	var input struct {
+		Configuration evidence.Config `json:"configuration"`
+	}
+	if err := json.Unmarshal(template, &input); err != nil {
+		t.Fatal(err)
+	}
+	if input.Configuration.Adapter != "cue-statement" {
+		t.Fatal("help must explicitly elect the built-in extraction adapter")
+	}
+	if _, err := evidence.Normalize(input.Configuration); err != nil {
+		t.Fatal("default help configuration fails runtime normalization", err)
+	}
+	request, err := json.Marshal(contracts.Request{
+		Kind: "runtime-request", Version: contracts.Version, WorkspaceID: contracts.ID(), RequestID: contracts.ID(),
+		Operation: "evidence.extract", ItemID: contracts.ID(), Data: template,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := schemas.ValidateRequest(request); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestExploreCLIContracts(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "query.json")

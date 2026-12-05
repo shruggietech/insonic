@@ -3344,6 +3344,12 @@
               "configuration": {
                 "type": "object",
                 "description": "Maintainer-elected extraction route and bounded context. No inference is elected by required CI.",
+                "examples": [
+                  {
+                    "adapter": "cue-statement",
+                    "contract_version": "1"
+                  }
+                ],
                 "additionalProperties": false,
                 "properties": {
                   "adapter": {

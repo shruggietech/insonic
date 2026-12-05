@@ -10,5 +10,5 @@
 ## Phase 2 · Qualification and delivery
 
 - [x] T005 Exercise generated interruption, retry, provider usage, cue authority and playback. FR-001–FR-005
-- [ ] T006 Verify versioned documentation, revision conflicts, migration, snapshots, local checks and affected native lanes.
+- [x] T006 Verify versioned documentation, revision conflicts, migration, snapshots and native source behavior locally. The PR records installed-package CI and review disposition.
 - [x] T007 Record local qualification separately from PR and CI disposition in [verification.md](verification.md).
