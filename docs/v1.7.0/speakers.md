@@ -49,7 +49,7 @@ insonic speakers biography-import SPEAKER_ID --input biography.json --json
 
 The import file contains `expected_revision`, `source_namespace`, `source_id`, and `biography`. A first import uses `expected_revision` zero. To change the saved biography, use the biography revision returned by `speakers biography`. Replaying identical data keeps the accepted revision, facts, and sources. The source namespace and ID identify the saved entry across imports. Use the existing native speaker ID in the command to select its destination. The Runtime request section of the [JSON contracts reference](contracts.md) shows a complete `speakers.biography-import` input.
 
-Import reads the supplied values and checks that their references resolve. It makes zero model, provider, or search requests. A self-contained backup includes the saved biography so a restored library can display it with the intake file unavailable.
+Biography import reads the supplied values and checks their internal references. The operation makes no model, provider, or search requests. A self-contained backup includes the saved biography so a restored library can display it with the intake file unavailable.
 
 The first read returns up to 25 facts and 25 sources. When it returns `next_fact_offset` or `next_source_offset`, save a page input with the returned revision and offsets for the lists you want to continue. The offset for a finished list can be set to its `fact_total` or `source_total`. Use `limit` from 1 through 100 to select the maximum entries per list, subject to the response size. If the biography changed between reads, open its first page again.
 

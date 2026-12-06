@@ -7,7 +7,7 @@ python specs/086-saved-speaker-biographies/adopt_facet_biographies.py EXPORT MAP
 python specs/086-saved-speaker-biographies/adopt_facet_biographies.py EXPORT MAPPING NEW_OUTPUT_DIRECTORY --insonic EXECUTABLE --workspace WORKSPACE
 ```
 
-The first mode writes native import inputs and a transfer report. The second applies the planned inputs through the native CLI. Use a fresh output directory for each execution. A nonzero partial result still retains accepted independent imports and lists unresolved mappings or CLI failures in `transfer.json`. Source record keys and current speaker UUIDs are the mapping authority. The operator can correct a reported crosswalk and replay safely.
+The first mode writes native import inputs and a transfer report. The second applies the planned inputs through the native CLI. The converter reads the export and crosswalk into memory. The native CLI applies its input limits to each biography independently. Use a fresh output directory for each execution. A nonzero partial result retains accepted independent imports and lists unresolved mappings or CLI failures in `transfer.json`. Source record keys and current speaker UUIDs are the mapping authority. The operator can correct a reported crosswalk and replay safely.
 
 The CLI reads the accepted biography through `insonic speakers biography SPEAKER_ID --json`. In the desktop, select the speaker and open Saved biography. Continue using the observed biography revision if the read returns more facts or sources.
 

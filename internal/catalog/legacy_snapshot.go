@@ -47,7 +47,7 @@ func decodedSnapshot(envelope snapshotEnvelope) (Snapshot, error) {
 	if strict(envelope.Records, &fields) != nil {
 		return out, contracts.Fail("invalid_request")
 	}
-	// A historical shape cannot claim schema5 journal authority by downgrading
+	// A historical shape cannot claim later journal authority by downgrading
 	// its version number, even if its outer checksum was recomputed.
 	for _, table := range out.State {
 		if table.Name != "operation_receipt" {
@@ -65,14 +65,14 @@ func decodedSnapshot(envelope snapshotEnvelope) (Snapshot, error) {
 			if strict([]byte(text), &result) != nil {
 				return out, contracts.Fail("invalid_request")
 			}
-			for _, key := range []string{"speaker_proofs", "pipeline_proofs", "term_proofs"} {
+			for _, key := range []string{"speaker_proofs", "pipeline_proofs", "term_proofs", "speaker_biography_proofs"} {
 				if _, ok := result[key]; ok {
 					return out, contracts.Fail("invalid_request")
 				}
 			}
 		}
 	}
-	for _, key := range []string{"pipelines", "speaker_aliases", "terms"} {
+	for _, key := range []string{"pipelines", "speaker_aliases", "terms", "speaker_biographies"} {
 		if raw, ok := fields[key]; ok && string(raw) != "null" {
 			var empty []json.RawMessage
 			if strict(raw, &empty) != nil || len(empty) != 0 {

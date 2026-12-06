@@ -13,7 +13,6 @@ from uuid import UUID
 
 SOURCE_SCHEMA = 'urn:facet:schema:speaker-biographies:1.0.0'
 SOURCE_ID = re.compile(r'biography-[0-9a-f]{24}')
-MAX_FILE_BYTES = 64 << 20
 
 
 def unique_object(pairs):
@@ -30,11 +29,8 @@ def reject_constant(value):
 
 
 def read_document(path):
-    with path.open('rb') as source:
-        raw = source.read(MAX_FILE_BYTES + 1)
-    if len(raw) > MAX_FILE_BYTES:
-        raise ValueError('The selected input exceeds the local transfer file limit.')
-    return json.loads(raw.decode('utf-8'), object_pairs_hook=unique_object, parse_constant=reject_constant)
+    with path.open(encoding='utf-8') as source:
+        return json.load(source, object_pairs_hook=unique_object, parse_constant=reject_constant)
 
 
 def source_records(value):
