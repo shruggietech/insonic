@@ -181,6 +181,7 @@ type Records struct {
 	ProcessingCheckpoints []ProcessingWindowCheckpoint `json:"processing_checkpoints,omitempty"`
 	SpeakerOutputs        []SpeakerOutput              `json:"speaker_outputs,omitempty"`
 	SpeakerProfiles       []SpeakerProfile             `json:"speaker_profiles,omitempty"`
+	SpeakerBiographies    []SpeakerBiography           `json:"speaker_biographies,omitempty"`
 	SpeakerCheckpoints    []SpeakerCheckpoint          `json:"speaker_checkpoints,omitempty"`
 	ModelAliases          []ModelAlias                 `json:"model_aliases,omitempty"`
 	ModelSources          []ModelSource                `json:"model_sources,omitempty"`

@@ -4,6 +4,14 @@ All notable changes to this project will be documented here. The format follows 
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-06
+
+### Added
+
+- Import saved biographies by stable speaker and source IDs. Read the saved
+  wording, field authority, facts, and sources in the CLI and desktop.
+  Portable backups retain the accepted biographies.
+
 ## [1.6.0] - 2026-12-04
 
 ### Added
@@ -697,7 +705,7 @@ All notable changes to this project will be documented here. The format follows 
 - Preserve closed GitHub Projects when rerunning repository setup.
 - Cover root schema-validation dependencies in grouped Dependabot updates and correct contributor installation guidance.
 
-[Unreleased]: https://github.com/shruggietech/insonic/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/shruggietech/insonic/compare/v1.7.0...HEAD
 
 ## Decisions (2026-10-08)
 
@@ -732,3 +740,5 @@ All notable changes to this project will be documented here. The format follows 
 [1.5.0]: https://github.com/shruggietech/insonic/compare/v1.4.0...v1.5.0
 
 [1.6.0]: https://github.com/shruggietech/insonic/compare/v1.5.0...v1.6.0
+
+[1.7.0]: https://github.com/shruggietech/insonic/compare/v1.6.0...v1.7.0

@@ -545,6 +545,18 @@ async function qualifyJourney(
     aliases.value !== 'Fixture alias'
   )
     throw new Error('Persisted aliases did not populate the speaker editor.');
+  await click('Edit Qualification narrator');
+  await click('Read saved biography');
+  const savedBiography = await call('speakers.biography', fixtures.find_speaker_id);
+  const biographyText = document.body.textContent ?? '';
+  if (
+    savedBiography.speaker_id !== fixtures.find_speaker_id ||
+    savedBiography.biography.facts[0]?.evidence[0]?.source_id !== savedBiography.biography.sources[0]?.id ||
+    !['Saved café biography', 'Narrated a generated fixture', 'local:fixture notes', 'Generated narration']
+      .every((text) => biographyText.includes(text)) ||
+    [...document.querySelectorAll('a')].some((link) => link.textContent?.includes('local:fixture notes'))
+  )
+    throw new Error('Restored speaker biography or its literal source did not render.');
   flags.ui_speakers = 'passed';
   await qualificationProgress(bridge, 'rosters');
   await click('Library');await click('Refresh library');await click('Open Desktop qualification video');

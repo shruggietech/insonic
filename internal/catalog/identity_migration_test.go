@@ -64,6 +64,27 @@ func TestHistoricalV4SnapshotIdentityMigrationAndDowngradeRejection(t *testing.T
 	if e = localStore(t, s.workspace).Restore(ctx, detached); e == nil {
 		t.Fatal("unaccepted conversion acquired journal authority")
 	}
+	t.Run("biography records", func(t *testing.T) {
+		forged := envelope
+		fields["speaker_biographies"] = json.RawMessage(`[{"id":"` + identity.Speaker.ID + `"}]`)
+		forged.Records, _ = json.Marshal(fields)
+		forged.Digest = ""
+		forged.Digest, _ = intent(forged)
+		if _, err := decodedSnapshot(forged); err == nil {
+			t.Fatal("historical conversion accepted biography records")
+		}
+	})
+	t.Run("biography proofs", func(t *testing.T) {
+		forged := envelope
+		forged.State = []TableData{{Name: "operation_receipt", Rows: [][]json.RawMessage{{nil, nil, nil,
+			json.RawMessage(`"{\"speaker_biography_proofs\":[]}"`),
+		}}}}
+		forged.Digest = ""
+		forged.Digest, _ = intent(forged)
+		if _, err := decodedSnapshot(forged); err == nil {
+			t.Fatal("historical conversion accepted biography proofs")
+		}
+	})
 }
 func TestPipelineAndSpeakerLatestProofRejectRollback(t *testing.T) {
 	ctx := context.Background()

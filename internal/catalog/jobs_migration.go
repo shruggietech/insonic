@@ -39,9 +39,17 @@ func (s *Store) finishOriginalMigration(ctx context.Context, tx *sql.Tx) error {
 }
 
 const historicalV13Digest = "d4d7050e6aa0564f9ca10fe10b7e5c633e7d35c09fbf6cfa123ece65eb0ab719"
+const historicalV14Digest = "2cd5e3048483e7adb6692e72327f9a73b5d751546e975b879d8adb5fd81a3f8b"
 
 func (s *Store) finishExtractionMigration(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, domainNamed("ExtractionCheckpoints").ddl()); err != nil {
+		return sanitize(err)
+	}
+	return s.finishBiographyMigration(ctx, tx)
+}
+
+func (s *Store) finishBiographyMigration(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, domainNamed("SpeakerBiographies").ddl()); err != nil {
 		return sanitize(err)
 	}
 	if _, err := s.exec(ctx, tx, "UPDATE catalog_schema SET version=?,digest=? WHERE singleton=1", SchemaVersion, migrationDigest()); err != nil {

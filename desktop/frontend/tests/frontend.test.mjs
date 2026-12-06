@@ -246,7 +246,7 @@ function field(label) {
 }
 const mediaToolFixture = (directory) => ({
   kind: 'media-tools',
-  schema_version: '1.6.0',
+  schema_version: '1.7.0',
   ffprobe: {
     path: `${directory}/ffprobe.exe`,
     sha256: '7'.repeat(64),
@@ -619,7 +619,7 @@ test('rendered import includes the published manifest discriminator and schema v
   await click('Import');
   const request = bridge.calls.find((c) => c.operation === 'media.import');
   assert.equal(request.data.kind, 'import-manifest');
-  assert.equal(request.data.schema_version, '1.6.0');
+  assert.equal(request.data.schema_version, '1.7.0');
   assert.equal(validateNativeRequest(request).valid, true);
   const { kind, ...missingKind } = request.data;
   assert.equal(
@@ -1069,6 +1069,73 @@ test('rendered speaker form keeps aliases separately associated with person iden
   );
   await unmount();
 });
+test('speaker detail reads saved facts and literal sources in independent revisioned pages', async () => {
+  const bridge = mock(),
+    original = bridge.Operate;
+  let speakerID;
+  const facts = [
+    { id: 'fact-one', text: 'First accepted fact', authority: 'human', active: true,
+      evidence: [{ source_id: 'source-one', quote: 'Exact source excerpt' }] },
+    { id: 'fact-two', text: 'Second accepted fact', authority: 'machine', active: false,
+      dates: { earliest: '1980-01-01', latest: '1980-12-31', precision: 'year' },
+      evidence: [{ source_id: 'source-two', quote: null }] },
+  ];
+  const sources = [
+    { id: 'source-one', title: 'Workshop notes', url: 'https://example.org/saved-source', kind: 'web', excerpts: ['Exact source excerpt'] },
+    { id: 'source-two', title: 'Retained note', url: 'local:printed notebook', kind: 'legacy_reference', excerpts: [] },
+  ];
+  bridge.Operate = async (request) => {
+    const response = await original(request);
+    if (request.operation !== 'speakers.biography') return response;
+    if (request.item_id !== speakerID) return { ...response, result: undefined, error: { code: 'not_found', message: 'Not found' } };
+    const factOffset = request.data?.fact_offset ?? 0;
+    const sourceOffset = request.data?.source_offset ?? 0;
+    return { ...response, result: {
+      speaker_id: speakerID, revision: 7, source_namespace: 'saved-catalog', source_id: 'record-one',
+      fact_total: facts.length, source_total: sources.length,
+      ...(factOffset === 0 ? { next_fact_offset: 1 } : {}),
+      ...(sourceOffset === 0 ? { next_source_offset: 1 } : {}),
+      biography: { canonical_name: 'Saved name', aliases: ['Context name'], summary: 'Saved café biography',
+        roles: ['Coordinator'], field_authority: { canonical_name: 'machine', aliases: 'human', summary: 'human', roles: 'machine' },
+        updated_at: '2026-12-06T12:00:00Z', facts: facts.slice(factOffset, factOffset + 1),
+        sources: sources.slice(sourceOffset, sourceOffset + 1) },
+    } };
+  };
+  await mount(bridge);
+  try {
+    await click('Speakers');
+    await fill('Speaker name', 'Current speaker');
+    await fill('Aliases', 'Recording alias');
+    await click('Save speaker and aliases');
+    speakerID = bridge.calls.find((call) => call.operation === 'speakers.set').item_id;
+    const reads = () => bridge.calls.filter((call) => call.operation === 'speakers.biography');
+    assert.equal(reads().length, 0);
+    await click('Read saved biography');
+    assert.match(document.body.textContent, /Saved café biography.*Context name/s);
+    assert.match(document.body.textContent, /First accepted fact.*Exact source excerpt.*Workshop notes/s);
+    assert.equal(field('Aliases').value, 'Recording alias');
+    assert.equal(document.querySelector('a[href="https://example.org/saved-source"]'), null);
+
+    await click('Next biography facts');
+    assert.deepEqual(reads().at(-1).data, { expected_revision: 7, fact_offset: 1, source_offset: 2 });
+    assert.match(document.body.textContent, /Second accepted fact.*1980-12-31.*Workshop notes/s);
+    assert.doesNotMatch(document.body.textContent, /First accepted fact/);
+
+    await click('Next biography sources');
+    assert.deepEqual(reads().at(-1).data, { expected_revision: 7, fact_offset: 2, source_offset: 1 });
+    assert.match(document.body.textContent, /Second accepted fact.*Retained note.*local:printed notebook/s);
+    assert.doesNotMatch(document.body.textContent, /Workshop notes/);
+
+    await click('New speaker');
+    await fill('Speaker name', 'Another speaker');
+    await click('Save speaker and aliases');
+    assert.doesNotMatch(document.body.textContent, /Saved café biography/);
+    await click('Read saved biography');
+    assert.match(document.body.textContent, /No saved biography for this speaker/);
+  } finally {
+    await unmount();
+  }
+});
 test('mapping pagination retains previously observed revisions for selected voices', async () => {
   const bridge = mock(),
     original = bridge.Operate;
@@ -1350,7 +1417,7 @@ test('effective package tools remain read-only and unchanged saves never persist
         mediaToolFixture('/package-A');
       response.result.sections.processing_tools.value = {
         kind: 'processing-tools',
-        schema_version: '1.6.0',
+        schema_version: '1.7.0',
         cueson: {
           executable: '/package-A/cueson.exe',
           executable_sha256: '9'.repeat(64),
@@ -1527,7 +1594,7 @@ test('processing tool reset uses the observed workspace revision and clears expl
         revision: explicit ? 'b'.repeat(64) : '2'.repeat(64),
         value: {
           kind: 'processing-tools',
-          schema_version: '1.6.0',
+          schema_version: '1.7.0',
           cueson: {
             executable: explicit
               ? '/explicit/cueson.exe'

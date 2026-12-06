@@ -17,6 +17,7 @@ import { ModelChoice } from './models';
 import { ImportProgress } from './import-progress';
 import { Originals } from './originals';
 import { PlaybackPlayer, usePlayback } from './playback';
+import { SpeakerBiography } from './speaker-biography';
 import { SpeakerTraining, RosterMatching } from './speaker-models';
 import {
   lines,
@@ -302,7 +303,7 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
               }
               const admitted=await client.call('media.import', '', {
                 kind: 'import-manifest',
-                schema_version: '1.6.0',
+                schema_version: '1.7.0',
                 defaults: { ...(importPreset?{preset:importPreset}:{}), ...dateOptions(),...(admissionAttribution?{attribution:admissionAttribution}:{}),
  ...(replaceTranscript?{replace_transcript:true}:{}),
  ...(targetAudio?{replace_audio:replaceAudio,...(existingTranscript?{existing_transcript:existingTranscript}:{}),...(existingTranscript==='keep'?{transcript_applies:transcriptApplies}:{}),...(existingRoster?{existing_roster:existingRoster}:{})}:{}),
@@ -450,7 +451,7 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
               ]}/>}
               <Button onClick={() => run(() => play())}>Play recording audio</Button>
               {entry.subtitle_publication_id && <Button variant="secondary" onClick={()=>run(async()=>{
-                await client.call('media.import','',{kind:'import-manifest',schema_version:'1.6.0',defaults:{replace_transcript:replaceTranscript,attribution:admissionAttribution,...(admissionAttribution==='diarize'?{diarization_model_id:diarizationModel}:{})},items:[{record:entryID,transcript:'<managed>'}]});await refresh();
+                await client.call('media.import','',{kind:'import-manifest',schema_version:'1.7.0',defaults:{replace_transcript:replaceTranscript,attribution:admissionAttribution,...(admissionAttribution==='diarize'?{diarization_model_id:diarizationModel}:{})},items:[{record:entryID,transcript:'<managed>'}]});await refresh();
               })}>Convert managed legacy subtitle</Button>}
               <Button
                 variant="secondary"
@@ -1708,6 +1709,9 @@ export function Speakers({ client, run }: Props) {
           </>
         )}
       </Card>
+      {current && (
+        <SpeakerBiography key={`biography:${current.speaker.id}`} client={client} run={run} speakerID={current.speaker.id} />
+      )}
       {current&&<SpeakerTraining key={current.speaker.id} client={client} run={run} speakerID={current.speaker.id}/>}
     </>
   );

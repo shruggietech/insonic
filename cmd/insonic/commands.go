@@ -133,6 +133,8 @@ var commandDefinitions = func() []commandDefinition {
 	add("speakers discover", "RECORDING_UUID", 1, 1, "--input", "--input")
 	add("speakers hypotheses", "RECORDING_UUID", 1, 1, "", "")
 	add("speakers resolve", "RECORDING_UUID", 1, 1, "--input", "--input")
+	add("speakers biography", "SPEAKER_UUID", 1, 1, "--input", "")
+	add("speakers biography-import", "SPEAKER_UUID", 1, 1, "--input", "--input")
 	for _, g := range strings.Fields("pipelines speakers terms") {
 		actions := "list show set"
 		if g == "pipelines" {

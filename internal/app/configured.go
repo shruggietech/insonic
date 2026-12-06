@@ -232,6 +232,10 @@ func (a *App) configuredDispatch(req contracts.Request) (any, error) {
 		return map[string]any{"pipeline_id": p.ID, "revision": p.Revision, "preset": p.Preset, "configuration": d, "capabilities": appendAnswerCapability([]pipeline.Capability{recognition, diarization}, d), "model_selections": selections, "context": context, "reachability": "not-probed", "readiness": ready}, e
 	case "speakers.show":
 		return a.Catalog.Speaker(a.ctx, req.ItemID)
+	case "speakers.biography":
+		return a.readSpeakerBiography(req)
+	case "speakers.biography-import":
+		return a.importSpeakerBiography(req)
 	case "speakers.set":
 		var input struct {
 			Expected int64                  `json:"expected_revision"`

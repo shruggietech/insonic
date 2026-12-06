@@ -217,7 +217,7 @@ export function Answers({ client, run }: { client: Client; run: Run }) {
   function ask() {
     if (!question.trim() || !configured(provider) || workActive) return;
     admit('answers.request', '', {
-      request: { version: '1.6.0', question: question.trim() },
+      request: { version: '1.7.0', question: question.trim() },
       ...(selectedPipeline ? { pipeline_id: selectedPipeline.id, pipeline_revision: selectedPipeline.revision } : { configuration: { provider } }),
     });
   }
