@@ -61,6 +61,7 @@ func Parse(raw []byte, c Context, max int) ([]Hypothesis, error) {
 		h := Hypothesis{Class: o.Class, Name: strings.TrimSpace(o.Name), Aliases: unique(o.Aliases), Language: o.Language, Role: o.Role, Relationship: o.Relationship, VoiceID: o.VoiceID, References: []Reference{}, Roots: []string{}, Uncertain: *o.Uncertain, Attributable: o.VoiceID != ""}
 		refs := map[string]bool{}
 		observedNames := map[string]bool{}
+		roleObserved, relationshipObserved := o.Role == "", o.Relationship == ""
 		for _, ref := range o.References {
 			cue, ok := cues[ref.CueID]
 			if !ok || ref.Quote == "" || len(ref.Quote) > 32768 || !strings.Contains(cue.Text, ref.Quote) || refs[ref.CueID] {
@@ -69,6 +70,10 @@ func Parse(raw []byte, c Context, max int) ([]Hypothesis, error) {
 			refs[ref.CueID] = true
 			for _, name := range append([]string{o.Name}, o.Aliases...) {
 				observedNames[Name(name)] = observedNames[Name(name)] || strings.Contains(Name(ref.Quote), Name(name))
+			}
+			if c.SavedBiography != nil {
+				roleObserved = roleObserved || strings.Contains(Name(ref.Quote), Name(o.Role))
+				relationshipObserved = relationshipObserved || strings.Contains(Name(ref.Quote), Name(o.Relationship))
 			}
 			found := o.VoiceID == ""
 			for _, voice := range cue.Voices {
@@ -89,6 +94,9 @@ func Parse(raw []byte, c Context, max int) ([]Hypothesis, error) {
 			if !observedNames[Name(name)] {
 				return nil, contracts.Fail("invalid_request")
 			}
+		}
+		if c.SavedBiography != nil && (!roleObserved || !relationshipObserved) {
+			return nil, contracts.Fail("invalid_request")
 		}
 		h.Roots = unique(h.Roots)
 		sort.Slice(h.References, func(i, j int) bool { return h.References[i].CueID < h.References[j].CueID })

@@ -442,6 +442,7 @@ func (s *Store) validateRestoredState(ctx context.Context, tx *sql.Tx, revision 
 		result   string
 	}
 	receipts := map[string]acknowledgement{}
+	researchReceipts := map[int64]json.RawMessage{}
 	rows, e = tx.QueryContext(ctx, s.query("SELECT id,digest,revision,result FROM operation_receipt WHERE workspace_id=?"), s.workspace)
 	if e != nil {
 		return e
@@ -458,6 +459,16 @@ func (s *Store) validateRestoredState(ctx context.Context, tx *sql.Tx, revision 
 			return contracts.Fail("invalid_request")
 		}
 		receipts[id] = acknowledgement{digest, revision, result}
+		if strings.Contains(result, `"`+biographyResearchReceipt+`"`) {
+			var fields map[string]json.RawMessage
+			if strict([]byte(result), &fields) != nil {
+				rows.Close()
+				return contracts.Fail("invalid_request")
+			}
+			if raw, ok := fields[biographyResearchReceipt]; ok {
+				researchReceipts[revision] = raw
+			}
+		}
 	}
 	e = rows.Err()
 	rows.Close()
@@ -551,11 +562,24 @@ func (s *Store) validateRestoredState(ctx context.Context, tx *sql.Tx, revision 
 			rows.Close()
 			return contracts.Fail("invalid_request")
 		}
+		if strings.HasPrefix(name, biographyResearchSettingPrefix) {
+			speakerID := strings.TrimPrefix(name, biographyResearchSettingPrefix)
+			current, err := decodeBiographyResearch([]byte(value), speakerID)
+			proof, proofErr := decodeBiographyResearch(researchReceipts[settingRevision], speakerID)
+			if err != nil || proofErr != nil || current.Revision != settingRevision || current != proof {
+				rows.Close()
+				return contracts.Fail("invalid_request")
+			}
+			delete(researchReceipts, settingRevision)
+		}
 	}
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
 		return e
+	}
+	if len(researchReceipts) != 0 {
+		return contracts.Fail("invalid_request")
 	}
 	for _, p := range presetProfiles {
 		actual, err := s.profileTx(ctx, tx, p.ID, p.Revision)

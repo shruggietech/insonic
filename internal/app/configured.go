@@ -105,6 +105,10 @@ func (a *App) configuredDispatch(req contracts.Request) (any, error) {
 		return a.importPresetDispatch(req)
 	}
 	switch req.Operation {
+	case "speakers.biography-policy":
+		return a.biographyPolicyRequest(req)
+	case "speakers.biography-plan", biographyWork:
+		return a.biographyElectionRequest(req)
 	case "pipelines.list", "speakers.list", "terms.list":
 		p, e := pageInput(req.Data)
 		if e != nil {

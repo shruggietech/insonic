@@ -103,6 +103,7 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "saved_biography_context": { "$ref": "common.schema.json#/$defs/speakerBiographyContext", "description": "Optional saved background considered during discovery." },
                 "adapter": {
                   "description": "Elected adapter.",
                   "type": "string",
@@ -641,6 +642,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "saved_biography_context": { "$ref": "common.schema.json#/$defs/speakerBiographyContext", "description": "Optional saved background considered during discovery." },
             "adapter": {
               "description": "Elected adapter.",
               "type": "string",

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"github.com/shruggietech/insonic/internal/answers"
 	"github.com/shruggietech/insonic/internal/assistance"
+	"github.com/shruggietech/insonic/internal/biography/context"
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"reflect"
@@ -13,24 +14,31 @@ import (
 )
 
 type AnswerWorkflowRequest struct {
-	Request          answers.Request             `json:"request"`
-	Configuration    *assistance.SynthesisConfig `json:"configuration,omitempty"`
-	PipelineID       string                      `json:"pipeline_id,omitempty"`
-	PipelineRevision int64                       `json:"pipeline_revision,omitempty"`
+	UseSavedBiography bool                        `json:"use_saved_biography,omitempty"`
+	Request           answers.Request             `json:"request"`
+	Configuration     *assistance.SynthesisConfig `json:"configuration,omitempty"`
+	PipelineID        string                      `json:"pipeline_id,omitempty"`
+	PipelineRevision  int64                       `json:"pipeline_revision,omitempty"`
 }
 type answerPayload struct {
-	Request          answers.Request            `json:"request"`
-	Configuration    assistance.SynthesisConfig `json:"configuration"`
-	PipelineID       string                     `json:"pipeline_id,omitempty"`
-	PipelineRevision int64                      `json:"pipeline_revision,omitempty"`
-	RequestDigest    string                     `json:"request_digest"`
-	PublicationID    string                     `json:"publication_id"`
-	RetryOf          string                     `json:"retry_of,omitempty"`
+	UseSavedBiography   bool                       `json:"use_saved_biography,omitempty"`
+	BiographyCheckpoint []byte                     `json:"biography_checkpoint,omitempty"`
+	Request             answers.Request            `json:"request"`
+	Configuration       assistance.SynthesisConfig `json:"configuration"`
+	PipelineID          string                     `json:"pipeline_id,omitempty"`
+	PipelineRevision    int64                      `json:"pipeline_revision,omitempty"`
+	RequestDigest       string                     `json:"request_digest"`
+	PublicationID       string                     `json:"publication_id"`
+	RetryOf             string                     `json:"retry_of,omitempty"`
 }
 type answerProgress struct {
 	// Exact bounded bytes survive a crash before publication; omitted from public
 	// work views and removed from the terminal accepted result.
-	CandidateBytes      []byte                   `json:"candidate_bytes,omitempty"`
+	CandidateBytes []byte `json:"candidate_bytes,omitempty"`
+	// The frozen projection survives restarts and linked retries until the
+	// accepted artifact carries its own bounded provenance.
+	BiographyCheckpoint []byte                   `json:"biography_checkpoint,omitempty"`
+	UseSavedBiography   bool                     `json:"use_saved_biography,omitempty"`
 	Candidate           *catalog.AnswerCandidate `json:"candidate,omitempty"`
 	AnswerID            string                   `json:"answer_id,omitempty"`
 	PackageID           string                   `json:"package_id,omitempty"`
@@ -43,6 +51,11 @@ type answerProgress struct {
 	Budget              answers.Budget           `json:"budget"`
 	ProviderTimeoutMS   int                      `json:"provider_timeout_ms"`
 	MaxRepairs          int                      `json:"max_repairs"`
+}
+
+type answerBiographyCheckpoint struct {
+	SourceEpoch string                 `json:"source_epoch"`
+	Context     biographycontext.Saved `json:"context"`
 }
 
 func (a *App) requestAnswer(ctx context.Context, req contracts.Request) (catalog.Work, error) {
@@ -64,7 +77,7 @@ func (a *App) requestAnswer(ctx context.Context, req contracts.Request) (catalog
 	if in.Configuration != nil && in.PipelineID != "" || in.PipelineRevision < 0 || in.PipelineRevision != 0 && in.PipelineID == "" {
 		return empty, contracts.Fail("invalid_request")
 	}
-	p := answerPayload{Request: in.Request, PipelineID: in.PipelineID, RequestDigest: digest, PublicationID: contracts.ID()}
+	p := answerPayload{UseSavedBiography: in.UseSavedBiography, Request: in.Request, PipelineID: in.PipelineID, RequestDigest: digest, PublicationID: contracts.ID()}
 	if in.Configuration != nil {
 		p.Configuration = *in.Configuration
 	} else if in.PipelineID != "" {
@@ -140,6 +153,12 @@ func (a *App) retryAnswer(ctx context.Context, requestID, id string) (catalog.Wo
 		return empty, contracts.Fail("conflict")
 	}
 	// Immutable election persists; a fresh request selects a different route.
+	if p.UseSavedBiography {
+		var prior answerProgress
+		if json.Unmarshal(original.Result, &prior) == nil && len(prior.BiographyCheckpoint) > 0 {
+			p.BiographyCheckpoint = prior.BiographyCheckpoint
+		}
+	}
 	p.RetryOf = id
 	p.PublicationID = contracts.ID()
 	p.RequestDigest = digestJSON([]string{"answer-retry", id})
@@ -151,7 +170,7 @@ func (a *App) retryAnswer(ctx context.Context, requestID, id string) (catalog.Wo
 	return work, e
 }
 func answerProgressFor(p answerPayload) answerProgress {
-	return answerProgress{Provider: p.Request.Provider, Route: p.Configuration.Provider.Route, Budget: p.Request.Budget, ProviderTimeoutMS: p.Configuration.Provider.Limits.TimeoutMS, MaxRepairs: *p.Configuration.MaxRepairs, Limitations: []string{}}
+	return answerProgress{UseSavedBiography: p.UseSavedBiography, Provider: p.Request.Provider, Route: p.Configuration.Provider.Route, Budget: p.Request.Budget, ProviderTimeoutMS: p.Configuration.Provider.Limits.TimeoutMS, MaxRepairs: *p.Configuration.MaxRepairs, Limitations: []string{}}
 }
 func (a *App) processAnswer(parent context.Context, claim catalog.Work) (out answerProgress, err error) {
 	ctx, cancel := context.WithTimeout(parent, 180*time.Second)
@@ -177,7 +196,8 @@ func (a *App) processAnswer(parent context.Context, claim catalog.Work) (out ans
 	// Candidate bytes and metadata precede publication. Recovery reconciles them before
 	// replacing phases or invoking a nondeterministic provider again.
 	var prior answerProgress
-	if json.Unmarshal(claim.Result, &prior) == nil && prior.Candidate != nil {
+	_ = json.Unmarshal(claim.Result, &prior)
+	if prior.Candidate != nil {
 		out = prior
 		if !out.Candidate.Valid() || out.Candidate.PublicationID != p.PublicationID {
 			return out, contracts.Fail("conflict")
@@ -226,6 +246,10 @@ func (a *App) processAnswer(parent context.Context, claim catalog.Work) (out ans
 		}
 		return a.acceptAnswerProgress(ctx, claim, out)
 	}
+	out.BiographyCheckpoint = prior.BiographyCheckpoint
+	if len(out.BiographyCheckpoint) == 0 {
+		out.BiographyCheckpoint = p.BiographyCheckpoint
+	}
 	if err = checkpoint("retrieval"); err != nil {
 		return out, err
 	}
@@ -241,10 +265,32 @@ func (a *App) processAnswer(parent context.Context, claim catalog.Work) (out ans
 	out.EvidenceCount = len(pkg.Items)
 	out.IndependentFamilies = pkg.IndependentFamilies
 	out.Limitations = append([]string{}, pkg.Diagnostics...)
+	var saved *biographycontext.Saved
+	if p.UseSavedBiography {
+		elected := answers.VisibleBiographySpeakers(pkg)
+		if len(out.BiographyCheckpoint) > 0 {
+			var frozen answerBiographyCheckpoint
+			if len(out.BiographyCheckpoint) > biographycontext.MaxBytes+128 || strictPayload(out.BiographyCheckpoint, &frozen) != nil ||
+				frozen.SourceEpoch != pkg.Observation.SourceEpoch || !biographyScopeMatches(&frozen.Context, elected) {
+				return out, contracts.Condition("conflict", "source_authority_changed")
+			}
+			saved = &frozen.Context
+		} else {
+			saved, e = a.freezeSavedBiography(ctx, elected)
+			if e != nil {
+				return out, e
+			}
+			saved, e = fitAnswerBiography(pkg, p.Configuration, saved)
+			if e != nil {
+				return out, e
+			}
+			out.BiographyCheckpoint, _ = json.Marshal(answerBiographyCheckpoint{SourceEpoch: pkg.Observation.SourceEpoch, Context: *saved})
+		}
+	}
 	if err = checkpoint("context"); err != nil {
 		return out, err
 	}
-	grounded, e := a.synthesizeAnswer(ctx, pkg, p.Configuration, checkpoint)
+	grounded, e := a.synthesizeAnswer(ctx, pkg, p.Configuration, saved, checkpoint)
 	if e != nil {
 		return out, e
 	}
@@ -277,6 +323,7 @@ func (a *App) acceptAnswerProgress(ctx context.Context, claim catalog.Work, out 
 	accepted := out
 	accepted.Accepted = true
 	accepted.CandidateBytes = nil
+	accepted.BiographyCheckpoint = nil
 	raw, _ := json.Marshal(accepted)
 	_, err := a.Catalog.AcceptAnswer(ctx, claim, *out.Candidate, raw)
 	if err != nil {

@@ -4,6 +4,79 @@
   "title": "insonic common contract definitions",
   "description": "Shared logical types for the v1.7.0 contract. This resource defines reusable values and is not a standalone application document envelope. Format annotations require a format-aware validator; semantic comparisons and timezone resolution remain application validation.",
   "$defs": {
+    "speakerBiographyContext": {
+      "type": "object",
+      "description": "Bounded saved biography context with separate provenance. Recording evidence remains independently authoritative.",
+      "additionalProperties": false,
+      "required": ["eligible", "entries"],
+      "properties": {
+        "eligible": { "type": "integer", "minimum": 0, "description": "Number of related speaker identities in the scope." },
+        "entries": {
+          "type": "array", "maxItems": 8, "description": "Selected saved biography projections.",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["speaker_id", "revision", "source_namespace", "source_id", "digest"],
+            "description": "Stored identity, provenance and bounded background for one speaker.",
+            "properties": {
+              "speaker_id": { "$ref": "#/$defs/uuid", "description": "Native speaker identity." },
+              "revision": { "type": "integer", "minimum": 1, "description": "Observed saved biography revision." },
+              "source_namespace": { "type": "string", "maxLength": 128, "description": "Originating source collection." },
+              "source_id": { "type": "string", "maxLength": 512, "description": "Stable source record identity." },
+              "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "Digest of the selected context for this speaker." },
+              "canonical_name": { "type": "string", "description": "Saved name when selected." },
+              "roles": { "type": "array", "maxItems": 4, "items": { "type": "string" }, "description": "Selected saved roles." },
+              "facts": {
+                "type": "array", "maxItems": 6, "description": "Selected active facts.",
+                "items": {
+                  "type": "object", "additionalProperties": false, "required": ["id", "text", "authority"],
+                  "description": "A retained biography fact and its source identities.",
+                  "properties": {
+                    "id": { "type": "string", "description": "Saved fact ID." },
+                    "text": { "type": "string", "description": "Literal saved fact text." },
+                    "authority": { "$ref": "#/$defs/speakerBiographyAuthority", "description": "Authority retained in the biography." },
+                    "dates": { "$ref": "#/$defs/speakerBiographyDates", "description": "Optional saved dates with their original precision." },
+                    "source_ids": { "type": "array", "items": { "type": "string" }, "description": "Identities of the selected supporting biography sources." }
+                  }
+                }
+              },
+              "sources": {
+                "type": "array", "maxItems": 24, "description": "Saved sources for the selected facts.",
+                "items": {
+                  "type": "object", "additionalProperties": false, "required": ["id", "title", "kind"],
+                  "description": "A source reference in the saved biography.",
+                  "properties": {
+                    "id": { "type": "string", "description": "Saved source ID." },
+                    "title": { "type": "string", "description": "Saved source title." },
+                    "kind": { "type": "string", "description": "Saved source kind." }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "speakerBiographyResearchProvider": {
+      "type": "object",
+      "description": "Explicit hosted research route and bounded public source discovery.",
+      "additionalProperties": false,
+      "required": ["model", "credential_id"],
+      "properties": {
+        "adapter": { "const": "openai-responses", "description": "Elected OpenAI Responses research adapter." },
+        "endpoint": { "type": "string", "format": "uri", "maxLength": 2048, "description": "Provider Responses endpoint. Omission uses the documented OpenAI endpoint." },
+        "model": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Explicit provider model." },
+        "credential_id": { "$ref": "#/$defs/uuid", "description": "Existing workspace credential reference." },
+        "timeout_ms": { "type": "integer", "minimum": 1, "maximum": 600000, "description": "Per provider request deadline in milliseconds." },
+        "total_timeout_ms": { "type": "integer", "minimum": 1, "maximum": 600000, "description": "Combined research deadline per speaker in milliseconds." },
+        "max_provider_calls": { "type": "integer", "minimum": 2, "maximum": 3, "description": "Maximum provider calls per speaker in one attempt, including an optional repair." },
+        "max_tool_calls": { "type": "integer", "minimum": 1, "maximum": 16, "description": "Maximum hosted web-search tool calls per speaker." },
+        "max_request_bytes": { "type": "integer", "minimum": 1, "maximum": 1048576, "description": "Maximum bytes per provider request." },
+        "max_response_bytes": { "type": "integer", "minimum": 1, "maximum": 1048576, "description": "Maximum bytes per provider response." },
+        "max_sources": { "type": "integer", "minimum": 1, "maximum": 12, "description": "Maximum admitted public sources per speaker." },
+        "max_fetch_attempts": { "type": "integer", "minimum": 1, "maximum": 12, "description": "Maximum source fetch attempts per speaker." },
+        "max_fetch_bytes": { "type": "integer", "minimum": 1, "maximum": 16777216, "description": "Maximum total public source response bytes per speaker." }
+      }
+    },
     "speakerBiographyAuthority": {
       "enum": [
         "human",

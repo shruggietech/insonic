@@ -226,6 +226,8 @@ func (a *App) executeWork(ctx context.Context, worker *realWorker, claim catalog
 		result, e = a.processSpeakerWorkflow(ctx, claim)
 	} else if claim.Kind == "speakers.discover" {
 		result, e = a.processSpeakerDiscovery(ctx, claim)
+	} else if claim.Kind == biographyWork {
+		result, e = a.processBiographyResearch(ctx, claim)
 	} else if claim.Kind == "answers.request" {
 		result, e = a.processAnswer(ctx, claim)
 	} else if claim.Kind == "workers.setup" {
@@ -287,6 +289,9 @@ func (a *App) executeWork(ctx context.Context, worker *realWorker, claim catalog
 		}
 	}
 	// Refresh exposes a full entry to direct callers, but journals hold references.
+	if imported, ok := result.(library.ImportResult); ok && e == nil && (claim.Kind == "media.import" || claim.Kind == "library.import") {
+		result = a.enqueueImportBiographies(ctx, claim, imported)
+	}
 	if entry, ok := result.(catalog.LibraryEntry); ok {
 		result = map[string]any{"media_id": entry.ID, "revision": entry.Revision, "state": "admitted"}
 	}
@@ -325,7 +330,7 @@ func (a *App) executeWork(ctx context.Context, worker *realWorker, claim catalog
 		}
 		cause = code
 		failure := map[string]any{"state": "failed", "error": code, "cause": contracts.SafeError(e)}
-		if claim.Kind == "answers.request" || claim.Kind == "speakers.run" {
+		if claim.Kind == "answers.request" || claim.Kind == "speakers.run" || claim.Kind == biographyWork {
 			raw, _ := json.Marshal(result)
 			var detail map[string]any
 			if json.Unmarshal(raw, &detail) == nil {
@@ -457,6 +462,9 @@ func (a *App) domainDispatch(req contracts.Request) (result any, err error) {
 		return a.workResults(req)
 	case "work.show":
 		work, err := a.Catalog.Work(a.ctx, req.ItemID)
+		if err == nil && work.Kind == biographyWork {
+			return biographyWorkView(work), nil
+		}
 		if err == nil && work.Kind == "evidence.extract" {
 			return a.hostedWorkView(work)
 		}

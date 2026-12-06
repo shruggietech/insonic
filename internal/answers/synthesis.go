@@ -3,8 +3,10 @@ package answers
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
+	"github.com/shruggietech/insonic/internal/biography/context"
 	"github.com/shruggietech/insonic/internal/contracts"
 )
 
@@ -16,10 +18,11 @@ const MaxSynthesisReferences = 128
 
 // ProviderEvidence is only the exact cue prefix included in the elected context.
 type ProviderEvidence struct {
-	ID        string    `json:"id"`
-	Reference Reference `json:"reference"`
-	Text      string    `json:"text"`
-	Family    string    `json:"family"`
+	ID         string    `json:"id"`
+	Reference  Reference `json:"reference"`
+	Text       string    `json:"text"`
+	Family     string    `json:"family"`
+	SpeakerIDs []string  `json:"speaker_ids,omitempty"`
 }
 type RepairDetail struct {
 	Reason     string                    `json:"reason"`
@@ -27,15 +30,16 @@ type RepairDetail struct {
 }
 
 type SynthesisRequest struct {
-	RepairDetail  *RepairDetail      `json:"repair_detail,omitempty"`
-	Contract      string             `json:"contract"`
-	Version       string             `json:"version"`
-	PackageID     string             `json:"package_id"`
-	Question      string             `json:"question"`
-	Evidence      []ProviderEvidence `json:"evidence"`
-	Conflicts     []Conflict         `json:"conflicts"`
-	Limitations   []string           `json:"limitations"`
-	RepairReasons []string           `json:"repair_reasons,omitempty"`
+	SavedBiography *biographycontext.ProviderContext `json:"saved_biography_context,omitempty"`
+	RepairDetail   *RepairDetail                     `json:"repair_detail,omitempty"`
+	Contract       string                            `json:"contract"`
+	Version        string                            `json:"version"`
+	PackageID      string                            `json:"package_id"`
+	Question       string                            `json:"question"`
+	Evidence       []ProviderEvidence                `json:"evidence"`
+	Conflicts      []Conflict                        `json:"conflicts"`
+	Limitations    []string                          `json:"limitations"`
+	RepairReasons  []string                          `json:"repair_reasons,omitempty"`
 }
 type Attempt struct {
 	Number         int    `json:"number"`
@@ -44,21 +48,67 @@ type Attempt struct {
 	Reason         string `json:"reason,omitempty"`
 }
 type Grounded struct {
-	Kind                string    `json:"kind"`
-	Version             string    `json:"schema_version"`
-	ID                  string    `json:"id"`
-	WorkspaceID         string    `json:"workspace_id"`
-	WorkID              string    `json:"work_id"`
-	PackageID           string    `json:"package_id"`
-	SourceEpoch         string    `json:"source_epoch"`
-	Answer              Envelope  `json:"answer"`
-	Provider            Provider  `json:"provider"`
-	Route               string    `json:"route"`
-	IndependentFamilies int       `json:"independent_families"`
-	EvidenceCount       int       `json:"evidence_count"`
-	Attempts            []Attempt `json:"attempts"`
-	Diagnostics         []string  `json:"diagnostics"`
-	Validation          string    `json:"validation"`
+	SavedBiography      *biographycontext.Saved `json:"saved_biography_context,omitempty"`
+	Kind                string                  `json:"kind"`
+	Version             string                  `json:"schema_version"`
+	ID                  string                  `json:"id"`
+	WorkspaceID         string                  `json:"workspace_id"`
+	WorkID              string                  `json:"work_id"`
+	PackageID           string                  `json:"package_id"`
+	SourceEpoch         string                  `json:"source_epoch"`
+	Answer              Envelope                `json:"answer"`
+	Provider            Provider                `json:"provider"`
+	Route               string                  `json:"route"`
+	IndependentFamilies int                     `json:"independent_families"`
+	EvidenceCount       int                     `json:"evidence_count"`
+	Attempts            []Attempt               `json:"attempts"`
+	Diagnostics         []string                `json:"diagnostics"`
+	Validation          string                  `json:"validation"`
+}
+
+// VisibleBiographySpeakers follows selected recording cues. A speaker filter
+// narrows that selection further and cannot enroll a person without a cue.
+func VisibleBiographySpeakers(p Package) []string {
+	visible := make(map[string]bool, len(p.Context.Nodes))
+	for _, node := range p.Context.Nodes {
+		if node.Level == "cue" {
+			visible[node.ID] = true
+		}
+	}
+	var speakers []string
+	for _, item := range p.Items {
+		if !visible[item.ID] {
+			continue
+		}
+		for _, id := range item.SpeakerIDs {
+			if (len(p.Request.Filters.SpeakerIDs) == 0 || slices.Contains(p.Request.Filters.SpeakerIDs, id)) && !slices.Contains(speakers, id) {
+				speakers = append(speakers, id)
+			}
+		}
+	}
+	return speakers
+}
+
+func (in *SynthesisRequest) AddSavedBiography(saved *biographycontext.Saved, p Package) {
+	if saved == nil || len(saved.Entries) == 0 {
+		return
+	}
+	in.SavedBiography = saved.Provider()
+	known := make(map[string]bool, len(saved.Entries))
+	for _, entry := range saved.Entries {
+		known[entry.SpeakerID] = true
+	}
+	byID := make(map[string][]string, len(p.Items))
+	for _, item := range p.Items {
+		for _, id := range item.SpeakerIDs {
+			if known[id] {
+				byID[item.ID] = append(byID[item.ID], id)
+			}
+		}
+	}
+	for i := range in.Evidence {
+		in.Evidence[i].SpeakerIDs = byID[in.Evidence[i].ID]
+	}
 }
 
 func SynthesisInput(p Package, reasons []string) (SynthesisRequest, error) {
@@ -102,9 +152,10 @@ func SynthesisInput(p Package, reasons []string) (SynthesisRequest, error) {
 // Recording identities and source intervals are resolved by the catalog.
 func (in SynthesisRequest) OllamaContext() any {
 	type evidence struct {
-		ID     string `json:"id"`
-		Text   string `json:"text"`
-		Family string `json:"family"`
+		ID         string   `json:"id"`
+		Text       string   `json:"text"`
+		Family     string   `json:"family"`
+		SpeakerIDs []string `json:"speaker_ids,omitempty"`
 	}
 	in.Contract = OllamaSynthesisContract
 	out := struct {
@@ -112,7 +163,7 @@ func (in SynthesisRequest) OllamaContext() any {
 		Evidence []evidence `json:"evidence"`
 	}{SynthesisRequest: in, Evidence: make([]evidence, 0, len(in.Evidence))}
 	for _, item := range in.Evidence {
-		out.Evidence = append(out.Evidence, evidence{ID: item.ID, Text: item.Text, Family: item.Family})
+		out.Evidence = append(out.Evidence, evidence{ID: item.ID, Text: item.Text, Family: item.Family, SpeakerIDs: item.SpeakerIDs})
 	}
 	return out
 }

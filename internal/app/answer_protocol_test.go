@@ -21,14 +21,14 @@ func TestAnswerTransportProtocolRepairIsBounded(t *testing.T) {
 		raw, _ := json.Marshal(e)
 		return assistance.Generated{Raw: raw, ObservedRoute: "local"}, err
 	}
-	got, err := a.synthesizeAnswer(context.Background(), p, c, nil)
+	got, err := a.synthesizeAnswer(context.Background(), p, c, nil, nil)
 	if err != nil || calls != 2 || len(got.Attempts) != 2 || got.Attempts[0].Outcome != "rejected" || got.Attempts[1].Outcome != "validated" {
 		t.Fatal(got, calls, err)
 	}
 	zero := 0
 	c.MaxRepairs = &zero
 	calls = 0
-	got, err = a.synthesizeAnswer(context.Background(), p, c, nil)
+	got, err = a.synthesizeAnswer(context.Background(), p, c, nil, nil)
 	if err != nil || calls != 1 || got.Answer.State != "insufficient" {
 		t.Fatal(got, calls, err)
 	}

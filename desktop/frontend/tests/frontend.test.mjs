@@ -1136,6 +1136,49 @@ test('speaker detail reads saved facts and literal sources in independent revisi
     await unmount();
   }
 });
+test('desktop submits one previewed biography election and retains its job when retrying', async () => {
+  const bridge = mock(), original = bridge.Operate;
+  const planDigest = 'd'.repeat(64);
+  const workID = '5bbed0e1-ae4b-40b7-960a-2a84099a9d52';
+  bridge.Operate = async (request) => {
+    const response = await original(request);
+    switch (request.operation) {
+      case 'speakers.biography-plan': {
+        const speaker = request.data.speaker_ids[0];
+        return { ...response, result: { plan_digest: planDigest, subjects: [{ speaker_id: speaker, name: 'Research fixture' }],
+          items: [{ speaker_id: speaker, state: 'research' }], configuration: { adapter: 'openai-responses', model: 'fixture-model' },
+          max_run_calls: 12, max_run_ms: 600000 } };
+      }
+      case 'speakers.biography-research':
+      case 'work.retry':
+        return { ...response, result: { work_id: workID, state: 'pending' } };
+      case 'work.show':
+        return { ...response, result: { work_id: workID, state: 'failed' } };
+      default:
+        return response;
+    }
+  };
+  await mount(bridge);
+  try {
+    await click('Speakers');
+    await fill('Speaker name', 'Research fixture');
+    await click('Save speaker and aliases');
+    await click('Preview biography research');
+    assert.match(document.body.textContent, /Research fixture.*fixture-model|fixture-model.*Research fixture/s);
+    await click('Start biography research');
+    const requests = bridge.calls.filter(call => call.operation === 'speakers.biography-research');
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].data.expected_plan, planDigest);
+    assert.ok(![...document.querySelectorAll('button')].some(control => control.textContent === 'Start biography research'));
+    await click('Read research status');
+    await click('Retry unfinished research');
+    await click('Read research status');
+    assert.equal(bridge.calls.filter(call => call.operation === 'work.retry').at(-1).item_id, workID);
+    assert.equal(bridge.calls.filter(call => call.operation === 'work.show').at(-1).item_id, workID);
+  } finally {
+    await unmount();
+  }
+});
 test('mapping pagination retains previously observed revisions for selected voices', async () => {
   const bridge = mock(),
     original = bridge.Operate;

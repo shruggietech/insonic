@@ -18,6 +18,7 @@ import { ImportProgress } from './import-progress';
 import { Originals } from './originals';
 import { PlaybackPlayer, usePlayback } from './playback';
 import { SpeakerBiography } from './speaker-biography';
+import { BiographyDiscovery, BiographyPolicy, BiographyResearch } from './biography-research';
 import { SpeakerTraining, RosterMatching } from './speaker-models';
 import {
   lines,
@@ -550,6 +551,9 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
             </Actions>
           </Card>
           <RosterMatching key={entryID} client={client} run={run} recordingID={entryID} roster={roster}/>
+          <BiographyPolicy key={`biography-policy:${entryID}`} client={client} run={run} recordingID={entryID} />
+          {roster?.declared && <BiographyResearch key={`roster-biography:${entryID}:${roster.revision}`} client={client} run={run} recordingID={entryID} />}
+          <BiographyDiscovery key={`biography-discovery:${entryID}`} client={client} run={run} recordingID={entryID} />
           <Card heading="Recording date">
             <p>
               Keep unknown dates explicit. Date-only values preserve precision
@@ -1434,6 +1438,7 @@ export function Pipelines({ client, run }: Props) {
   );
 }
 export function Speakers({ client, run }: Props) {
+  const [selectedForResearch, setSelectedForResearch] = useState<string[]>([]);
   const { page, load } = useList(client, 'speakers.list', run);
   const [current, setCurrent] = useState<Obj>(),
     [values, setValues] = useState<Obj>({
@@ -1514,7 +1519,7 @@ export function Speakers({ client, run }: Props) {
         </Button>
         <Table
           caption="Known people"
-          heads={['Name', 'State', 'Revision', 'Details']}
+          heads={['Name', 'State', 'Revision', 'Details', 'Research selection']}
         >
           {page.items.map((s: Obj) => (
             <tr key={s.id}>
@@ -1526,11 +1531,16 @@ export function Speakers({ client, run }: Props) {
                   Edit {s.name}
                 </Button>
               </td>
+              <td><Check label={`Select ${s.name} for research`} value={selectedForResearch.includes(s.id)}
+                onChange={checked => setSelectedForResearch(previous => checked ? [...previous, s.id] : previous.filter(id => id !== s.id))} /></td>
             </tr>
           ))}
         </Table>
         <Pager next={page.next_id} load={() => run(() => load(page.next_id))} />
       </Card>
+      <BiographyPolicy client={client} run={run} />
+      {selectedForResearch.length > 0 && <BiographyResearch key={`selected-research:${selectedForResearch.join(',')}`}
+        client={client} run={run} speakerIDs={selectedForResearch} />}
       <Card heading={current ? 'Edit speaker' : 'Create speaker'}>
         <form
           onSubmit={(e) => {
@@ -1712,6 +1722,8 @@ export function Speakers({ client, run }: Props) {
       {current && (
         <SpeakerBiography key={`biography:${current.speaker.id}`} client={client} run={run} speakerID={current.speaker.id} />
       )}
+      {current && !selectedForResearch.length && <BiographyResearch key={`speaker-research:${current.speaker.id}`}
+        client={client} run={run} speakerIDs={[current.speaker.id]} />}
       {current&&<SpeakerTraining key={current.speaker.id} client={client} run={run} speakerID={current.speaker.id}/>}
     </>
   );

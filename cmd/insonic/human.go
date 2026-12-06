@@ -204,7 +204,7 @@ func humanActions(b *humanBuffer, root map[string]any) {
 	if id == "not set" {
 		id = humanValue(root["work_id"])
 	}
-	if root["kind"] != nil && strings.HasSuffix(humanValue(root["kind"]), "import") || strings.HasPrefix(op, "work ") || op == "workers setup" || root["kind"] == "answers.request" {
+	if root["kind"] != nil && strings.HasSuffix(humanValue(root["kind"]), "import") || strings.HasPrefix(op, "work ") || op == "workers setup" || root["kind"] == "answers.request" || root["kind"] == "speakers.biography-research" {
 		if contracts.ValidID(id) {
 			if root["state"] == nil || root["state"] == "pending" || root["state"] == "running" {
 				b.line("Next: %s", commandFor("work show "+id))
@@ -516,6 +516,9 @@ func renderHuman(response contracts.Response) (string, error) {
 	if !operatorContext.Quiet || response.Error != nil {
 		if root, ok := v.(map[string]any); ok {
 			compactWork = humanWorkSummary(b, root, response.Error != nil) || humanAnswerSummary(b, root) || humanDiscoverySummary(b, root) || humanSpeakerApplication(b, root) || humanOriginalSummary(b, root)
+			if !compactWork && (response.Result != nil) && (strings.Join(operatorContext.Path, " ") == "speakers biography-plan" || strings.Join(operatorContext.Path, " ") == "speakers biography-research") {
+				compactWork = humanBiographyPlan(b, root, true)
+			}
 		}
 		if !compactWork {
 			humanSummary(b, v, 0)

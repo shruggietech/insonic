@@ -11,7 +11,7 @@ import (
 // Durable work has a known envelope. Show its outcome without recursively
 // dumping model/configuration internals; read-only query columns remain intact.
 func humanWorkSummary(b *humanBuffer, root map[string]any, errorShown bool) bool {
-	if !strings.HasPrefix(strings.Join(operatorContext.Path, " "), "work ") && root["kind"] != "answers.request" && root["kind"] != "speakers.run" {
+	if !strings.HasPrefix(strings.Join(operatorContext.Path, " "), "work ") && root["kind"] != "answers.request" && root["kind"] != "speakers.run" && root["kind"] != "speakers.biography-research" {
 		return false
 	}
 	id, _ := root["id"].(string)
@@ -71,7 +71,19 @@ func humanWorkSummary(b *humanBuffer, root map[string]any, errorShown bool) bool
 	if root["kind"] == "speakers.run" {
 		humanSpeakerWorkflow(b, result)
 	}
+	if root["kind"] == "speakers.biography-research" {
+		if election, ok := root["research"].(map[string]any); ok {
+			humanBiographyPlan(b, election, false)
+		}
+		humanBiographyPeople(b, result)
+	}
 	if root["kind"] == "media.import" {
+		if follow, _ := result["biography_work_id"].(string); contracts.ValidID(follow) {
+			b.line("Biography research: %s", commandFor("work show "+follow))
+		}
+		if outcome, _ := result["biography_state"].(string); outcome != "" {
+			b.line("Biography follow-up: %s", humanLabel(outcome))
+		}
 		items, _ := result["items"].([]any)
 		for _, raw := range items[:min(len(items), 8)] {
 			item, _ := raw.(map[string]any)
@@ -84,6 +96,35 @@ func humanWorkSummary(b *humanBuffer, root map[string]any, errorShown bool) bool
 	humanRepairSummary(b, result)
 	humanWorkerProbe(b, result)
 	return true
+}
+
+func humanBiographyPlan(b *humanBuffer, result map[string]any, showPeople bool) bool {
+	mode, ok := result["mode"].(string)
+	if !ok {
+		return false
+	}
+	b.line("Biography mode: %s", humanLabel(mode))
+	if limits, ok := result["configuration"].(map[string]any); ok {
+		b.line("Provider: %s (%s)", humanValue(limits["adapter"]), humanValue(limits["model"]))
+		b.line("Run limits: %s requests, %s milliseconds", humanValue(result["max_run_calls"]), humanValue(result["max_run_ms"]))
+		b.line("Speaker attempt: %s requests, %s web searches, %s page fetches", humanValue(limits["max_provider_calls"]), humanValue(limits["max_tool_calls"]), humanValue(limits["max_fetch_attempts"]))
+	}
+	if showPeople {
+		humanBiographyPeople(b, result)
+	}
+	return true
+}
+
+func humanBiographyPeople(b *humanBuffer, result map[string]any) {
+	items, _ := result["items"].([]any)
+	for _, raw := range items {
+		item, _ := raw.(map[string]any)
+		id, _ := item["speaker_id"].(string)
+		if !contracts.ValidID(id) {
+			continue
+		}
+		b.line("Speaker %s: %s", id, humanLabel(humanValue(item["state"])))
+	}
 }
 
 // Attempt observations are separate from successful execution provenance.

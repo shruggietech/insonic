@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useRef, useState } from 'react';
 import { Client, RuntimeError, type Obj } from './client';
-import { Actions, Area, Button, Card, Select } from './components';
+import { Actions, Area, Button, Card, Check, Select } from './components';
 import { uuid } from './forms';
 import { PlaybackPlayer, usePlayback } from './playback';
 import type { Run } from './screens';
@@ -29,7 +29,13 @@ type Work = {
   election?: { route: Provider['route']; provider?: { model?: string } };
   result?: { answer_id?: string; accepted?: boolean };
 };
-type Inspection = { accepted: boolean; freshness: string; answer: { id: string; work_id: string; independent_families: number; answer: { state: string; claims: Claim[] } } };
+type BiographyContext = { entries: Array<{
+  speaker_id: string; canonical_name?: string; revision: number; source_id: string;
+  facts?: Array<{ id: string; text: string; authority: string; dates?: { earliest: string; latest: string; precision: string } }>;
+  sources?: Array<{ id: string; title: string }>;
+}> };
+type Inspection = { accepted: boolean; freshness: string; answer: { id: string; work_id: string; independent_families: number;
+  answer: { state: string; claims: Claim[] }; saved_biography_context?: BiographyContext } };
 
 const running = (state: string) => state === 'pending' || state === 'running';
 const retryable = (state: string) => ['failed', 'cancelled', 'interrupted'].includes(state);
@@ -64,6 +70,7 @@ function configured(provider?: Provider): provider is Provider {
 
 export function Answers({ client, run }: { client: Client; run: Run }) {
   const [question, setQuestion] = useState('');
+  const [includeBiography, setIncludeBiography] = useState(false);
   const [savedProvider, setSavedProvider] = useState<Provider>();
   const [pipelines, setPipelines] = useState<AnswerPipeline[]>([]);
   const [nextPipeline, setNextPipeline] = useState('');
@@ -218,6 +225,7 @@ export function Answers({ client, run }: { client: Client; run: Run }) {
     if (!question.trim() || !configured(provider) || workActive) return;
     admit('answers.request', '', {
       request: { version: '1.7.0', question: question.trim() },
+      ...(includeBiography ? { use_saved_biography: true } : {}),
       ...(selectedPipeline ? { pipeline_id: selectedPipeline.id, pipeline_revision: selectedPipeline.revision } : { configuration: { provider } }),
     });
   }
@@ -253,6 +261,7 @@ export function Answers({ client, run }: { client: Client; run: Run }) {
     <Card heading="Ask your library">
       <form onSubmit={event => { event.preventDefault(); ask(); }}>
         <Area label="Question" value={question} onChange={setQuestion} />
+        <Check label="Use saved speaker biographies in this answer" value={includeBiography} onChange={setIncludeBiography} disabled={busy || workActive} />
         <Select label="Answer provider" value={pipelineID} onChange={setPipelineID} disabled={busy} options={[
           { value: '', label: configured(savedProvider) ? `Saved provider (${providerLabel(savedProvider)})` : 'No saved provider configured' },
           ...pipelineOptions.map(pipeline => ({ value: pipeline.id, label: `${pipeline.name} (${providerLabel(pipeline.configuration!.answer_synthesis!.provider!)})` })),
@@ -299,5 +308,16 @@ export function Answers({ client, run }: { client: Client; run: Run }) {
       </article>)}
       {canPlay && <PlaybackPlayer controller={player} audioLabel="Answer source audio" videoLabel="Answer source video" />}
     </Card>}
+    {inspection?.answer.saved_biography_context?.entries.length ? <Card heading="Saved speaker background">
+      {inspection.answer.saved_biography_context.entries.map(entry => <article key={entry.speaker_id}>
+        <h3>{entry.canonical_name || entry.speaker_id}</h3>
+        <p>Biography revision {entry.revision} · {entry.source_id}</p>
+        {entry.facts?.length ? <ul>{entry.facts.map(fact => <li key={fact.id}>
+          {fact.text} ({fact.authority}){fact.dates ? ` · ${fact.dates.earliest} to ${fact.dates.latest} (${fact.dates.precision})` : ''}
+        </li>)}</ul> : null}
+        {entry.sources?.length ? <ul>{entry.sources.map(source => <li key={source.id}>{source.title} · {source.id}</li>)}</ul> : null}
+      </article>)}
+      <p>Open the saved biography in Speakers to read its source references.</p>
+    </Card> : null}
   </>;
 }

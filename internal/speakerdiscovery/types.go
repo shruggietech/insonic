@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/shruggietech/insonic/internal/biography/context"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"math"
 	"sort"
@@ -63,13 +64,14 @@ type OwnerEvidence struct {
 	VoiceID   string `json:"voice_id"`
 }
 type Context struct {
-	OwnerIdentities []Identity        `json:"-"`
-	OwnerEvidence   []OwnerEvidence   `json:"-"`
-	Cues            []Cue             `json:"cues"`
-	Voices          []string          `json:"voices"`
-	Identities      []Identity        `json:"identities"`
-	Owners          map[string]string `json:"owner_mappings"`
-	Acoustic        AcousticEvidence  `json:"-"`
+	SavedBiography  *biographycontext.ProviderContext `json:"saved_biography_context,omitempty"`
+	OwnerIdentities []Identity                        `json:"-"`
+	OwnerEvidence   []OwnerEvidence                   `json:"-"`
+	Cues            []Cue                             `json:"cues"`
+	Voices          []string                          `json:"voices"`
+	Identities      []Identity                        `json:"identities"`
+	Owners          map[string]string                 `json:"owner_mappings"`
+	Acoustic        AcousticEvidence                  `json:"-"`
 }
 type Reference struct {
 	Start       int    `json:"start_byte"`
@@ -115,10 +117,11 @@ type Coverage struct {
 	Calls    int `json:"calls"`
 }
 type Provenance struct {
-	Adapter     string `json:"adapter"`
-	Model       string `json:"model"`
-	Route       string `json:"route"`
-	InputDigest string `json:"input_digest"`
+	SavedBiography *biographycontext.Saved `json:"saved_biography_context,omitempty"`
+	Adapter        string                  `json:"adapter"`
+	Model          string                  `json:"model"`
+	Route          string                  `json:"route"`
+	InputDigest    string                  `json:"input_digest"`
 }
 type Aggregate struct {
 	OwnerEvidence []OwnerEvidence  `json:"owner_evidence,omitempty"`
@@ -210,7 +213,7 @@ func ValidHypothesis(h Hypothesis) bool {
 	return h.ID == Digest(copy)
 }
 func ValidAggregate(a Aggregate) bool {
-	if a.Version != Version || a.Coverage.Total < 0 || a.Coverage.Selected < 0 || a.Coverage.Selected > 500 || a.Coverage.Selected+a.Coverage.Omitted != a.Coverage.Total || a.Coverage.Omitted < 0 || a.Coverage.Calls < 0 || a.Coverage.Calls > 20 || len(a.Hypotheses) > MaxObservations || len(a.Decisions) > 1000 {
+	if a.Version != Version || a.Coverage.Total < 0 || a.Coverage.Selected < 0 || a.Coverage.Selected > 500 || a.Coverage.Selected+a.Coverage.Omitted != a.Coverage.Total || a.Coverage.Omitted < 0 || a.Coverage.Calls < 0 || a.Coverage.Calls > 20 || len(a.Hypotheses) > MaxObservations || len(a.Decisions) > 1000 || (a.Provenance.SavedBiography != nil && !a.Provenance.SavedBiography.Valid()) {
 		return false
 	}
 	seen := map[string]bool{}

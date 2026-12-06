@@ -25,7 +25,15 @@ func parseConfiguration(args []string) (string, string, json.RawMessage, error) 
 	}
 	index := 2
 	item := ""
-	if args[1] != "list" && operation != "terms.compile" {
+	if operation == "speakers.biography-policy" {
+		if len(args) > index && args[index] != "--input" {
+			if !contracts.ValidID(args[index]) {
+				return fail()
+			}
+			item = args[index]
+			index++
+		}
+	} else if args[1] != "list" && operation != "terms.compile" && operation != "speakers.biography-plan" && operation != "speakers.biography-research" {
 		if len(args) < 3 || !contracts.ValidID(args[2]) {
 			return fail()
 		}
