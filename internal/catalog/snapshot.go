@@ -110,8 +110,11 @@ func (s *Store) Restore(ctx context.Context, snap Snapshot) error {
 }
 
 func (s *Store) restoreSnapshot(ctx context.Context, snap Snapshot, provisioned *workspace.Workspace, fenced bool, activate func(*sql.Tx) error) error {
-	if !contracts.SupportedDocumentVersion(snap.Version) || (snap.CatalogSchema != SchemaVersion && snap.CatalogSchema != 1 && snap.CatalogSchema != 2 && snap.CatalogSchema != 5 && snap.CatalogSchema != 6 && snap.CatalogSchema != 7 && snap.CatalogSchema != 8 && snap.CatalogSchema != 9 && snap.CatalogSchema != 10 && snap.CatalogSchema != 11 && snap.CatalogSchema != 12 && snap.CatalogSchema != 13) {
+	if !contracts.SupportedDocumentVersion(snap.Version) || (snap.CatalogSchema != SchemaVersion && snap.CatalogSchema != 1 && snap.CatalogSchema != 2 && snap.CatalogSchema != 5 && snap.CatalogSchema != 6 && snap.CatalogSchema != 7 && snap.CatalogSchema != 8 && snap.CatalogSchema != 9 && snap.CatalogSchema != 10 && snap.CatalogSchema != 11 && snap.CatalogSchema != 12 && snap.CatalogSchema != 13 && snap.CatalogSchema != 14) {
 		return contracts.Fail("incompatible_version")
+	}
+	if snap.CatalogSchema < 15 && len(snap.Records.SpeakerBiographies) != 0 {
+		return contracts.Fail("invalid_request")
 	}
 	if snap.CatalogSchema < 14 && len(snap.Records.ExtractionCheckpoints) > 0 {
 		return contracts.Fail("invalid_request")

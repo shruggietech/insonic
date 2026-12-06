@@ -27,6 +27,7 @@ var mediaToolsSchema *jsonschema.Schema
 var recordingCoverageSchema *jsonschema.Schema
 var recordingRepairSchema *jsonschema.Schema
 var speakerDiscoverySchema *jsonschema.Schema
+var speakerBiographySchema *jsonschema.Schema
 var graphQuerySchema *jsonschema.Schema
 var answerRequestSchema, answerEnvelopeSchema, answerPackageSchema, groundedAnswerSchema *jsonschema.Schema
 var baseModelManifestSchema *jsonschema.Schema
@@ -163,6 +164,10 @@ func initialize() {
 		if compileErr != nil {
 			return
 		}
+		speakerBiographySchema, compileErr = compiler.Compile("https://raw.githubusercontent.com/shruggietech/insonic/v" + contracts.Version + "/schemas/v" + contracts.Version + "/common.schema.json#/$defs/speakerBiography")
+		if compileErr != nil {
+			return
+		}
 		compiled, compileErr = compiler.Compile("https://raw.githubusercontent.com/shruggietech/insonic/v" + contracts.Version + "/schemas/v" + contracts.Version + "/workspace-config.schema.json")
 		if compileErr == nil {
 			requestSchema, compileErr = compiler.Compile("https://raw.githubusercontent.com/shruggietech/insonic/v" + contracts.Version + "/schemas/v" + contracts.Version + "/runtime-request.schema.json")
@@ -266,6 +271,12 @@ func ValidateDocument(data []byte) error {
 func ValidatePipelineConfiguration(data []byte) error {
 	initialize()
 	return validate(pipelineConfigurationSchema, data)
+}
+
+// ValidateSpeakerBiography checks the bare saved biography without network access.
+func ValidateSpeakerBiography(data []byte) error {
+	initialize()
+	return validate(speakerBiographySchema, data)
 }
 
 func validate(schema *jsonschema.Schema, data []byte) error {

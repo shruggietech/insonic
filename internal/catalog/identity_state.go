@@ -46,7 +46,7 @@ func (s *Store) speakerProofs(ctx context.Context, tx *sql.Tx) (map[string]strin
 	return proofs, nil
 }
 func (s *Store) validateIdentityState(ctx context.Context, tx *sql.Tx) error {
-	expected := map[string]map[string]string{"speaker_proofs": {}, "pipeline_proofs": {}, "term_proofs": {}}
+	expected := map[string]map[string]string{"speaker_proofs": {}, "pipeline_proofs": {}, "term_proofs": {}, speakerBiographyProofs: {}}
 	rows, e := tx.QueryContext(ctx, s.query("SELECT result FROM operation_receipt WHERE workspace_id=? ORDER BY revision"), s.workspace)
 	if e != nil {
 		return e
@@ -90,7 +90,7 @@ func (s *Store) validateIdentityState(ctx context.Context, tx *sql.Tx) error {
 	if e != nil {
 		return e
 	}
-	actual := map[string]map[string]string{"speaker_proofs": speakers, "pipeline_proofs": {}, "term_proofs": {}}
+	actual := map[string]map[string]string{"speaker_proofs": speakers, "pipeline_proofs": {}, "term_proofs": {}, speakerBiographyProofs: {}}
 	aliases, e := s.readRecords(ctx, tx, "Aliases")
 	if e != nil {
 		return e
@@ -102,7 +102,7 @@ func (s *Store) validateIdentityState(ctx context.Context, tx *sql.Tx) error {
 		}
 		aliasByID[a.ID] = a
 	}
-	for _, field := range []string{"Pipelines", "Terms"} {
+	for _, field := range []string{"Pipelines", "Terms", "SpeakerBiographies"} {
 		records, err := s.readRecords(ctx, tx, field)
 		if err != nil {
 			return err
@@ -127,6 +127,12 @@ func (s *Store) validateIdentityState(ctx context.Context, tx *sql.Tx) error {
 				}
 			}
 			actual["term_proofs"][t.ID], _ = intent(t)
+		}
+		for _, v := range records.SpeakerBiographies {
+			if validateRecord(v) != nil {
+				return contracts.Fail("invalid_request")
+			}
+			actual[speakerBiographyProofs][v.ID], _ = intent(v)
 		}
 	}
 	for key, values := range actual {

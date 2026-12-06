@@ -7,6 +7,7 @@ func ConfigurationOperation(operation string) bool {
 	case "import-presets.create", "import-presets.list", "import-presets.show", "import-presets.update", "import-presets.delete",
 		"pipelines.list", "pipelines.show", "pipelines.set", "pipelines.inspect",
 		"speakers.list", "speakers.show", "speakers.set", "speakers.aliases", "speakers.select", "speakers.diagnostics",
+		"speakers.biography", "speakers.biography-import",
 		"terms.list", "terms.show", "terms.set", "terms.compile":
 		return true
 	}
@@ -30,7 +31,7 @@ func ConfigurationRequestValid(req Request) bool {
 		return req.ItemID == ""
 	case "pipelines.show", "speakers.show", "terms.show":
 		return ValidID(req.ItemID) && len(req.Data) == 0
-	case "pipelines.set", "speakers.set", "terms.set":
+	case "pipelines.set", "speakers.set", "speakers.biography-import", "terms.set":
 		return ValidID(req.ItemID) && len(req.Data) > 0
 	default:
 		return ValidID(req.ItemID)

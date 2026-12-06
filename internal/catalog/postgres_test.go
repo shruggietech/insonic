@@ -41,6 +41,19 @@ func TestPostgreSQLCatalogContract(t *testing.T) {
 func TestPostgreSQLExtractionCheckpoints(t *testing.T) {
 	extractionCheckpointSuite(t, postgresStore(t, contracts.ID()))
 }
+func TestPostgreSQLSpeakerBiographies(t *testing.T) {
+	store := postgresStore(t, contracts.ID())
+	speaker := biographySpeakerFixture(t, store, "A retained identity")
+	setV14BiographyFixture(t, store)
+	ctx := context.Background()
+	if err := store.migrate(ctx); err != nil {
+		t.Fatal("v14 PostgreSQL migration", err)
+	}
+	if got, err := store.Speaker(ctx, speaker.Speaker.ID); err != nil || got.Speaker != speaker.Speaker {
+		t.Fatal("v14 speaker changed during migration", err)
+	}
+	speakerBiographySuite(t, store)
+}
 func TestPostgreSQLIdentityDomains(t *testing.T) { identitySuite(t, postgresStore(t, contracts.ID())) }
 func TestPostgreSQLCurrentSpeakerSelection(t *testing.T) {
 	selectionSuite(t, postgresStore(t, contracts.ID()))

@@ -44,6 +44,8 @@ type Catalog interface {
 	SpeakerOutput(context.Context, string) (SpeakerOutput, error)
 	SpeakerOutputs(context.Context, string) ([]SpeakerOutput, error)
 	SpeakerProfile(context.Context, string) (SpeakerProfile, error)
+	SpeakerBiography(context.Context, string) (SpeakerBiography, error)
+	PutSpeakerBiography(context.Context, string, int64, SpeakerBiography) (SpeakerBiography, error)
 	SetSpeakerProfile(context.Context, string, string, int64, string) (SpeakerProfile, error)
 	SpeakerCheckpoint(context.Context, string) (SpeakerCheckpoint, error)
 	CommitSpeakerCheckpoint(context.Context, Work, SpeakerCheckpoint) (SpeakerCheckpoint, error)

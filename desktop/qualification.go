@@ -304,6 +304,22 @@ func PrepareWebviewQualification(b *Bridge) error {
 	if speaker.Error != nil {
 		return speaker.Error
 	}
+	biography := call("speakers.biography-import", speakerID, map[string]any{
+		"expected_revision": 0, "source_namespace": "qualification", "source_id": "saved-narrator",
+		"biography": json.RawMessage(`{
+			"canonical_name":"Qualification narrator","aliases":["Archived narrator"],
+			"summary":"Saved café biography","roles":["Narrator"],"updated_at":"2026-12-06T12:00:00Z",
+			"field_authority":{"canonical_name":"human","aliases":"human","summary":"human","roles":"machine"},
+			"facts":[{"id":"qualification-fact","category":"role","text":"Narrated a generated fixture",
+				"related_person":null,"scope":"general","dates":null,"authority":"human","method":"fixture notes",
+				"verification":"human_supplied","active":true,"evidence":[{"source_id":"qualification-source","quote":"Generated narration"}]}],
+			"sources":[{"id":"qualification-source","url":"local:fixture notes","title":"Qualification notes","kind":"owner",
+				"retrieved_at":null,"content_sha256":null,"excerpts":["Generated narration"]}]
+		}`),
+	})
+	if biography.Error != nil {
+		return biography.Error
+	}
 	matched := call("recordings.map-speaker", audioID, map[string]any{"revision": show.Recording.Revision, "mapping_revision": 0, "document_digest": show.Recording.Digest,
 		"local_speaker_id": show.Recording.Document.Cues[0].Speakers[0].ID, "speaker_id": speakerID})
 	if matched.Error != nil {

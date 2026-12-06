@@ -21,12 +21,13 @@ type RecordingRepairOptions struct {
 	Processing       RecordingOptions            `json:"processing,omitempty"`
 }
 type recordingRepairElection struct {
-	Fence          catalog.RecordingRepairFence `json:"fence"`
-	Policy         processing.RepairPolicy      `json:"policy"`
-	Coverage       processing.CoverageOptions   `json:"coverage"`
-	EvidenceDigest string                       `json:"evidence_digest"`
-	Selection      processing.RepairSelection   `json:"selection"`
-	PlanDigest     string                       `json:"plan_digest,omitempty"`
+	Fence             catalog.RecordingRepairFence `json:"fence"`
+	Policy            processing.RepairPolicy      `json:"policy"`
+	Coverage          processing.CoverageOptions   `json:"coverage"`
+	EvidenceDigest    string                       `json:"evidence_digest"`
+	Selection         processing.RepairSelection   `json:"selection"`
+	PlanDigest        string                       `json:"plan_digest,omitempty"`
+	PlanSchemaVersion string                       `json:"plan_schema_version,omitempty"`
 }
 
 func recordingWindowIdentity(p recordingPayload, entry catalog.LibraryEntry, previous catalog.Recording) processing.PlanIdentity {
@@ -222,6 +223,7 @@ func (a *App) queueRecordingRepair(req contracts.Request) (any, error) {
 			return nil, err
 		}
 		repair.PlanDigest = plan.Digest
+		repair.PlanSchemaVersion = plan.Version
 		p.ModelDependencies, e = a.queueModelSelections(a.ctx, models)
 		if e != nil {
 			return nil, e

@@ -185,7 +185,7 @@ func humanRetrieval(b *humanBuffer, root map[string]any) {
 	// Existing read commands retain every operand/filter/input path when replayed.
 	read := op == "doctor" || op == "search" || strings.HasPrefix(op, "timeline ")
 	switch op {
-	case "query run", "query native", "query explain", "query validate", "query services", "query assistance-show", "graph capabilities", "media metadata", "media raw", "media originals", "recordings mappings", "recordings cues", "speakers select", "speakers diagnostics":
+	case "query run", "query native", "query explain", "query validate", "query services", "query assistance-show", "graph capabilities", "media metadata", "media raw", "media originals", "recordings mappings", "recordings cues", "speakers select", "speakers diagnostics", "speakers biography":
 		read = true
 	}
 	for _, suffix := range []string{" show", " list", " inspect", " readiness", " results", " history", " capture", " document", " defaults", " catalog", " services", " location"} {
@@ -256,6 +256,10 @@ func humanMutationReadback(op string, root map[string]any) string {
 	case "speakers set", "speakers aliases":
 		if contracts.ValidID(id) {
 			return "speakers show " + id
+		}
+	case "speakers biography-import":
+		if contracts.ValidID(id) {
+			return "speakers biography " + id
 		}
 	case "models alias set", "models alias remove":
 		if contracts.ValidID(id) {
@@ -355,7 +359,7 @@ func humanInputContinuation(b *humanBuffer, op, key string, value any, authority
 	b.line("Preserve all other current input fields, including filters and limit; set the fields above in page.json.")
 	command := op
 	switch op {
-	case "speakers select", "speakers diagnostics", "recordings cues":
+	case "speakers select", "speakers diagnostics", "speakers biography", "recordings cues":
 		command += " " + selectedItem()
 	}
 	humanExactField(b, "Next page", commandFor(command+" --input "+quoteCLI("page.json")))
@@ -389,6 +393,16 @@ func humanOrdinaryPaging(b *humanBuffer, root map[string]any) {
 	}
 	if next, ok := root["next_cursor"].(string); ok && next != "" && (op == "speakers select" || op == "speakers diagnostics") {
 		humanInputContinuation(b, op, "cursor", next, nil)
+	}
+	if op == "speakers biography" && (root["next_fact_offset"] != nil || root["next_source_offset"] != nil) {
+		factOffset, sourceOffset := root["next_fact_offset"], root["next_source_offset"]
+		if factOffset == nil {
+			factOffset = root["fact_total"]
+		}
+		if sourceOffset == nil {
+			sourceOffset = root["source_total"]
+		}
+		humanInputContinuation(b, op, "expected_revision", root["revision"], map[string]any{"fact_offset": factOffset, "source_offset": sourceOffset})
 	}
 }
 

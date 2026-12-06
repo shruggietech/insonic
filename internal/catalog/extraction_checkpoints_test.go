@@ -144,7 +144,11 @@ func extractionCheckpointSuite(t *testing.T, store *Store) {
 		t.Fatal("restore accepted a dropped request reservation")
 	}
 	restored := localStore(t, store.workspace)
-	if err = restored.Restore(ctx, snapshot); err != nil {
+	published, err := v14ExtractionSnapshot(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = restored.Restore(ctx, published); err != nil {
 		t.Fatal(err)
 	}
 	_, err = restored.CompleteExtractionChunk(ctx, claim, ambiguous, json.RawMessage("[]"), nil, nil)
@@ -223,7 +227,11 @@ func extractionCheckpointSuite(t *testing.T, store *Store) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = localStore(t, store.workspace).Restore(ctx, finalSnapshot); err != nil {
+		publishedFinal, err := v14ExtractionSnapshot(finalSnapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = localStore(t, store.workspace).Restore(ctx, publishedFinal); err != nil {
 			t.Fatal("accepted extraction restore", err)
 		}
 	}
@@ -232,6 +240,21 @@ func extractionCheckpointSuite(t *testing.T, store *Store) {
 	_, err = store.ReserveExtractionChunk(ctx, stale, plan, firstDigest, 0, 2, 3)
 	requireCheckpointError(t, err, "conflict")
 	testExtractionChangedRecording(t, store, recording, frozen, plan, firstDigest)
+}
+
+func v14ExtractionSnapshot(snapshot Snapshot) (Snapshot, error) {
+	snapshot.CatalogSchema = 14
+	snapshot.Version = "1.6.0"
+	var err error
+	snapshot.Digest, err = snapshot.digest()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return ReadSnapshot(raw)
 }
 
 func testExtractionChangedRecording(t *testing.T, store *Store, recording Recording, frozen json.RawMessage, plan, chunkDigest string) {

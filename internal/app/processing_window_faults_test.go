@@ -83,7 +83,7 @@ func newWindowFaultApp(t *testing.T) (*workspace.Workspace, *App, string) {
 	return w, a, importRecordingFixture(t, a)
 }
 
-func TestWindowPlanResumesPublishedV150Envelope(t *testing.T) {
+func TestWindowPlanResumesPublishedEnvelopes(t *testing.T) {
 	current := processing.ProcessingPlan{Kind: "processing-window-plan", Version: contracts.Version,
 		PlanVersion: 1, Identity: processing.PlanIdentity{SourceID: contracts.ID()}}
 	var err error
@@ -91,28 +91,65 @@ func TestWindowPlanResumesPublishedV150Envelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved := current
-	saved.Version = "1.5.0"
-	saved.Digest, err = processing.DigestWindowPlan(saved)
-	if err != nil || saved.Digest == current.Digest {
-		t.Fatal("v1.5.0 fixture must have its own digest", err)
+	for _, version := range []string{"1.5.0", "1.6.0"} {
+		t.Run(version, func(t *testing.T) {
+			saved := current
+			saved.Version = version
+			saved.Digest, err = processing.DigestWindowPlan(saved)
+			if err != nil || saved.Digest == current.Digest {
+				t.Fatal("historical fixture must have its own digest", err)
+			}
+			body, err := json.Marshal(saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			retained := []catalog.ProcessingPlan{{State: "active", PlanDigest: saved.Digest, Plan: body}}
+			got, err := resumeWindowPlan(current, retained)
+			if err != nil || got.Version != saved.Version || got.Digest != saved.Digest {
+				t.Fatalf("prior plan was not reused: %#v %v", got, err)
+			}
+			changed := current
+			changed.Identity.SourceID = contracts.ID()
+			changed.Digest, err = processing.DigestWindowPlan(changed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = resumeWindowPlan(changed, retained); contracts.SafeError(err).Code != "conflict" {
+				t.Fatal("changed source should fail before executing any window", err)
+			}
+		})
 	}
-	body, err := json.Marshal(saved)
-	if err != nil {
-		t.Fatal(err)
-	}
-	retained := []catalog.ProcessingPlan{{State: "active", PlanDigest: saved.Digest, Plan: body}}
-	got, err := resumeWindowPlan(current, retained)
-	if err != nil || got.Version != saved.Version || got.Digest != saved.Digest {
-		t.Fatalf("prior plan was not reused: %#v %v", got, err)
-	}
-	current.Identity.SourceID = contracts.ID()
-	current.Digest, err = processing.DigestWindowPlan(current)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = resumeWindowPlan(current, retained); contracts.SafeError(err).Code != "conflict" {
-		t.Fatal("changed source should fail before executing any window", err)
+}
+
+func TestUnstartedRepairResumesElectedPlanEnvelope(t *testing.T) {
+	current := processing.ProcessingPlan{Kind: "processing-window-plan", Version: contracts.Version,
+		PlanVersion: 1, Identity: processing.PlanIdentity{SourceID: contracts.ID()}}
+	for _, fixture := range []struct {
+		name, actual, elected string
+	}{
+		{"legacy v1.5", "1.5.0", ""},
+		{"legacy v1.6", "1.6.0", ""},
+		{"explicit historical", "1.6.0", "1.6.0"},
+		{"current", contracts.Version, contracts.Version},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			prior := current
+			prior.Version = fixture.actual
+			digest, err := processing.DigestWindowPlan(prior)
+			if err != nil {
+				t.Fatal(err)
+			}
+			election := recordingRepairElection{PlanDigest: digest, PlanSchemaVersion: fixture.elected}
+			got, err := resumeUnstartedRepairPlan(current, election)
+			if err != nil || got.Version != prior.Version || got.Digest != digest {
+				t.Fatalf("queued repair changed its elected plan: %#v %v", got, err)
+			}
+			changed := current
+			changed.Identity.SourceID = contracts.ID()
+			if _, err := resumeUnstartedRepairPlan(changed, election); contracts.SafeError(err).Reason != "source_map_incompatible" {
+				t.Fatal("changed source should be rejected", err)
+			}
+		})
 	}
 }
 

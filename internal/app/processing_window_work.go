@@ -243,6 +243,23 @@ func windowPlanEnvelope(plan processing.ProcessingPlan, version, expectedDigest 
 	return plan, err == nil && digest == expectedDigest
 }
 
+func resumeUnstartedRepairPlan(prepared processing.ProcessingPlan, repair recordingRepairElection) (processing.ProcessingPlan, error) {
+	versions := []string{repair.PlanSchemaVersion}
+	if repair.PlanSchemaVersion == "" {
+		// Early repair elections stored only the digest until the first claim.
+		versions = []string{"1.6.0", "1.5.0"}
+	}
+	for _, version := range versions {
+		if !contracts.SupportedDocumentVersion(version) {
+			continue
+		}
+		if candidate, matches := windowPlanEnvelope(prepared, version, repair.PlanDigest); matches {
+			return candidate, nil
+		}
+	}
+	return prepared, contracts.Condition("conflict", "source_map_incompatible")
+}
+
 func (a *App) processWindowedRecording(ctx context.Context, claim catalog.Work, input recordingPayload, entry catalog.LibraryEntry, previous catalog.Recording) (any, error) {
 	candidate, e := a.buildWindowedRecordingCandidate(ctx, claim, input, entry, previous, nil)
 	if e != nil {
@@ -298,11 +315,10 @@ func (a *App) buildWindowedRecordingCandidate(ctx context.Context, claim catalog
 	if e != nil {
 		return nil, e
 	}
-	// A repair elects its plan before any checkpoint exists. Recognize an
-	// already-elected v1.5.0 plan even if its work has never been claimed.
-	if input.Repair != nil && len(retained) == 0 && windows.Plan.Digest != input.Repair.PlanDigest {
-		if candidate, matches := windowPlanEnvelope(windows.Plan, "1.5.0", input.Repair.PlanDigest); matches {
-			windows.Plan = candidate
+	if input.Repair != nil && len(retained) == 0 {
+		windows.Plan, e = resumeUnstartedRepairPlan(windows.Plan, *input.Repair)
+		if e != nil {
+			return nil, e
 		}
 	}
 	windows.Plan, e = resumeWindowPlan(windows.Plan, retained)

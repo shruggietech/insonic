@@ -270,7 +270,9 @@ def qualify(invoke, supplied, workspace, version, help_pages, *, executable=None
         backup = directory / 'backup'
         snapshot = directory / 'snapshot.json'
         # Executed order is explicit to preserve real dependency lifecycles.
-        order = sorted(help_pages, key=lambda p: (p.startswith('backup release'), p.endswith(' remove'), p.endswith(' delete'), p))
+        order = sorted(help_pages, key=lambda p: (p.startswith('backup release'), p.endswith(' remove'), p.endswith(' delete'),
+                       'speakers biography-read' if p == 'speakers biography' else p))
+        saved_biography = None
         for name in order:
             command = name.split()
             help_text = help_pages[name]
@@ -403,6 +405,8 @@ def qualify(invoke, supplied, workspace, version, help_pages, *, executable=None
                     value['speaker']['id'] = ids['SPEAKER_UUID']
                     value['expected_revision'] = current['speaker']['revision']
                     write('input.json', value)
+            elif name in ['speakers biography-import', 'speakers biography']:
+                replacements['SPEAKER_UUID'] = ids['SPEAKER_UUID']
             elif name in ['query run', 'query explain', 'query validate']:
                 write('input.json', {'definition': {'mode': 'normalized', 'operation': 'media-list'}})
             elif name == 'setup save':
@@ -509,6 +513,14 @@ def qualify(invoke, supplied, workspace, version, help_pages, *, executable=None
                 dataset_id = result['dataset']['id']
             if name == 'media playback' and not error:
                 playback_id = result['playback_id']
+            if name == 'speakers biography-import':
+                if result['state'] != 'accepted' or result['speaker_id'] != ids['SPEAKER_UUID']:
+                    raise ValueError('Actual biography import example lost the selected speaker')
+                saved_biography = {**result, 'biography': value['biography']}
+            if name == 'speakers biography':
+                fields = ('speaker_id', 'revision', 'source_namespace', 'source_id', 'biography')
+                if any(result[key] != saved_biography[key] for key in fields):
+                    raise ValueError('Actual biography read example lost saved accepted values')
             if name == 'artifacts materialize' and not error:
                 if Path(result['path']).read_bytes() != textfile.read_bytes():
                     raise ValueError('Actual artifact materialize example returned different bytes')

@@ -34,6 +34,7 @@ var domains = []domainTable{
 	{"date_selection", "DateSelections", "id", "CHECK (revision>0), UNIQUE (workspace_id,media_id,revision)", []string{"media_id:media_entry:id", "date_id:date_observation:id"}},
 	{"speaker", "Speakers", "id", "", nil},
 	{"speaker_alias", "Aliases", "id", "CHECK(state IN ('active','inactive'))", []string{"speaker_id:speaker:id"}},
+	{"speaker_biography", "SpeakerBiographies", "id", "CHECK(revision>0), UNIQUE(workspace_id,source_namespace,source_id)", []string{"id:speaker:id"}},
 	{"context_term", "Terms", "id", "CHECK(revision>0 AND state IN ('active','inactive'))", []string{"speaker_id:speaker:id", "alias_id:speaker_alias:id"}},
 	{"current_pipeline", "Pipelines", "id", "CHECK(revision>0 AND preset IN ('local','connected','custom'))", nil},
 	{"library_entry", "Library", "id", "CHECK (revision>0 AND size>=0), CHECK (duration_us IS NULL OR duration_us>=0), CHECK (mode IN ('copy','reference'))", []string{"id:media_entry:id", "asset_id:media_asset:id"}},
@@ -245,6 +246,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	var digest string
 	e = tx.QueryRowContext(ctx, "SELECT version,digest FROM catalog_schema WHERE singleton=1").Scan(&version, &digest)
 	if e == nil {
+		if version == 14 && digest == historicalV14Digest {
+			return s.finishBiographyMigration(ctx, tx)
+		}
 		if version == 13 && digest == historicalV13Digest {
 			return s.finishExtractionMigration(ctx, tx)
 		}
@@ -359,6 +363,14 @@ func (s *Store) ensureWorkspace(ctx context.Context) error {
 	return sanitize(e)
 }
 func validateRecord(value any) error {
+	if biography, ok := value.(SpeakerBiography); ok {
+		// The saved source identity is external and may use an opaque
+		// identifier. Only the native speaker key is a catalog UUID.
+		if biography.Revision < 1 {
+			return contracts.Fail("invalid_request")
+		}
+		return validateSpeakerBiography(biography)
+	}
 	v := reflect.ValueOf(value)
 	for _, c := range columns(v.Type()) {
 		if p, ok := value.(SpeakerProfile); ok && p.State == "cleared" && c.name == "version_id" {

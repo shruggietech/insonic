@@ -51,6 +51,8 @@
     "speakers show": "Read a speaker identity and revision.",
     "speakers set": "Create or update a revision-checked speaker identity.",
     "speakers aliases": "Read the aliases belonging to one speaker.",
+    "speakers biography": "Read a saved speaker biography and its source references.",
+    "speakers biography-import": "Adopt accepted biography records for an explicitly selected speaker.",
     "speakers select": "Select timed speaker audio evidence from across the library.",
     "speakers diagnostics": "Inspect available speaker evidence and matching diagnostics.",
     "terms list": "List controlled vocabulary terms.",
