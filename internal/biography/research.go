@@ -143,7 +143,7 @@ func (r Researcher) Research(parent context.Context, config ResearchConfig, subj
 		!contracts.ValidTextLength(subject.Name, 1, 512) || strings.TrimSpace(subject.Name) != subject.Name {
 		return result, contracts.Fail("invalid_request")
 	}
-	if len(r.Token) == 0 || bytes.IndexFunc(r.Token, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
+	if !validResearchToken(r.Token) {
 		return result, contracts.Condition("unavailable", "provider_auth")
 	}
 	ctx, cancel := context.WithTimeout(parent, time.Duration(cfg.TotalTimeoutMS)*time.Millisecond)
@@ -179,6 +179,13 @@ func (r Researcher) Research(parent context.Context, config ResearchConfig, subj
 	}
 	result.Document, err = response.biography(subject, pages)
 	return result, err
+}
+
+func validResearchToken(token []byte) bool {
+	value := bytes.TrimRight(token, "=")
+	return len(value) > 0 && bytes.IndexFunc(value, func(r rune) bool {
+		return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || strings.ContainsRune("-._~+/", r))
+	}) == -1
 }
 
 func (r Researcher) fetchResearchPages(ctx context.Context, cfg ResearchConfig, candidates [][]string, usage *ResearchUsage) ([]ResearchPage, error) {

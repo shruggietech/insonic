@@ -112,6 +112,17 @@ func checkNativeBiographyResearchRefresh(t *testing.T, store *Store, speakerID s
 	if err != nil {
 		t.Fatal(err)
 	}
+	native := researchBiographyClaim(t, store, 2, 2, map[string]int64{speakerID: initial.Revision})
+	reserveResearchCalls(t, store, native, speakerID, 2, 2, 2)
+	firstRefresh := researchBiographyFixture(t, "before-owner")
+	accepted, err := store.CommitSpeakerBiographyResearch(ctx, native, speakerID, initial.Revision, firstRefresh)
+	if err != nil || !accepted.ResearchCreated || accepted.FactCount != 1 || accepted.SourceCount != 1 {
+		t.Fatal("native research did not replace earlier native findings", accepted, err)
+	}
+	initial, err = store.SpeakerBiography(ctx, speakerID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	stale := researchBiographyClaim(t, store, 2, 2, map[string]int64{speakerID: initial.Revision})
 	reserveResearchCalls(t, store, stale, speakerID, 2, 2, 2)
 	editable, err := biography.Parse(initial.Biography)
@@ -120,6 +131,17 @@ func checkNativeBiographyResearchRefresh(t *testing.T, store *Store, speakerID s
 	}
 	editable.Summary, editable.FieldAuthority.Summary = "Owner's wording", "human"
 	editable.Facts[0].Text, editable.Facts[0].Authority = "Owner's fact", "human"
+	editable.Sources = append(editable.Sources,
+		biography.Source{ID: "owner-web", Kind: "web", URL: "https://example.invalid/saved",
+			Title: "Unreferenced owner source", Excerpts: []string{"Saved literal excerpt."}},
+		biography.Source{ID: "legacy-source", Kind: "legacy_reference", URL: "local:record",
+			Title: "Retained older source", Excerpts: []string{}},
+	)
+	editable.Facts = append(editable.Facts, biography.Fact{
+		ID: "legacy-fact", Category: "role", Text: "Accepted legacy fact", Scope: "general",
+		Authority: "machine", Method: "legacy transfer", Verification: "legacy_import", Active: false,
+		Evidence: []biography.Evidence{{SourceID: "legacy-source"}},
+	})
 	initial.Biography, _ = json.Marshal(editable)
 	edited, err := store.PutSpeakerBiography(ctx, contracts.ID(), initial.Revision, initial)
 	if err != nil {
@@ -135,18 +157,38 @@ func checkNativeBiographyResearchRefresh(t *testing.T, store *Store, speakerID s
 	reserveResearchCalls(t, store, next, speakerID, 2, 3, 2)
 	_, err = store.ReserveSpeakerBiographyCall(ctx, next, speakerID, 2, 3)
 	requireCheckpointError(t, err, "input_limit")
-	if _, err = store.CommitSpeakerBiographyResearch(ctx, next, speakerID, edited.Revision, proposed); err != nil {
-		t.Fatal(err)
+	accepted, err = store.CommitSpeakerBiographyResearch(ctx, next, speakerID, edited.Revision, proposed)
+	if err != nil || accepted.ResearchCreated {
+		t.Fatal("manual revision did not change research to append-only", accepted, err)
 	}
 	current, err := store.SpeakerBiography(ctx, speakerID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, err := biography.Parse(current.Biography)
-	if err != nil || body.Summary != editable.Summary || body.FieldAuthority.Summary != "human" ||
-		len(body.Facts) != 2 || len(body.Sources) != 2 ||
-		!reflect.DeepEqual(body.Facts[0], editable.Facts[0]) || !reflect.DeepEqual(body.Sources[0], editable.Sources[0]) {
-		t.Fatal("native refresh lost an owner-edited field, fact or source", err)
+	if err != nil || !reflect.DeepEqual(body.Header, editable.Header) ||
+		len(body.Facts) != len(editable.Facts)+1 || len(body.Sources) != len(editable.Sources)+1 ||
+		!reflect.DeepEqual(body.Facts[:len(editable.Facts)], editable.Facts) ||
+		!reflect.DeepEqual(body.Sources[:len(editable.Sources)], editable.Sources) {
+		t.Fatal("refresh lost owner-accepted material", err)
+	}
+	again := researchBiographyClaim(t, store, 2, 2, map[string]int64{speakerID: current.Revision})
+	reserveResearchCalls(t, store, again, speakerID, 2, 2, 2)
+	later := researchBiographyFixture(t, "after-owner")
+	accepted, err = store.CommitSpeakerBiographyResearch(ctx, again, speakerID, current.Revision, later)
+	if err != nil || accepted.ResearchCreated {
+		t.Fatal("a later refresh restored research-only replacement", accepted, err)
+	}
+	updated, err := store.SpeakerBiography(ctx, speakerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := biography.Parse(updated.Biography)
+	if err != nil || !reflect.DeepEqual(after.Header, body.Header) ||
+		len(after.Facts) != len(body.Facts)+1 || len(after.Sources) != len(body.Sources)+1 ||
+		!reflect.DeepEqual(after.Facts[:len(body.Facts)], body.Facts) ||
+		!reflect.DeepEqual(after.Sources[:len(body.Sources)], body.Sources) {
+		t.Fatal("later refresh lost previously accepted records", err)
 	}
 }
 

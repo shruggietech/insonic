@@ -7,3 +7,5 @@ A loopback research fixture exercised search, fetched-source extraction, classif
 Discovery rejected an identity claim supplied only by a biography. Answer qualification used two independently generated recordings and a renamed duplicate. The duplicate added no independent evidence. Answers rejected an attempted biography citation, retained exact recording IDs and source timestamps, and opened the two WAV sources. A linked retry after editing a biography retained the original elected context. The discovery and answer schema tests passed.
 
 The provider tests exercised bounded search, fetch, extraction and repair without contacting OpenAI or live public sources. The live S4 archive and backup were left alone. Hosted PR reviews and final package CI are tracked on the pull request.
+
+Independent local review added coverage for rejecting structured credentials before provider dispatch and retaining an operator-added web reference and accepted fact through two later refreshes.

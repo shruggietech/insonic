@@ -215,7 +215,10 @@ func (s *Store) mergeSpeakerBiographyResearch(ctx context.Context, tx *sql.Tx, s
 			if err != nil {
 				return row, document, created, err
 			}
-			created = previous.ResearchCreated
+			// A manual import may retain machine labels or unreferenced web
+			// sources. A new owner-accepted revision takes precedence over
+			// those labels and makes future research append-only.
+			created = previous.ResearchCreated && previous.Revision == row.Revision
 		}
 		document, err = mergeBiographyEvidence(incumbent, proposed, created)
 		if err != nil {

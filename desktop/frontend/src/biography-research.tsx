@@ -105,7 +105,7 @@ export function BiographyResearch({ client, run, speakerIDs, recordingID }: {
       {plan.configuration && plan.subjects.length > 0 && <Facts value={{
         provider: plan.configuration.adapter, model: plan.configuration.model, provider_requests_per_run: plan.max_run_calls,
         research_seconds_per_run: plan.max_run_ms / 1000, requests_per_speaker_attempt: plan.configuration.max_provider_calls,
-        web_searches_per_speaker: plan.configuration.max_tool_calls, page_fetches_per_speaker: plan.configuration.max_fetch_attempts,
+        web_searches_per_speaker_attempt: plan.configuration.max_tool_calls, page_fetches_per_speaker_attempt: plan.configuration.max_fetch_attempts,
       }} />}
       <BiographyOutcomes items={plan.items} names={Object.fromEntries(plan.subjects.map(subject => [subject.speaker_id, subject.name]))} />
     </>}

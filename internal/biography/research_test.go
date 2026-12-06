@@ -227,6 +227,23 @@ func TestResearchReservationFailureNeverSends(t *testing.T) {
 	}
 }
 
+func TestResearchRejectsStructuredCredentialBeforeSending(t *testing.T) {
+	for _, token := range []string{`{"access_key_id":"local-sentinel","secret_access_key":"local-sentinel"}`, "a=b", "=", "token with spaces"} {
+		called := false
+		researcher := Researcher{Token: []byte(token), BeforeCall: func(context.Context, ResearchCall) error {
+			called = true
+			return contracts.Fail("unavailable")
+		}}
+		out, err := researcher.Research(context.Background(), fixtureResearchConfig(), fixtureResearchSubject())
+		if called || out.Usage.ProviderCalls != 0 || contracts.SafeError(err).Reason != "provider_auth" {
+			t.Fatal("invalid credential reached the provider reservation")
+		}
+	}
+	if !validResearchToken([]byte("test-ABC_09.~+/==")) {
+		t.Fatal("valid bearer token was rejected")
+	}
+}
+
 func TestResearchFetchAndRepairRespectElectedTotals(t *testing.T) {
 	cfg := fixtureResearchConfig()
 	cfg.MaxProviderCalls = 2

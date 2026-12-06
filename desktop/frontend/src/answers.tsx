@@ -268,7 +268,7 @@ export function Answers({ client, run }: { client: Client; run: Run }) {
         ]} />
         {nextPipeline && <Button variant="secondary" onClick={() => run(() => loadPipelines(undefined, nextPipeline))}>More answer providers</Button>}
         {providersLoaded && !configured(provider) && <p>Configure a model in advanced query assistance, or choose a saved answer pipeline.</p>}
-        {configured(provider) && provider.route === 'hosted' && <p>The selected hosted provider receives the question and supporting transcript excerpts.</p>}
+        {configured(provider) && provider.route === 'hosted' && <p>The selected hosted provider receives the question and supporting transcript excerpts{includeBiography ? ', plus the elected biography background' : ''}.</p>}
         <Button type="submit" disabled={!configured(provider) || !question.trim() || busy || workActive}>Ask question</Button>
       </form>
       {!workID && readError && <p role="status">{readError}</p>}
