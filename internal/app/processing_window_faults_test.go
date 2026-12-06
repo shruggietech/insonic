@@ -83,6 +83,39 @@ func newWindowFaultApp(t *testing.T) (*workspace.Workspace, *App, string) {
 	return w, a, importRecordingFixture(t, a)
 }
 
+func TestWindowPlanResumesPublishedV150Envelope(t *testing.T) {
+	current := processing.ProcessingPlan{Kind: "processing-window-plan", Version: contracts.Version,
+		PlanVersion: 1, Identity: processing.PlanIdentity{SourceID: contracts.ID()}}
+	var err error
+	current.Digest, err = processing.DigestWindowPlan(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := current
+	saved.Version = "1.5.0"
+	saved.Digest, err = processing.DigestWindowPlan(saved)
+	if err != nil || saved.Digest == current.Digest {
+		t.Fatal("v1.5.0 fixture must have its own digest", err)
+	}
+	body, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retained := []catalog.ProcessingPlan{{State: "active", PlanDigest: saved.Digest, Plan: body}}
+	got, err := resumeWindowPlan(current, retained)
+	if err != nil || got.Version != saved.Version || got.Digest != saved.Digest {
+		t.Fatalf("prior plan was not reused: %#v %v", got, err)
+	}
+	current.Identity.SourceID = contracts.ID()
+	current.Digest, err = processing.DigestWindowPlan(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = resumeWindowPlan(current, retained); contracts.SafeError(err).Code != "conflict" {
+		t.Fatal("changed source should fail before executing any window", err)
+	}
+}
+
 func TestWindowCancellationRestartPreservesVerifiedProducer(t *testing.T) {
 	w, a, mediaID := newWindowFaultApp(t)
 	var calls [3]atomic.Int32
@@ -214,7 +247,7 @@ func TestWindowResumeRetainsObservedDeviceRecovery(t *testing.T) {
 		t.Fatal(done.State, string(done.Result))
 	}
 	plan, checkpoint := onlyReadyWindow(t, a, workID)
-	output, err := a.loadWindowCheckpoint(context.Background(), checkpoint, plan.PlanDigest, checkpoint.WindowID)
+	output, err := a.loadWindowCheckpoint(context.Background(), checkpoint, contracts.Version, plan.PlanDigest, checkpoint.WindowID)
 	if err != nil || !strings.Contains(strings.Join(processing.DeviceProvenanceNotices(output.Diarization.Provenance), " "), "completed on CPU") {
 		t.Fatal("observed fallback missing from verified checkpoint", err)
 	}

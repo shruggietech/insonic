@@ -107,7 +107,7 @@ type processingWindowOutput struct {
 
 const maxWindowResultBytes = 16 << 20
 
-func (a *App) loadWindowCheckpoint(ctx context.Context, c catalog.ProcessingWindowCheckpoint, planDigest, windowID string) (processingWindowOutput, error) {
+func (a *App) loadWindowCheckpoint(ctx context.Context, c catalog.ProcessingWindowCheckpoint, planVersion, planDigest, windowID string) (processingWindowOutput, error) {
 	var output processingWindowOutput
 	if c.State != "ready" || c.OutputSize < 1 || c.OutputSize > maxWindowResultBytes {
 		return output, contracts.Fail("invalid_request")
@@ -135,7 +135,7 @@ func (a *App) loadWindowCheckpoint(ctx context.Context, c catalog.ProcessingWind
 	if e != nil || int64(len(raw)) != c.OutputSize || documentHash(raw) != c.OutputDigest {
 		return output, contracts.Fail("conflict")
 	}
-	if strictPayload(raw, &output) != nil || output.Kind != "processing-window" || output.Version != 1 || output.SchemaVersion != contracts.Version || output.PlanDigest != planDigest || output.WindowID != windowID {
+	if strictPayload(raw, &output) != nil || output.Kind != "processing-window" || output.Version != 1 || output.SchemaVersion != planVersion || output.PlanDigest != planDigest || output.WindowID != windowID {
 		return output, contracts.Fail("conflict")
 	}
 	return output, nil
@@ -206,6 +206,43 @@ type windowRecordingCandidate struct {
 	Notices          []string
 }
 
+// Only the plan's envelope version may vary across an upgrade. Rehashing the
+// reconstructed plan proves the saved source, configuration and clock geometry.
+func resumeWindowPlan(prepared processing.ProcessingPlan, retained []catalog.ProcessingPlan) (processing.ProcessingPlan, error) {
+	for _, prior := range retained {
+		if prior.State == "active" && prior.PlanDigest == prepared.Digest {
+			return prepared, nil
+		}
+	}
+	active := false
+	for _, prior := range retained {
+		if prior.State != "active" {
+			continue
+		}
+		active = true
+		var saved struct {
+			Version string `json:"schema_version"`
+		}
+		if json.Unmarshal(prior.Plan, &saved) != nil || !contracts.SupportedDocumentVersion(saved.Version) {
+			continue
+		}
+		if candidate, matches := windowPlanEnvelope(prepared, saved.Version, prior.PlanDigest); matches {
+			return candidate, nil
+		}
+	}
+	if active {
+		return prepared, contracts.Fail("conflict")
+	}
+	return prepared, nil
+}
+
+func windowPlanEnvelope(plan processing.ProcessingPlan, version, expectedDigest string) (processing.ProcessingPlan, bool) {
+	plan.Version = version
+	digest, err := processing.DigestWindowPlan(plan)
+	plan.Digest = digest
+	return plan, err == nil && digest == expectedDigest
+}
+
 func (a *App) processWindowedRecording(ctx context.Context, claim catalog.Work, input recordingPayload, entry catalog.LibraryEntry, previous catalog.Recording) (any, error) {
 	candidate, e := a.buildWindowedRecordingCandidate(ctx, claim, input, entry, previous, nil)
 	if e != nil {
@@ -244,6 +281,34 @@ func (a *App) buildWindowedRecordingCandidate(ctx context.Context, claim catalog
 		return nil, e
 	}
 	defer windows.Close()
+	if reuseTranscript || input.Options.Diarization == "reuse" {
+		if previous.State != "ready" {
+			return nil, contracts.Fail("not_found")
+		}
+		if input.Options.Diarization == "reuse" {
+			e = compatibleWindowReuse(previous, windows.Plan)
+		} else {
+			e = compatibleWindowTranscriptReuse(previous, windows.Plan)
+		}
+		if e != nil {
+			return nil, e
+		}
+	}
+	retained, e := a.Catalog.ProcessingPlans(ctx, claim.ID)
+	if e != nil {
+		return nil, e
+	}
+	// A repair elects its plan before any checkpoint exists. Recognize an
+	// already-elected v1.5.0 plan even if its work has never been claimed.
+	if input.Repair != nil && len(retained) == 0 && windows.Plan.Digest != input.Repair.PlanDigest {
+		if candidate, matches := windowPlanEnvelope(windows.Plan, "1.5.0", input.Repair.PlanDigest); matches {
+			windows.Plan = candidate
+		}
+	}
+	windows.Plan, e = resumeWindowPlan(windows.Plan, retained)
+	if e != nil {
+		return nil, e
+	}
 	selected := map[string]bool{}
 	for _, w := range windows.Plan.Windows {
 		selected[w.ID] = true
@@ -263,19 +328,6 @@ func (a *App) buildWindowedRecordingCandidate(ctx context.Context, claim catalog
 	}
 	if selectedCount == 0 {
 		return nil, contracts.Fail("invalid_request")
-	}
-	if reuseTranscript || input.Options.Diarization == "reuse" {
-		if previous.State != "ready" {
-			return nil, contracts.Fail("not_found")
-		}
-		if input.Options.Diarization == "reuse" {
-			e = compatibleWindowReuse(previous, windows.Plan)
-		} else {
-			e = compatibleWindowTranscriptReuse(previous, windows.Plan)
-		}
-		if e != nil {
-			return nil, e
-		}
 	}
 	planRaw, e := json.Marshal(windows.Plan)
 	if e != nil {
@@ -314,7 +366,7 @@ func (a *App) buildWindowedRecordingCandidate(ctx context.Context, claim catalog
 		var checkpoint catalog.ProcessingWindowCheckpoint
 		if c, ok := ready[window.ID]; ok {
 			checkpoint = c
-			output, e = a.loadWindowCheckpoint(ctx, c, plan.PlanDigest, window.ID)
+			output, e = a.loadWindowCheckpoint(ctx, c, windows.Plan.Version, plan.PlanDigest, window.ID)
 			if e != nil {
 				return nil, e
 			}
@@ -323,7 +375,7 @@ func (a *App) buildWindowedRecordingCandidate(ctx context.Context, claim catalog
 			if err != nil {
 				return nil, err
 			}
-			output = processingWindowOutput{SchemaVersion: contracts.Version, Kind: "processing-window", Version: 1, PlanDigest: plan.PlanDigest, WindowID: window.ID, Recognition: processing.RecognitionResult{NoSpeech: true, Provenance: map[string]any{}}, Diarization: processing.DiarizationResult{NoSpeech: true, Provenance: map[string]any{}}, AudioProvenance: session.Provenance, AudioDiagnostics: flattenDiagnostics([]any{session.Diagnostics})}
+			output = processingWindowOutput{SchemaVersion: windows.Plan.Version, Kind: "processing-window", Version: 1, PlanDigest: plan.PlanDigest, WindowID: window.ID, Recognition: processing.RecognitionResult{NoSpeech: true, Provenance: map[string]any{}}, Diarization: processing.DiarizationResult{NoSpeech: true, Provenance: map[string]any{}}, AudioProvenance: session.Provenance, AudioDiagnostics: flattenDiagnostics([]any{session.Diagnostics})}
 			if input.Options.Diarization == "reuse" {
 				output.Diarization.NoSpeech = false
 				output.Diarization.Provenance = map[string]any{"mode": "reuse"}

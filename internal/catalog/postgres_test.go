@@ -38,6 +38,9 @@ func postgresStore(t *testing.T, id string) *Store {
 func TestPostgreSQLCatalogContract(t *testing.T) {
 	contractSuite(t, func(id string) *Store { return postgresStore(t, id) })
 }
+func TestPostgreSQLExtractionCheckpoints(t *testing.T) {
+	extractionCheckpointSuite(t, postgresStore(t, contracts.ID()))
+}
 func TestPostgreSQLIdentityDomains(t *testing.T) { identitySuite(t, postgresStore(t, contracts.ID())) }
 func TestPostgreSQLCurrentSpeakerSelection(t *testing.T) {
 	selectionSuite(t, postgresStore(t, contracts.ID()))

@@ -31,6 +31,7 @@ type Config struct {
 	MaxChunkBytes    int    `json:"max_chunk_bytes,omitempty"`
 	TimeoutMS        int    `json:"timeout_ms,omitempty"`
 	MaxResponseBytes int    `json:"max_response_bytes,omitempty"`
+	MaxCalls         int    `json:"max_calls,omitempty"`
 }
 type Chunk struct {
 	Index int   `json:"index"`
@@ -98,7 +99,13 @@ func Normalize(c Config) (Config, error) {
 	if c.MaxResponseBytes == 0 {
 		c.MaxResponseBytes = 524288
 	}
-	if c.ContractVersion != "1" || (c.Adapter != "cue-statement" && c.Adapter != "insonic-http") || c.WindowCues < 1 || c.WindowCues > 128 || c.OverlapCues < 0 || c.OverlapCues >= c.WindowCues || c.MaxChunkBytes < 1 || c.MaxChunkBytes > 1<<20 || c.TimeoutMS < 1 || c.TimeoutMS > 600000 || c.MaxResponseBytes < 1 || c.MaxResponseBytes > 1<<20 || !contracts.ValidTextLength(c.Model, 0, 256) {
+	if c.ContractVersion != "1" || (c.Adapter != "cue-statement" && c.Adapter != "insonic-http" && c.Adapter != OpenAIResponses) || c.WindowCues < 1 || c.WindowCues > 128 || c.OverlapCues < 0 || c.OverlapCues > 127 || c.MaxChunkBytes < 1 || c.MaxChunkBytes > 1<<20 || c.TimeoutMS < 1 || c.TimeoutMS > 600000 || c.MaxResponseBytes < 1 || c.MaxResponseBytes > 1<<20 || !contracts.ValidTextLength(c.Model, 0, 256) {
+		return c, contracts.Fail("invalid_request")
+	}
+	if c.Adapter == OpenAIResponses {
+		return normalizeOpenAI(c)
+	}
+	if c.MaxCalls != 0 || c.OverlapCues >= c.WindowCues {
 		return c, contracts.Fail("invalid_request")
 	}
 	if c.Adapter == "cue-statement" && (c.Endpoint != "" || c.CredentialID != "" || c.Model != "") {
@@ -289,6 +296,9 @@ func Extract(ctx context.Context, cues []Cue, c Config, adapter Adapter) (Result
 	out := Result{Assertions: []Assertion{}, Diagnostics: []Diagnostic{}}
 	if e != nil {
 		return out, e
+	}
+	if c.Adapter == OpenAIResponses {
+		return out, contracts.Fail("invalid_request")
 	}
 	chunks, e := Chunks(cues, c)
 	if e != nil {

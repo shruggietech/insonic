@@ -187,6 +187,7 @@ type Records struct {
 	Rosters               []RosterHeader               `json:"rosters,omitempty"`
 	RosterMembers         []RosterMember               `json:"roster_members,omitempty"`
 	Extractions           []Extraction                 `json:"extractions,omitempty"`
+	ExtractionCheckpoints []ExtractionChunkCheckpoint  `json:"extraction_checkpoints,omitempty"`
 	SavedQueries          []SavedQuery                 `json:"saved_queries,omitempty"`
 	Layouts               []GraphLayout                `json:"graph_layouts,omitempty"`
 	Pipelines             []Pipeline                   `json:"pipelines,omitempty"`

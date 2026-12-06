@@ -12,6 +12,23 @@ const catalog = loadSchemaCatalog();
 const { master, examples } = validateCatalog(catalog);
 const example = kind => structuredClone(catalog.contracts.find(item => item.schema.properties.kind.const === kind).schema.examples[0]);
 
+test('hosted extraction elects a model and credential within a bounded call budget', () => {
+  const validate = configuration => master({
+    ...example('runtime-request'),
+    operation: 'evidence.extract',
+    item_id: '22222222-2222-4222-8222-222222222222',
+    data: { expected_revision: 1, document_digest: 'a'.repeat(64), configuration },
+  });
+  const hosted = { adapter: 'openai-responses', model: 'response-model', credential_id: '33333333-3333-4333-8333-333333333333' };
+  assert.equal(validate(hosted), true, JSON.stringify(master.errors));
+  assert.equal(validate({ ...hosted, max_calls: 4096, max_chunk_bytes: 65536 }), true);
+  assert.equal(validate({ ...hosted, max_calls: 4097 }), false);
+  assert.equal(validate({ ...hosted, model: ' response-model ' }), false);
+  assert.equal(validate({ ...hosted, credential_id: undefined }), false);
+  assert.equal(validate({ adapter: 'cue-statement', max_calls: 1 }), false);
+  assert.equal(validate({ adapter: 'cue-statement' }), true);
+});
+
 test('window contracts retain explicit zero context and native word evidence', () => {
   const plan = example('processing-window-plan');
   plan.options.context_us = 0;
@@ -139,7 +156,7 @@ test('model catalog and compatibility contracts retain complete pinned bundle me
   manifest.compatibility.channels=[0];assert.equal(master(manifest),false);
   manifest.compatibility.channels=[1,1];assert.equal(master(manifest),false);
   manifest.compatibility.channels=[1];
-  const source={kind:'model-catalog',schema_version:'1.5.0',entries:[{selector:'release-1',manifest}]};
+  const source={kind:'model-catalog',schema_version:'1.6.0',entries:[{selector:'release-1',manifest}]};
   assert.equal(master(source),true);
   assert.equal(master({...source,entries:Array.from({length:129},()=>source.entries[0])}),false);
   const snapshot=example('catalog-snapshot');snapshot.catalog_schema=8;snapshot.records.model_aliases=[{id:'22222222-2222-4222-8222-222222222222',name:'speech',revision:1,state:'deleted',target:{kind:'base',id:'33333333-3333-4333-8333-333333333333',operation:'transcription'}}];
@@ -150,7 +167,7 @@ test('model catalog and compatibility contracts retain complete pinned bundle me
 test('work model summaries distinguish operation-neutral acquisition from missing consumer selections',()=>{
   const id='33333333-3333-4333-8333-333333333333';
   const resolution={reference:'base:'+id,target:{kind:'base',id,operation:''},manifest_digest:'a'.repeat(64),upstream_revision:'immutable-1',state:'registered',compatible:true,diagnostics:[]};
-  const response=selection=>({kind:'runtime-response',schema_version:'1.5.0',result:{model_selections:[selection]}});
+  const response=selection=>({kind:'runtime-response',schema_version:'1.6.0',result:{model_selections:[selection]}});
   assert.equal(master(response(resolution)),true,'explicit acquisition does not elect an inference operation');
   for(const change of [{target:{kind:'speaker',id,operation:''}},{target:{kind:'base',id,operation:'invented'}},{target:{kind:'base',id,operation:'',adapter:'faster-whisper'}},{state:'missing'},{manifest_digest:''}])
     assert.equal(master(response({...resolution,...change})),false,'neutral acquisition cannot weaken execution or immutable identity');
@@ -232,7 +249,7 @@ test('release master rejects unknown kinds, version drift and undeclared core fi
   const value = example('import-manifest');
   value.kind = 'unregistered'; assert.equal(master(value), false);
   value.kind = 'import-manifest'; value.schema_version = '0.0.1'; assert.equal(master(value), false);
-  value.schema_version = '1.5.0'; value.unrecognised_core_field = true; assert.equal(master(value), false);
+  value.schema_version = '1.6.0'; value.unrecognised_core_field = true; assert.equal(master(value), false);
 });
 
 test('an import cannot silently supply both a timestamp and a date at either scope', () => {
@@ -334,7 +351,7 @@ test('published reference derives field descriptions and complete examples from 
   const contract = catalog.contracts.find(item => item.schema.properties.kind.const === 'import-manifest');
   assert.ok(reference.includes(contract.schema.properties.items.description));
   assert.ok(reference.includes(JSON.stringify(contract.schema.examples[0], null, 2)));
-  assert.ok(reference.includes('/schemas/v1.5.0/master.schema.json'));
+  assert.ok(reference.includes('/schemas/v1.6.0/master.schema.json'));
 });
 
 test('published reference explains alternative backend and query fields, typed parameters and shared timestamps', () => {
