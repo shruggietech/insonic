@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The format follows 
 
 ## [Unreleased]
 
+### Added
+
+- Select passages in desktop Find and use them as the sources for Ask.
+
 ## [1.7.0] - 2026-12-06
 
 ### Added

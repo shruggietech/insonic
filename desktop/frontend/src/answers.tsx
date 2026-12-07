@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Client, RuntimeError, type Obj } from './client';
 import { Actions, Area, Button, Card, Check, Select } from './components';
+import type { AskPassage } from './find';
 import { uuid } from './forms';
 import { PlaybackPlayer, usePlayback } from './playback';
 import type { Run } from './screens';
@@ -68,7 +69,12 @@ function configured(provider?: Provider): provider is Provider {
   return Boolean(provider?.enabled && provider.model && ['local', 'hosted'].includes(provider.route));
 }
 
-export function Answers({ client, run }: { client: Client; run: Run }) {
+export function Answers({ client, run, passages, onClear }: {
+  client: Client;
+  run: Run;
+  passages: AskPassage[];
+  onClear: () => void;
+}) {
   const [question, setQuestion] = useState('');
   const [includeBiography, setIncludeBiography] = useState(false);
   const [savedProvider, setSavedProvider] = useState<Provider>();
@@ -224,7 +230,17 @@ export function Answers({ client, run }: { client: Client; run: Run }) {
   function ask() {
     if (!question.trim() || !configured(provider) || workActive) return;
     admit('answers.request', '', {
-      request: { version: '1.7.0', question: question.trim() },
+      request: {
+        version: '1.7.0', question: question.trim(),
+        ...(passages.length ? {
+          filters: {
+            media_ids: [...new Set(passages.map(passage => passage.mediaID))],
+            entity_ids: passages.map(passage => passage.entityID),
+          },
+          budget: { neighbor_cues: 0 },
+          traversal: { direction: 'both', max_depth: 1, relationship_types: ['contains-cue'] },
+        } : {}),
+      },
       ...(includeBiography ? { use_saved_biography: true } : {}),
       ...(selectedPipeline ? { pipeline_id: selectedPipeline.id, pipeline_revision: selectedPipeline.revision } : { configuration: { provider } }),
     });
@@ -260,6 +276,11 @@ export function Answers({ client, run }: { client: Client; run: Run }) {
   return <>
     <Card heading="Ask your library">
       <form onSubmit={event => { event.preventDefault(); ask(); }}>
+        {passages.length > 0 && <>
+          <p>Using {passages.length} selected {passages.length === 1 ? 'passage' : 'passages'}</p>
+          <ul>{passages.map(passage => <li key={passage.entityID}>{passage.label}</li>)}</ul>
+          <Button variant="secondary" disabled={busy || workActive} onClick={onClear}>Clear selection</Button>
+        </>}
         <Area label="Question" value={question} onChange={setQuestion} />
         <Check label="Use saved speaker biographies in this answer" value={includeBiography} onChange={setIncludeBiography} disabled={busy || workActive} />
         <Select label="Answer provider" value={pipelineID} onChange={setPipelineID} disabled={busy} options={[

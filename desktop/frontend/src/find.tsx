@@ -7,6 +7,7 @@ import { CatalogChoice, type Run } from './screens';
 
 type Filters = { text?: string; speaker_ids?: string[] };
 type Results = { filters: Filters; items: Obj[]; total: number; next_cursor?: string };
+export type AskPassage = { entityID: string; mediaID: string; label: string };
 
 function timestamp(seconds: number) {
   const whole = Math.floor(seconds);
@@ -14,7 +15,14 @@ function timestamp(seconds: number) {
   return `${minutes}:${String(whole % 60).padStart(2, '0')}`;
 }
 
-export function Find({ client, run }: { client: Client; run: Run }) {
+export function Find({ client, run, passages, onTogglePassage, onAsk, onClear }: {
+  client: Client;
+  run: Run;
+  passages: AskPassage[];
+  onTogglePassage: (passage: AskPassage) => void;
+  onAsk: () => void;
+  onClear: () => void;
+}) {
   const [phrase, setPhrase] = useState('');
   const [speaker, setSpeaker] = useState('');
   const [results, setResults] = useState<Results>();
@@ -77,19 +85,37 @@ export function Find({ client, run }: { client: Client; run: Run }) {
       <Button type="submit" disabled={busy || (!phrase.trim() && !speaker)}>Search passages</Button>
     </form>
     {busy && <p role="status">Searching the library…</p>}
+    {passages.length > 0 && <>
+      <p role="status">{passages.length} {passages.length === 1 ? 'passage' : 'passages'} selected</p>
+      <Actions>
+        <Button onClick={onAsk}>Ask from selected passages</Button>
+        <Button variant="secondary" onClick={onClear}>Clear selection</Button>
+      </Actions>
+    </>}
     {results?.items.length ? <Table caption="Matching passages" heads={['Recording', 'Speaker', 'Passage', 'Time', 'Action']}>
       {results.items.map(row => {
         const timed = typeof row.seek_seconds === 'number' && Number.isFinite(row.seek_seconds);
         const canPlay = timed && row.media_revision > 0 && row.recording_revision > 0 && row.document_digest;
+        const title = row.media_title || 'Recording';
+        const time = timed ? timestamp(row.seek_seconds) : 'Untimed';
+        const passage = row.kind === 'cue' && row.recording_revision > 0 && row.media_id && row.document_digest && row.cue_id
+          ? { entityID: `cue:${row.media_id}:${row.document_digest}:${row.cue_id}`, mediaID: row.media_id, label: `${title} · ${time}` }
+          : undefined;
+        const selected = passage ? passages.some(item => item.entityID === passage.entityID) : false;
         return <tr key={row.id}>
-          <td>{row.media_title || 'Recording'}</td>
+          <td>{title}</td>
           <td>{row.speaker_names?.join(', ') || 'Unknown'}</td>
           <td>{row.text || row.label}</td>
-          <td>{timed ? timestamp(row.seek_seconds) : 'Untimed'}</td>
-          <td>{canPlay && <Button onClick={() => {
-            setPlaying(row);
-            run(() => play(row));
-          }}>Play passage</Button>}</td>
+          <td>{time}</td>
+          <td><Actions>
+            {canPlay && <Button onClick={() => {
+              setPlaying(row);
+              run(() => play(row));
+            }}>Play passage</Button>}
+            {passage && <Button variant={selected ? 'primary' : 'secondary'} aria-pressed={selected}
+              aria-label={`Select for Ask from ${passage.label}`}
+              onClick={() => onTogglePassage(passage)}>Select for Ask</Button>}
+          </Actions></td>
         </tr>;
       })}
     </Table> : results && <p>No matching passages.</p>}
