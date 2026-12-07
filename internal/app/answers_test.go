@@ -2,10 +2,14 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/shruggietech/insonic/internal/answers"
@@ -150,6 +154,64 @@ func TestAnswerAggregateBudgetAndUnmatchedContinuation(t *testing.T) {
 	out, err = a.prepareAnswer(context.Background(), r)
 	if err != nil || out.Package.State != "partial" || out.Package.Usage.Rows > 1 {
 		t.Fatal("thin identity scan escaped budget", out, err)
+	}
+}
+
+func TestAnswerResolvesSelectedCueBeyondCatalogScanPrefix(t *testing.T) {
+	a := configuredApp(t)
+	a.Workspace.Config.Profiles.Graph.Adapter = "unavailable"
+	fixture, err := os.ReadFile("../subtitles/testdata/source.cueson.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(fixture))
+	decoder.UseNumber()
+	if err := decoder.Decode(&document); err != nil {
+		t.Fatal(err)
+	}
+	const count = 1200
+	prototype := document["cues"].([]any)[0].(map[string]any)
+	cues := make([]map[string]any, count)
+	for i := range cues {
+		cue := maps.Clone(prototype)
+		cue["id"] = fmt.Sprintf("cue-%06d", i)
+		cue["ordinal"], cue["source_order"] = i, i
+		cues[i] = cue
+	}
+	document["cues"] = cues
+	document["document"].(map[string]any)["cue_count"] = count
+	document["stats"].(map[string]any)["cue_count"] = count
+	doc, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := desktopMedia(t, a, false)
+	recording := desktopRecording(t, a, entry, 0, doc)
+	late := fmt.Sprintf("cue-%06d", count-1)
+	exact := "cue:" + entry.ID + ":" + recording.DocumentDigest + ":" + late
+	stale := "cue:" + entry.ID + ":" + strings.Repeat("0", 64) + ":" + late
+	neighbor := 0
+	result, err := a.prepareAnswer(context.Background(), answers.Request{
+		Version: contracts.Version, Question: "What does the selected passage say?",
+		Filters:   answers.Filters{MediaIDs: []string{entry.ID}, EntityIDs: []string{exact, stale}},
+		Budget:    answers.Budget{NeighborCues: &neighbor},
+		Traversal: &contracts.QueryTraversal{Direction: "both", MaxDepth: 1, RelationshipTypes: []string{"contains-cue"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pack := result.Package
+	if len(pack.Items) != 1 || pack.Items[0].ID != exact || pack.Items[0].Reference.CueID != late {
+		t.Fatalf("exact late cue was not retained: items=%d diagnostics=%v", len(pack.Items), pack.Diagnostics)
+	}
+	if pack.Next != "" || slices.Contains(pack.Diagnostics, "catalog_scan_incomplete") {
+		t.Fatalf("exact cue selection required broad continuation: %v", pack.Diagnostics)
+	}
+	if !slices.ContainsFunc(pack.Exclusions, func(exclusion answers.Exclusion) bool {
+		return exclusion.EvidenceID == stale && exclusion.Reason == "stale-or-missing-catalog-cue"
+	}) {
+		t.Fatal("stale document selection was not diagnosed")
 	}
 }
 

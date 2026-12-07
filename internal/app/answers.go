@@ -274,30 +274,64 @@ func (a *App) prepareAnswer(parent context.Context, request answers.Request) (ou
 		}
 		return page, true
 	}
-	cursor := continuation.Cursor
-	catalogDone := false
-	for ctx.Err() == nil && len(p.Items) < r.Budget.Items {
-		page, ok := read(catalog.AnswerPageRequest{Cursor: cursor, Limit: min(32, r.Budget.Items-len(p.Items))})
-		if !ok {
+	type cueSeed struct{ entityID, recordingID, documentDigest, cueID string }
+	exactCues := make([]cueSeed, 0, len(r.Filters.EntityIDs))
+	for _, id := range r.Filters.EntityIDs {
+		parts := strings.SplitN(id, ":", 4)
+		if len(parts) != 4 || parts[0] != "cue" || !contracts.ValidID(parts[1]) || !answers.ValidDigest(parts[2]) || parts[3] == "" {
+			exactCues = nil
 			break
 		}
-		for _, item := range page.Items {
-			add(item, answers.Path{Kind: "catalog-filter", Nodes: []string{item.ID}}, false)
-		}
-		cursor = page.Next
-		if page.LimitReason != "" {
-			break
-		}
-		if cursor == "" {
-			catalogDone = true
-			break
-		}
+		exactCues = append(exactCues, cueSeed{id, parts[1], parts[2], parts[3]})
 	}
-	if !catalogDone {
-		answerDiagnostic(&p, "catalog_scan_incomplete")
-		if cursor != "" {
-			raw, _ := json.Marshal(answerContinuation{Epoch: epoch.Digest, Request: answerRequestDigest(r), Cursor: cursor})
-			p.Next = base64.RawURLEncoding.EncodeToString(raw)
+	// Exact cue selections can be found independently of their position in a
+	// recording. Existing catalog continuations still follow the paged scan.
+	if len(exactCues) > 0 && r.Cursor == "" {
+		for _, seed := range exactCues {
+			if len(r.Filters.MediaIDs) > 0 && !slices.Contains(r.Filters.MediaIDs, seed.recordingID) {
+				continue
+			}
+			if len(p.Items) >= r.Budget.Items {
+				answerDiagnostic(&p, "evidence_item_budget")
+				break
+			}
+			page, ok := read(catalog.AnswerPageRequest{RecordingID: seed.recordingID, CueID: seed.cueID, Limit: 2})
+			if !ok || page.LimitReason != "" {
+				break
+			}
+			if len(page.Items) != 1 || page.Items[0].Reference.DocumentDigest != seed.documentDigest || page.Items[0].ID != seed.entityID {
+				p.Exclusions = append(p.Exclusions, answers.Exclusion{EvidenceID: seed.entityID, Reason: "stale-or-missing-catalog-cue"})
+				answerDiagnostic(&p, "catalog_cue_unavailable")
+				continue
+			}
+			add(page.Items[0], answers.Path{Kind: "catalog-filter", Nodes: []string{seed.entityID}}, false)
+		}
+	} else {
+		cursor := continuation.Cursor
+		catalogDone := false
+		for ctx.Err() == nil && len(p.Items) < r.Budget.Items {
+			page, ok := read(catalog.AnswerPageRequest{Cursor: cursor, Limit: min(32, r.Budget.Items-len(p.Items))})
+			if !ok {
+				break
+			}
+			for _, item := range page.Items {
+				add(item, answers.Path{Kind: "catalog-filter", Nodes: []string{item.ID}}, false)
+			}
+			cursor = page.Next
+			if page.LimitReason != "" {
+				break
+			}
+			if cursor == "" {
+				catalogDone = true
+				break
+			}
+		}
+		if !catalogDone {
+			answerDiagnostic(&p, "catalog_scan_incomplete")
+			if cursor != "" {
+				raw, _ := json.Marshal(answerContinuation{Epoch: epoch.Digest, Request: answerRequestDigest(r), Cursor: cursor})
+				p.Next = base64.RawURLEncoding.EncodeToString(raw)
+			}
 		}
 	}
 	seeds := slices.Clone(p.Items)

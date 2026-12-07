@@ -6,7 +6,8 @@ All notable changes to this project will be documented here. The format follows 
 
 ### Added
 
-- Select passages in desktop Find and use them as the sources for Ask.
+- Select passages in desktop Find and use them as the sources for Ask,
+  including passages late in long recordings.
 
 ## [1.7.0] - 2026-12-06
 

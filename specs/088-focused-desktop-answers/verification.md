@@ -29,10 +29,16 @@ tools decoded audio at both citation positions.
 The mounted desktop regression selected two cues across separate Find
 searches, reached Ask, and asserted exact media IDs, document-scoped cue
 IDs and only the intended traversal. Clearing the selection restored the
-normal answer request. The existing playback tests continued to cover
-two independent answer citations. Repository integrity and schema checks,
+normal answer request. The native Windows candidate opened both cited
+recordings from its real local answer. The companion decoder independently
+confirmed audio at both citation offsets. Repository integrity and schema checks,
 227 maintainer tests, checks of all TypeScript types and 119 frontend tests
 passed. The Windows desktop candidate built with the new frontend.
+
+The final review identified a bounded scan that could miss a selected cue
+late in a recording. The runtime now looks up each exact current cue within
+the ordinary retrieval budgets. A 1,200-cue SQLite regression retained the
+last cue and excluded a selection with an obsolete document digest.
 
 The private run used only local recordings, a filesystem profile and
 loopback inference. It did not involve the live S4 archive or backup.
