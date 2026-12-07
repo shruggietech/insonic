@@ -14,10 +14,11 @@ import (
 )
 
 type SpeakerWorkflowInput struct {
-	Configuration    *pipeline.SpeakerWorkflow          `json:"configuration,omitempty"`
-	Training         *voicemodels.TrainingConfiguration `json:"training,omitempty"`
-	PipelineID       string                             `json:"pipeline_id,omitempty"`
-	PipelineRevision int64                              `json:"pipeline_revision,omitempty"`
+	UseSavedBiography bool                               `json:"use_saved_biography,omitempty"`
+	Configuration     *pipeline.SpeakerWorkflow          `json:"configuration,omitempty"`
+	Training          *voicemodels.TrainingConfiguration `json:"training,omitempty"`
+	PipelineID        string                             `json:"pipeline_id,omitempty"`
+	PipelineRevision  int64                              `json:"pipeline_revision,omitempty"`
 }
 type speakerWorkflowPayload struct {
 	RecordingID       string                   `json:"recording_id"`
@@ -113,6 +114,12 @@ func (a *App) requestSpeakerWorkflow(ctx context.Context, req contracts.Request)
 	}
 	p := speakerWorkflowPayload{RecordingID: req.ItemID, RequestDigest: digest, Configuration: c, ProfileRevisions: map[string]int64{}, PipelineID: in.PipelineID, PipelineRevision: in.PipelineRevision}
 	p.Discovery = discoveryPayload{RecordingID: req.ItemID, SourceEpoch: f.SourceEpoch, MaxCues: c.Limits.MaxCues, ExpectedRevision: f.ExpectedRevision, RequestDigest: digest, Configuration: c.Provider, Limits: c.Limits, Policy: c.Policy}
+	if in.UseSavedBiography {
+		p.Discovery.SavedBiography, e = a.freezeSavedBiography(ctx, discoveryBiographySpeakers(f.Context))
+		if e != nil {
+			return empty, e
+		}
+	}
 	if c.Enroll {
 		raw, _ := json.Marshal(in.Training)
 		if voicemodels.ValidateTrainingConfiguration(raw) != nil {

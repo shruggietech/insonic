@@ -309,6 +309,12 @@ func (s *Store) checkpointWork(ctx context.Context, claim Work, phase, state str
 		}
 		w.Phase = phase
 		w.State = state
+		if w.Kind == biographyResearchWorkKind {
+			result, e = keepBiographyCalls(w, result)
+			if e != nil {
+				return e
+			}
+		}
 		w.Result = result
 		w.LeaseUntil = 0
 		if state == "running" {
@@ -392,7 +398,14 @@ func (s *Store) transitionWork(ctx context.Context, op, id string, retry bool) (
 				}
 			}
 			w.State = "pending"
-			if w.Kind != "speakers.run" {
+			switch w.Kind {
+			case biographyResearchWorkKind:
+				w.Result, e = keepBiographyCalls(w, json.RawMessage(`null`))
+				if e != nil {
+					return e
+				}
+			case "speakers.run":
+			default:
 				w.Result = json.RawMessage(`null`)
 			}
 			w.Error = ""

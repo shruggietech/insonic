@@ -54,6 +54,9 @@ func TestPostgreSQLSpeakerBiographies(t *testing.T) {
 	}
 	speakerBiographySuite(t, store)
 }
+func TestPostgreSQLSpeakerBiographyResearch(t *testing.T) {
+	speakerBiographyResearchSuite(t, postgresStore(t, contracts.ID()))
+}
 func TestPostgreSQLIdentityDomains(t *testing.T) { identitySuite(t, postgresStore(t, contracts.ID())) }
 func TestPostgreSQLCurrentSpeakerSelection(t *testing.T) {
 	selectionSuite(t, postgresStore(t, contracts.ID()))

@@ -238,6 +238,7 @@
         "internal/catalog/review_test.go",
         "internal/catalog/security_test.go",
         "internal/catalog/selection_epoch_test.go",
+        "internal/catalog/speaker_biography_research_test.go",
         "internal/catalog/speaker_models_test.go",
         "internal/catalog/speaker_workflow_test.go",
         "internal/catalog/work_test.go",
@@ -571,6 +572,18 @@
         "internal/app/speaker_discovery_test.go",
         "internal/catalog/speaker_discovery_acoustic_test.go",
         "internal/catalog/speaker_discovery_test.go"
+      ]
+    },
+    {
+      "id": "speaker-biography-research",
+      "disposition": "new-bounded-product-contract",
+      "origin": "one elected research job",
+      "parent": "earlier caller cancellation or elected job and speaker limits",
+      "effective": "600s default and 1200s maximum per worker run; 120s default and 600s maximum per speaker attempt; 30s default provider request deadline; durable provider request slots survive failure and retry",
+      "files": [
+        "internal/app/biography_research.go",
+        "internal/biography/research.go",
+        "internal/biography/research_openai.go"
       ]
     },
     {

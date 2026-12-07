@@ -61,7 +61,7 @@ func TestAnswerSynthesisRepairAndUnverifiable(t *testing.T) {
 			raw, _ := json.Marshal(e)
 			return assistance.Generated{Raw: raw, ObservedRoute: "local"}, nil
 		}
-		result, err := a.synthesizeAnswer(context.Background(), p, c, nil)
+		result, err := a.synthesizeAnswer(context.Background(), p, c, nil, nil)
 		if err != nil || calls != 2 || len(result.Attempts) != 2 {
 			t.Fatal(calls, result, err)
 		}
@@ -80,20 +80,20 @@ func TestAnswerSynthesisNoRerouteAndSourceFence(t *testing.T) {
 		calls++
 		return assistance.Generated{}, contracts.Condition("unavailable", "provider_auth")
 	}
-	if _, err := a.synthesizeAnswer(context.Background(), p, c, nil); err == nil || calls != 1 {
+	if _, err := a.synthesizeAnswer(context.Background(), p, c, nil, nil); err == nil || calls != 1 {
 		t.Fatal("transport failure repaired or ignored", calls, err)
 	}
 	a.AnswerFixture = func(ctx context.Context, in assistance.Request, c assistance.Config) (assistance.Generated, error) {
 		calls++
 		return assistance.Generated{Raw: []byte("{}"), ObservedRoute: "hosted"}, nil
 	}
-	if _, err := a.synthesizeAnswer(context.Background(), p, c, nil); err == nil {
+	if _, err := a.synthesizeAnswer(context.Background(), p, c, nil, nil); err == nil {
 		t.Fatal("changed route accepted")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	calls = 0
-	if _, err := a.synthesizeAnswer(ctx, p, c, nil); err == nil || calls != 0 {
+	if _, err := a.synthesizeAnswer(ctx, p, c, nil, nil); err == nil || calls != 0 {
 		t.Fatal("cancelled inference", calls, err)
 	}
 }
@@ -136,7 +136,7 @@ func TestOllamaAnswerSynthesisUsesCatalogCitationAuthority(t *testing.T) {
 				})
 				return assistance.Generated{Raw: raw, ObservedRoute: "local"}, err
 			}
-			out, err := a.synthesizeAnswer(context.Background(), p, c, nil)
+			out, err := a.synthesizeAnswer(context.Background(), p, c, nil, nil)
 			if err != nil || calls != 2 || len(out.Attempts) != 2 || out.Attempts[0].Reason != "citation_authority" || out.Attempts[1].Outcome != "validated" {
 				t.Fatal("unexpected native validation", calls, out.Attempts, err)
 			}
@@ -160,7 +160,7 @@ func TestOllamaAnswerSynthesisUsesCatalogCitationAuthority(t *testing.T) {
 		raw, err := json.Marshal(envelope)
 		return assistance.Generated{Raw: raw, ObservedRoute: "local"}, err
 	}
-	out, err := a.synthesizeAnswer(context.Background(), p, c, nil)
+	out, err := a.synthesizeAnswer(context.Background(), p, c, nil, nil)
 	if err != nil || out.Provider != p.Request.Provider || len(out.Attempts) != 1 || out.Attempts[0].Outcome != "validated" {
 		t.Fatal("frozen older election failed", out.Attempts, err)
 	}
@@ -220,7 +220,7 @@ func TestAnswerSynthesisTypedRepairGuidance(t *testing.T) {
 				}
 				return assistance.Generated{Raw: raw, ObservedRoute: "local"}, nil
 			}
-			out, err := a.synthesizeAnswer(context.Background(), p, c, nil)
+			out, err := a.synthesizeAnswer(context.Background(), p, c, nil, nil)
 			if err != nil || calls != 2 || out.Answer.State != "partial" {
 				t.Fatal(calls, out, err)
 			}

@@ -407,6 +407,9 @@ def qualify(invoke, supplied, workspace, version, help_pages, *, executable=None
                     write('input.json', value)
             elif name in ['speakers biography-import', 'speakers biography']:
                 replacements['SPEAKER_UUID'] = ids['SPEAKER_UUID']
+            elif name in ['speakers biography-plan', 'speakers biography-research']:
+                value['speaker_ids'] = [ids['SPEAKER_UUID']]
+                write('input.json', value)
             elif name in ['query run', 'query explain', 'query validate']:
                 write('input.json', {'definition': {'mode': 'normalized', 'operation': 'media-list'}})
             elif name == 'setup save':
@@ -521,6 +524,9 @@ def qualify(invoke, supplied, workspace, version, help_pages, *, executable=None
                 fields = ('speaker_id', 'revision', 'source_namespace', 'source_id', 'biography')
                 if any(result[key] != saved_biography[key] for key in fields):
                     raise ValueError('Actual biography read example lost saved accepted values')
+            if name in ['speakers biography-plan', 'speakers biography-research']:
+                if result['mode'] != 'saved-only' or result['subjects'] or result.get('work_id') or result['items'][0]['speaker_id'] != ids['SPEAKER_UUID']:
+                    raise ValueError('Saved-only biography example changed its bounded local election')
             if name == 'artifacts materialize' and not error:
                 if Path(result['path']).read_bytes() != textfile.read_bytes():
                     raise ValueError('Actual artifact materialize example returned different bytes')

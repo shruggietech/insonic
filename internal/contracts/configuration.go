@@ -7,7 +7,7 @@ func ConfigurationOperation(operation string) bool {
 	case "import-presets.create", "import-presets.list", "import-presets.show", "import-presets.update", "import-presets.delete",
 		"pipelines.list", "pipelines.show", "pipelines.set", "pipelines.inspect",
 		"speakers.list", "speakers.show", "speakers.set", "speakers.aliases", "speakers.select", "speakers.diagnostics",
-		"speakers.biography", "speakers.biography-import",
+		"speakers.biography", "speakers.biography-import", "speakers.biography-policy", "speakers.biography-plan", "speakers.biography-research",
 		"terms.list", "terms.show", "terms.set", "terms.compile":
 		return true
 	}
@@ -29,6 +29,10 @@ func ConfigurationRequestValid(req Request) bool {
 		return req.ItemID == ""
 	case "terms.compile":
 		return req.ItemID == ""
+	case "speakers.biography-policy":
+		return req.ItemID == "" || ValidID(req.ItemID)
+	case "speakers.biography-plan", "speakers.biography-research":
+		return req.ItemID == "" && len(req.Data) > 0
 	case "pipelines.show", "speakers.show", "terms.show":
 		return ValidID(req.ItemID) && len(req.Data) == 0
 	case "pipelines.set", "speakers.set", "speakers.biography-import", "terms.set":

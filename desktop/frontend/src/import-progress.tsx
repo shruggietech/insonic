@@ -13,7 +13,7 @@ const importStates: Record<string, string> = {
 export function ImportProgress({ client, workID, openRecording, openJob }: {
   client: Client; workID: string; openRecording: (id: string) => void; openJob?: (id: string) => void;
 }) {
-  const [state, setState] = useState<{ work: Obj; items?: Obj[]; jobs?: Obj[] }>();
+  const [state, setState] = useState<{ work: Obj; items?: Obj[]; jobs?: Obj[]; biographyWork?: string; biographyState?: string }>();
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
 
@@ -33,7 +33,7 @@ export function ImportProgress({ client, workID, openRecording, openJob }: {
           const ids = [...new Set<string>(items.flatMap(item => item.queued_job_ids ?? []))];
           const jobs = await Promise.all(ids.map(id => client.call('work.show', id, undefined, owned.signal)));
           if (owned.signal.aborted) return;
-          setState({ work, items, jobs });
+          setState({ work, items, jobs, biographyWork: page.biography_work_id, biographyState: page.biography_state });
           pending = jobs.some(job => !complete(job.state));
         }
         setError('');
@@ -58,7 +58,9 @@ export function ImportProgress({ client, workID, openRecording, openJob }: {
     <Actions>
       <Button variant="secondary" onClick={() => setRefresh(value => value + 1)}>Refresh import status</Button>
       {openJob && <Button variant="secondary" onClick={() => openJob(workID)}>Open import job</Button>}
+      {openJob && state?.biographyWork && <Button variant="secondary" onClick={() => openJob(state.biographyWork!)}>Open biography research job</Button>}
     </Actions>
+    {state?.biographyState && <p>Biography follow-up {readable(state.biographyState)}</p>}
     {!!state?.items?.length && <Table caption="Import outcomes" heads={['Item', 'Library result', 'Original', 'Processing', 'Action']}>
       {state.items.map(item => <tr key={item.ordinal}>
         <td>Recording {item.ordinal + 1}</td>

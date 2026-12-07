@@ -97,6 +97,9 @@ func (a *App) decodeGroundedAnswer(ctx context.Context, id, digest string, size 
 	if p.Observation.SourceEpoch != out.SourceEpoch || !reflect.DeepEqual(p.Request.Provider, out.Provider) || answers.ValidateSynthesis(out.Answer, p) != nil {
 		return out, contracts.Fail("conflict")
 	}
+	if out.SavedBiography != nil && !biographyScopeMatches(out.SavedBiography, answers.VisibleBiographySpeakers(p)) {
+		return out, contracts.Fail("conflict")
+	}
 	return out, nil
 }
 func (a *App) inspectGroundedAnswer(parent context.Context, id string) (out groundedAnswerView, err error) {

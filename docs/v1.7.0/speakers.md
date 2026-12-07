@@ -40,6 +40,38 @@ Configured model-generated assignments can be applied automatically when their c
 
 Select a person in the desktop Speakers screen to read their saved biography. It keeps the supplied names, aliases, summary, roles, and facts with their source references and authority. Read the saved sources for any excerpts retained with an entry. Biography names and facts provide background about the person. Recording assignments still come from the recording's speaker evidence and mappings.
 
+### Optional public-source research
+
+Ordinary imports default to **Off**. In the desktop Speakers screen, open **Workspace biography policy** to select the mode, name a model, and enter the ID of an existing workspace credential. The Library recording view exposes a per-recording mode override and a research action for its declared roster. In Speakers, select people in the table for batch research, or open one speaker to research them individually.
+
+| Mode | Effect |
+| --- | --- |
+| Off | Starts no research. |
+| Saved only | Reports saved and missing biographies using the local catalog. |
+| Research missing or stale | Elects people with no saved biography or one beyond the configured freshness window. The default window is 180 days. |
+| Refresh now | Elects a fresh research attempt for the selected people. This is a one-time action. |
+
+An enabled import policy can queue one bounded follow-up job over the declared rosters of the recordings it admitted or replaced. The result identifies that job if queued. An undeclared or empty roster contributes no people. A recording override takes precedence over the workspace mode. Import and research have separate results.
+
+The elected OpenAI Responses route receives the selected person's name and public source context. Research uses live web search followed by a separate fetch of public HTTPS pages and structured extraction. Each new fact carries short source excerpts with dates and source identity. Refresh adds evidence alongside accepted content in adopted or operator-edited biographies. A failed person leaves the previous biography readable. Other people can complete independently.
+
+Preview the selected people, model and limits before invoking research. Defaults allow three provider requests per speaker attempt and 12 across a whole job including retries. There are up to two web searches and three accepted public pages per speaker attempt, with separate attempt, byte and deadline limits. Failed calls use their reserved request slots. Retry skips completed speakers and can resume unfinished speakers while the original job has enough slots. Use a new explicit refresh for a new budget.
+
+```powershell
+insonic speakers biography-policy --json
+insonic speakers biography-policy --input workspace-biography-policy.json --json
+insonic speakers biography-policy RECORDING_UUID --input recording-biography-policy.json --json
+insonic speakers biography-plan --input biography-selection.json --json
+insonic speakers biography-research --input biography-selection.json --json
+insonic work show WORK_UUID --json
+```
+
+A selection file can contain `{"speaker_ids":["SPEAKER_UUID"],"mode":"refresh"}` or `{"recording_id":"RECORDING_UUID"}` to use the declared roster with the effective policy. An optional `expected_plan` from the preview requires the selection and limits to still match. Contextual CLI help describes the policy, selection and limit fields. A recording policy save uses its own observed `expected_revision` and a `mode` of `inherit`, `off`, `saved-only` or `missing-or-stale`.
+
+Discovery and answers each have a separate **Use saved biographies** control. The corresponding CLI requests accept `use_saved_biography`. This reads a bounded selection of related saved entries and performs no research or public fetch. An elected discovery or answer provider still receives its ordinary input and the chosen background. Discovery continues to require exact cue evidence for observations, and an answer's playable citations continue to refer to recording sources. Biography background is displayed with its saved revision and sources.
+
+### Read or import a saved biography
+
 Use a native speaker UUID from `speakers list` to read the saved content or import a prepared biography for that person.
 
 ```sh

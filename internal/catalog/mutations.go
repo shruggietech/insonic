@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"math"
+	"strings"
 )
 
 func hash(data []byte) string { h := sha256.Sum256(data); return hex.EncodeToString(h[:]) }
@@ -101,7 +102,8 @@ func (s *Store) Commit(ctx context.Context, m Mutation) (Receipt, error) {
 			sp.State = "active"
 		}
 		for _, setting := range m.Settings {
-			if setting.Name == importPresetSetting || setting.Name == "" || len(setting.Name) > 256 || !nonsecret(setting.Value) {
+			if setting.Name == importPresetSetting || strings.HasPrefix(setting.Name, biographyResearchSettingPrefix) ||
+				setting.Name == "" || len(setting.Name) > 256 || !nonsecret(setting.Value) {
 				return contracts.Fail("invalid_request")
 			}
 			value, e := canonical(setting.Value)

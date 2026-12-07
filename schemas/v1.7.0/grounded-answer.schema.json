@@ -62,6 +62,7 @@
         }
       ]
     },
+    "saved_biography_context": { "$ref": "common.schema.json#/$defs/speakerBiographyContext", "description": "Optional saved background with provenance separate from recording citations." },
     "provider": {
       "$ref": "answer-evidence.schema.json#/$defs/provider",
       "description": "Nonsecret frozen provider identity without endpoints or credentials."
@@ -154,6 +155,7 @@
       "additionalProperties": false,
       "description": "Durable grounded answer request. Exactly one explicit configuration or saved pipeline may be elected; omission uses saved assistance configuration.",
       "properties": {
+        "use_saved_biography": { "type": "boolean", "description": "Include saved biography context for speakers in the selected recording evidence. Defaults to false." },
         "request": {
           "$ref": "answer-evidence.schema.json#/$defs/request",
           "description": "Question, current evidence scope and budgets. Provider metadata is derived by the runtime."

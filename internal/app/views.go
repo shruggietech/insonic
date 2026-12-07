@@ -68,11 +68,16 @@ func workView(w catalog.Work) any {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(w.Result, &fields) == nil && fields != nil {
 			delete(fields, "candidate_bytes")
+			delete(fields, "biography_checkpoint")
 			w.Result, _ = json.Marshal(fields)
 		}
 	}
 	var result any
-	if len(w.Result) <= 16<<10 {
+	limit := 16 << 10
+	if w.Kind == biographyWork {
+		limit = 64 << 10
+	}
+	if len(w.Result) <= limit {
 		strictPayload(w.Result, &result)
 	} else {
 		result = map[string]any{"state": "paged", "operation": "work.results"}
@@ -173,5 +178,12 @@ func (a *App) workResults(req contracts.Request) (any, error) {
 	if end < len(result.Items) {
 		next = end
 	}
-	return map[string]any{"work_id": w.ID, "state": w.State, "phase": w.Phase, "error": w.Error, "items": result.Items[p.After:end], "next_ordinal": next, "partial": result.Partial, "captured_timezone": result.CapturedTimezone}, nil
+	page := map[string]any{"work_id": w.ID, "state": w.State, "phase": w.Phase, "error": w.Error, "items": result.Items[p.After:end], "next_ordinal": next, "partial": result.Partial, "captured_timezone": result.CapturedTimezone}
+	if result.BiographyWorkID != "" {
+		page["biography_work_id"] = result.BiographyWorkID
+	}
+	if result.BiographyState != "" {
+		page["biography_state"] = result.BiographyState
+	}
+	return page, nil
 }

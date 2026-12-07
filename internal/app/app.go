@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/shruggietech/insonic/internal/artifact"
 	"github.com/shruggietech/insonic/internal/assistance"
+	"github.com/shruggietech/insonic/internal/biography"
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"github.com/shruggietech/insonic/internal/credentialcmd"
@@ -34,9 +35,10 @@ type App struct {
 	searchCorpus         *explore.Corpus
 	Graph                graph.Adapter
 	recordingFactory     func() (*recordingExecution, error)
-	speakerFactory       func(*voicemodels.Service) *voicemodels.Service // Explicit deterministic fixtures only.
-	enforceModelElection bool                                            // Deterministic engine fixtures may elect real managed models.
-	hostedClient         *http.Client                                    // Only injected by deterministic protocol fixtures.
+	speakerFactory       func(*voicemodels.Service) *voicemodels.Service                    // Explicit deterministic fixtures only.
+	enforceModelElection bool                                                               // Deterministic engine fixtures may elect real managed models.
+	hostedClient         *http.Client                                                       // Only injected by deterministic protocol fixtures.
+	biographyFetch       func(context.Context, string, int) (biography.ResearchPage, error) // Explicit public-source fixture only.
 	Workspace            *workspace.Workspace
 	Session              string
 	Catalog              catalog.Catalog

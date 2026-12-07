@@ -11,6 +11,9 @@ All notable changes to this project will be documented here. The format follows 
 - Import saved biographies by stable speaker and source IDs. Read the saved
   wording, field authority, facts, and sources in the CLI and desktop.
   Portable backups retain the accepted biographies.
+- Elect bounded public-source biography research for selected speakers or a
+  declared roster. Retry unfinished people, preserve operator edits, and
+  separately elect saved context for discovery and answers.
 
 ## [1.6.0] - 2026-12-04
 

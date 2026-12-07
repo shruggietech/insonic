@@ -142,6 +142,8 @@ type ImportResult struct {
 	Items            []ItemResult `json:"items"`
 	Partial          bool         `json:"partial"`
 	CapturedTimezone string       `json:"captured_timezone"`
+	BiographyWorkID  string       `json:"biography_work_id,omitempty"`
+	BiographyState   string       `json:"biography_state,omitempty"`
 }
 
 func marshal(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
