@@ -231,6 +231,12 @@ func ValidateAnswerPackage(data []byte) error {
 	return validate(answerPackageSchema, data)
 }
 
+// ValidateRetainedAnswerPackage uses the immutable contract carried by a saved package.
+func ValidateRetainedAnswerPackage(data []byte) error {
+	initialize()
+	return validateDocument(answerPackageSchema, "answer-evidence.schema.json", data)
+}
+
 func ValidateGraphQuery(data []byte) error { initialize(); return validate(graphQuerySchema, data) }
 
 func ValidateBaseModelManifest(data []byte) error {
@@ -353,6 +359,12 @@ func ValidateRecordingRepair(data []byte) error {
 func ValidateGroundedAnswer(data []byte) error {
 	initialize()
 	return validate(groundedAnswerSchema, data)
+}
+
+// ValidateRetainedGroundedAnswer uses the immutable contract carried by a saved answer.
+func ValidateRetainedGroundedAnswer(data []byte) error {
+	initialize()
+	return validateDocument(groundedAnswerSchema, "grounded-answer.schema.json", data)
 }
 
 // ValidateSpeakerDiscovery validates a current evidence package offline.

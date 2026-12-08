@@ -681,9 +681,10 @@ def build(variant='desktop'):
     if variant == 'desktop':
         child([*args, '-o', root / ('insonic-desktop' + exe), './cmd/insonic-desktop'], env=env)
     if key.startswith('windows'):
-        from pe_resources import enable_utf8
+        from pe_resources import DESKTOP_RESOURCE_INPUT_BYTES, enable_utf8
         enable_utf8(root / 'insonic.exe')
-        if variant == 'desktop': enable_utf8(root / 'insonic-desktop.exe', subsystem=2)
+        if variant == 'desktop':
+            enable_utf8(root / 'insonic-desktop.exe', subsystem=2, input_limit=DESKTOP_RESOURCE_INPUT_BYTES)
         # The PE loader resolves static imports before Go can configure search
         # directories. Place native DLLs beside the executables, without PATH.
         for library in (root / 'native').glob('*.dll'):

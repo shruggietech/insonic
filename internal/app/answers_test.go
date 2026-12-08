@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -23,6 +25,65 @@ type answerNoExport struct{ catalog.Catalog }
 
 func (answerNoExport) Export(context.Context) (catalog.Snapshot, error) {
 	panic("unbounded answer catalog export")
+}
+
+func TestReadRetainedV170AnswerWithCurrentCueAuthority(t *testing.T) {
+	const previous = "1.7.0"
+	a, p, _ := answerSynthesisApp(t)
+	ctx := context.Background()
+	p.ID, p.Version, p.Request.Version = contracts.ID(), previous, previous
+	store, err := a.artifactServiceContext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "retained-context.json")
+	if err := os.WriteFile(file, encoded, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.PublishVerified(ctx, p.ID, file, answerArtifactKind, documentHash(encoded), int64(len(encoded))); err != nil {
+		t.Fatal(err)
+	}
+	item := p.Items[0]
+	answer := answers.Grounded{
+		Kind: answers.GroundedKind, Version: previous, ID: contracts.ID(), WorkID: contracts.ID(),
+		WorkspaceID: p.WorkspaceID, PackageID: p.ID, SourceEpoch: p.Observation.SourceEpoch,
+		Provider: p.Request.Provider, Route: "local", IndependentFamilies: p.IndependentFamilies,
+		EvidenceCount: len(p.Items), Attempts: []answers.Attempt{}, Diagnostics: []string{},
+		Validation: "current-source-citation-authority;semantic-entailment-not-evaluated",
+		Answer: answers.Envelope{Version: previous, PackageID: p.ID, State: "partial", Claims: []answers.Claim{{
+			ID: "claim", Kind: "quote", Text: item.Text, Support: "supported",
+			Citations: []answers.Citation{{EvidenceID: item.ID, Reference: item.Reference, Quote: item.Text}},
+		}}},
+	}
+	decode := func(value answers.Grounded) (answers.Grounded, error) {
+		t.Helper()
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.decodeGroundedAnswer(ctx, value.ID, documentHash(raw), int64(len(raw)), raw)
+	}
+	retained, err := decode(answer)
+	if err != nil || retained.Version != previous || len(retained.Answer.Claims) != 1 ||
+		len(retained.Answer.Claims[0].Citations) != 1 || !reflect.DeepEqual(retained.Answer.Claims[0].Citations[0].Reference, item.Reference) {
+		t.Fatalf("retained answer did not preserve its source: %v", err)
+	}
+	if _, err := answers.Normalize(p.Request); err == nil {
+		t.Fatal("retained version was accepted as a new request")
+	}
+	answer.Version, answer.Answer.Version = contracts.Version, contracts.Version
+	if _, err := decode(answer); err == nil {
+		t.Fatal("accepted a current answer containing a previous-version package")
+	}
+	answer.Version, answer.Answer.Version = previous, previous
+	answer.Answer.Claims[0].Citations[0].Quote = "fabricated source text"
+	if _, err := decode(answer); err == nil {
+		t.Fatal("accepted an altered historical quote")
+	}
 }
 
 func TestAnswerPreparationCacheAndCurrentAuthority(t *testing.T) {

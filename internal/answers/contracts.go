@@ -189,7 +189,19 @@ func (i Interval) Values() (int64, int64, bool) {
 	return a, b, ok && yes && b > a
 }
 func Normalize(r Request) (Request, error) {
-	if r.Version != contracts.Version || !contracts.ValidTextLength(r.Question, 1, 4096) || strings.TrimSpace(r.Question) == "" || len(r.Cursor) > 8192 {
+	return normalizeRequest(r, contracts.Version)
+}
+
+// NormalizeRetainedRequest checks an embedded request against its saved package version.
+func NormalizeRetainedRequest(r Request, packageVersion string) (Request, error) {
+	if !contracts.SupportedDocumentVersion(packageVersion) {
+		return r, contracts.Fail("invalid_request")
+	}
+	return normalizeRequest(r, packageVersion)
+}
+
+func normalizeRequest(r Request, version string) (Request, error) {
+	if r.Version != version || !contracts.ValidTextLength(r.Question, 1, 4096) || strings.TrimSpace(r.Question) == "" || len(r.Cursor) > 8192 {
 		return r, contracts.Fail("invalid_request")
 	}
 	for _, v := range []struct {
@@ -292,7 +304,7 @@ func ValidateReference(r Reference) error {
 // resolves that package against current catalog authority before accepting it.
 // Faithful quotes establish provenance; they do not prove semantic entailment.
 func ValidateEnvelope(e Envelope, p Package) error {
-	if e.Version != contracts.Version || !slices.Contains([]string{"complete", "partial", "insufficient", "cancelled"}, e.State) || len(e.Claims) > 500 || len(e.Limitations) > 128 || e.PackageID != p.ID {
+	if !contracts.SupportedDocumentVersion(p.Version) || e.Version != p.Version || !slices.Contains([]string{"complete", "partial", "insufficient", "cancelled"}, e.State) || len(e.Claims) > 500 || len(e.Limitations) > 128 || e.PackageID != p.ID {
 		return contracts.Fail("invalid_request")
 	}
 	if e.State == "complete" && (len(e.Claims) == 0 || p.State != "complete") {

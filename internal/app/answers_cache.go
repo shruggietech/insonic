@@ -134,10 +134,10 @@ func (a *App) readAnswerPackageBound(ctx context.Context, id, digest string, max
 		return out, size, contracts.Fail("output_limit")
 	}
 	sum := sha256.Sum256(raw)
-	if hex.EncodeToString(sum[:]) != publication.Digest || schemas.ValidateAnswerPackage(raw) != nil || contracts.DecodeExplore(raw, &out) != nil || out.Kind != answerArtifactKind || out.ID != id || out.Version != contracts.Version || out.WorkspaceID != a.Workspace.Config.WorkspaceID || !answers.ValidDigest(out.Key) || !answers.ValidDigest(out.Observation.SourceEpoch) {
+	if hex.EncodeToString(sum[:]) != publication.Digest || schemas.ValidateRetainedAnswerPackage(raw) != nil || contracts.DecodeExplore(raw, &out) != nil || out.Kind != answerArtifactKind || out.ID != id || out.WorkspaceID != a.Workspace.Config.WorkspaceID || !answers.ValidDigest(out.Key) || !answers.ValidDigest(out.Observation.SourceEpoch) {
 		return out, size, contracts.Condition("conflict", "answer_package_integrity")
 	}
-	normalized, e := answers.Normalize(out.Request)
+	normalized, e := answers.NormalizeRetainedRequest(out.Request, out.Version)
 	if e != nil || !reflect.DeepEqual(normalized, out.Request) || len(out.Items) > out.Request.Budget.Items || answers.ValidateContext(out.Context, out.Items, out.Request.Budget) != nil {
 		return out, size, contracts.Condition("conflict", "answer_package_integrity")
 	}
