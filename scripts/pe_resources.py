@@ -6,10 +6,15 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
-def append_resources(data, tree, *, subsystem=2):
+RESOURCE_INPUT_BYTES = 128 << 20
+# The desktop embeds the matching offline documentation in its executable.
+DESKTOP_RESOURCE_INPUT_BYTES = 144 << 20
+
+
+def append_resources(data, tree, *, subsystem=2, input_limit=RESOURCE_INPUT_BYTES):
     """Append deterministic PE resources, identically on build and verifier hosts."""
+    if len(data) < 64 or len(data) > input_limit or data[:2] != b'MZ': raise ValueError('invalid setup resource input')
     data = bytearray(data)
-    if len(data) < 64 or len(data) > 128 << 20 or data[:2] != b'MZ': raise ValueError('invalid setup resource input')
     pe = struct.unpack_from('<I', data, 60)[0]
     if pe + 24 > len(data) or data[pe:pe + 4] != b'PE\0\0': raise ValueError('invalid setup PE signature')
     machine, count, _, _, _, optional_size, _ = struct.unpack_from('<HHIIIHH', data, pe + 4)
@@ -121,7 +126,7 @@ def utf8_manifest(data):
     return ET.tostring(root, encoding='utf-8', xml_declaration=True)
 
 
-def utf8_image(data, *, subsystem=3):
+def utf8_image(data, *, subsystem=3, input_limit=RESOURCE_INPUT_BYTES):
     resources = read_resources(data, subsystem=subsystem, allow_empty=True)
     manifests = [key for key in resources if key[:2] == (24, 1)]
     changed = not manifests
@@ -137,12 +142,12 @@ def utf8_image(data, *, subsystem=3):
     if not changed: return bytes(data), changes
     tree = {}
     for (kind, identity, language), value in sorted(resources.items()): tree.setdefault(kind, {}).setdefault(identity, {})[language] = value
-    return append_resources(data, tree, subsystem=subsystem), changes
+    return append_resources(data, tree, subsystem=subsystem, input_limit=input_limit), changes
 
 
-def enable_utf8(executable, *, subsystem=3):
+def enable_utf8(executable, *, subsystem=3, input_limit=RESOURCE_INPUT_BYTES):
     target = Path(executable)
-    result, _ = utf8_image(target.read_bytes(), subsystem=subsystem)
+    result, _ = utf8_image(target.read_bytes(), subsystem=subsystem, input_limit=input_limit)
     target.write_bytes(result)
     verify_utf8(target, subsystem=subsystem)
 

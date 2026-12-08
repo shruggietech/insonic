@@ -378,8 +378,8 @@ def desktop():
     executable = ROOT / ('build/insonic-desktop.exe' if os.name == 'nt' else 'build/insonic-desktop')
     child(['go', 'build', '-tags', tags, '-o', executable, './cmd/insonic-desktop'], env=env)
     if os.name == 'nt':
-        from pe_resources import enable_utf8
-        enable_utf8(executable)
+        from pe_resources import DESKTOP_RESOURCE_INPUT_BYTES, enable_utf8
+        enable_utf8(executable, input_limit=DESKTOP_RESOURCE_INPUT_BYTES)
     runtime_env = dict(env)
     if os.environ.get('GITHUB_ACTIONS') == 'true':
         runtime_env['INSONIC_PROCESS_STARTUP_DIAGNOSTICS'] = '1'

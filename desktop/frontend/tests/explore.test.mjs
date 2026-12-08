@@ -108,7 +108,7 @@ test('Find passes selected current cues across searches to Ask and can clear the
     await click('Clear selection');
     await click('Ask question');
     const unscoped = b.calls.filter(call => call.operation === 'answers.request').at(-1).data.request;
-    assert.deepEqual(unscoped, {version: '1.7.0', question: 'What do both recordings say?'});
+    assert.deepEqual(unscoped, {version: '1.8.0', question: 'What do both recordings say?'});
   } finally {
     await unmount();
   }

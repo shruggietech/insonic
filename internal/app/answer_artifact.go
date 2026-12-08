@@ -84,17 +84,17 @@ func (a *App) readGroundedAnswer(ctx context.Context, id, digest string) (out an
 // Both a durable checkpoint and a published object require the same bounded
 // identity, context and citation validation before they can be accepted.
 func (a *App) decodeGroundedAnswer(ctx context.Context, id, digest string, size int64, raw []byte) (out answers.Grounded, err error) {
-	if len(raw) < 1 || len(raw) > answers.MaxPackageBytes || int64(len(raw)) != size || documentHash(raw) != digest || schemas.ValidateGroundedAnswer(raw) != nil || contracts.DecodeExplore(raw, &out) != nil {
+	if len(raw) < 1 || len(raw) > answers.MaxPackageBytes || int64(len(raw)) != size || documentHash(raw) != digest || schemas.ValidateRetainedGroundedAnswer(raw) != nil || contracts.DecodeExplore(raw, &out) != nil {
 		return out, contracts.Fail("conflict")
 	}
-	if out.Kind != answers.GroundedKind || out.Version != contracts.Version || out.ID != id || out.WorkspaceID != a.Workspace.Config.WorkspaceID || !contracts.ValidID(out.WorkID) || !answers.ValidDigest(out.SourceEpoch) || out.Answer.PackageID != out.PackageID || len(out.Attempts) > 2 {
+	if out.Kind != answers.GroundedKind || out.ID != id || out.WorkspaceID != a.Workspace.Config.WorkspaceID || !contracts.ValidID(out.WorkID) || !answers.ValidDigest(out.SourceEpoch) || out.Answer.PackageID != out.PackageID || len(out.Attempts) > 2 {
 		return out, contracts.Fail("conflict")
 	}
 	p, err := a.readAnswerPackage(ctx, out.PackageID, "")
 	if err != nil {
 		return out, err
 	}
-	if p.Observation.SourceEpoch != out.SourceEpoch || !reflect.DeepEqual(p.Request.Provider, out.Provider) || answers.ValidateSynthesis(out.Answer, p) != nil {
+	if p.Version != out.Version || p.Observation.SourceEpoch != out.SourceEpoch || !reflect.DeepEqual(p.Request.Provider, out.Provider) || answers.ValidateSynthesis(out.Answer, p) != nil {
 		return out, contracts.Fail("conflict")
 	}
 	if out.SavedBiography != nil && !biographyScopeMatches(out.SavedBiography, answers.VisibleBiographySpeakers(p)) {

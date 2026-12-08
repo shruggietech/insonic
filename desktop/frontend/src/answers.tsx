@@ -231,7 +231,7 @@ export function Answers({ client, run, passages, onClear }: {
     if (!question.trim() || !configured(provider) || workActive) return;
     admit('answers.request', '', {
       request: {
-        version: '1.7.0', question: question.trim(),
+        version: '1.8.0', question: question.trim(),
         ...(passages.length ? {
           filters: {
             media_ids: [...new Set(passages.map(passage => passage.mediaID))],

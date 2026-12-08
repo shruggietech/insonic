@@ -63,6 +63,13 @@ class ManifestTests(unittest.TestCase):
         self.assertIn(b"UTF-8",manifests[24,1,1033])
         self.assertEqual(changed[1024:1040],original[1024:1040])
 
+    def test_manifest_rewrite_obeys_the_selected_input_budget(self):
+        original = pe_fixture()
+        with self.assertRaisesRegex(ValueError, 'invalid setup resource input'):
+            utf8_image(original, input_limit=len(original) - 1)
+        updated, _ = utf8_image(original, input_limit=len(original))
+        self.assertIn(b'UTF-8', read_resources(updated, subsystem=3)[24, 1, 1033])
+
     def test_existing_go_manifest_keeps_compatibility_without_application_settings(self):
         data=bytearray(pe_fixture())
         manifest=b'<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="fixture"/></application></compatibility></assembly>'

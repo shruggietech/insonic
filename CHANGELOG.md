@@ -4,10 +4,18 @@ All notable changes to this project will be documented here. The format follows 
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-08
+
 ### Added
 
 - Select passages in desktop Find and use them as the sources for Ask,
   including passages late in long recordings.
+
+### Fixed
+
+- Open and export retained answers after upgrading from v1.7.0. Their
+  original citation and source checks still apply.
+- Package the Windows desktop with its complete offline help as it grows.
 
 ## [1.7.0] - 2026-12-06
 
@@ -713,7 +721,7 @@ All notable changes to this project will be documented here. The format follows 
 - Preserve closed GitHub Projects when rerunning repository setup.
 - Cover root schema-validation dependencies in grouped Dependabot updates and correct contributor installation guidance.
 
-[Unreleased]: https://github.com/shruggietech/insonic/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/shruggietech/insonic/compare/v1.8.0...HEAD
 
 ## Decisions (2026-10-08)
 
@@ -750,3 +758,5 @@ All notable changes to this project will be documented here. The format follows 
 [1.6.0]: https://github.com/shruggietech/insonic/compare/v1.5.0...v1.6.0
 
 [1.7.0]: https://github.com/shruggietech/insonic/compare/v1.6.0...v1.7.0
+
+[1.8.0]: https://github.com/shruggietech/insonic/compare/v1.7.0...v1.8.0
