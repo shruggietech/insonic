@@ -59,6 +59,60 @@ test('Find searches by phrase and known speaker and plays the accepted source ti
  assert.deepEqual(b.calls.find(call=>call.operation==='Playback').args,[mid,4,9,'5'.repeat(64)]);
  await unmount();
 });
+
+test('Find passes selected current cues across searches to Ask and can clear the scope', async () => {
+  const b = mock();
+  const operate = b.Operate;
+  const first = {...row, cue_id: 'first-cue', media_title: 'Meeting notes'};
+  const second = {...row, cue_id: 'second-cue', media_id: qid, media_title: 'Follow-up'};
+  b.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation === 'query.run') {
+      const selected = request.data.definition.filters.text === 'Follow-up excerpt' ? second : first;
+      response.result = {items: [{...selected, id: `cue:${selected.cue_id}`}], total: 1};
+    }
+    if (request.operation === 'query.assistance-show') {
+      response.result = {configuration: {enabled: true, adapter: 'ollama', contract_version: '1',
+        route: 'local', endpoint: 'http://127.0.0.1:11434', model: 'local-model'}};
+    }
+    if (request.operation === 'answers.request') {
+      response.result = {work_id: request.request_id, state: 'failed'};
+    }
+    if (request.operation === 'work.show') {
+      response.result = {work_id: request.item_id, state: 'failed'};
+    }
+    return response;
+  };
+  await mount(b);
+  try {
+    await click('Find');
+    await fill('Search phrase', 'Source statement');
+    await click('Search passages');
+    await click('Select for Ask');
+    await fill('Search phrase', 'Follow-up excerpt');
+    await click('Search passages');
+    await click('Select for Ask');
+    assert.match(document.body.textContent, /2 passages selected/);
+    await click('Ask from selected passages');
+    assert.match(document.body.textContent, /Using 2 selected passages/);
+    await fill('Question', 'What do both recordings say?');
+    await click('Ask question');
+    const scoped = b.calls.filter(call => call.operation === 'answers.request').at(-1).data.request;
+    assert.deepEqual(scoped.filters, {
+      entity_ids: [`cue:${mid}:${first.document_digest}:${first.cue_id}`,
+        `cue:${qid}:${second.document_digest}:${second.cue_id}`],
+      media_ids: [mid, qid],
+    });
+    assert.deepEqual(scoped.budget, {neighbor_cues: 0});
+    assert.deepEqual(scoped.traversal, {direction: 'both', max_depth: 1, relationship_types: ['contains-cue']});
+    await click('Clear selection');
+    await click('Ask question');
+    const unscoped = b.calls.filter(call => call.operation === 'answers.request').at(-1).data.request;
+    assert.deepEqual(unscoped, {version: '1.7.0', question: 'What do both recordings say?'});
+  } finally {
+    await unmount();
+  }
+});
 test('Explore reaches later calendar rows with keyboard viewport navigation and source-bound timeline playback',async()=>{
  const b=mock();await mount(b);await click('Load more calendar recordings');assert.match(document.body.textContent,/Undated recording/);
  const group=document.querySelector('[aria-label^="Recording calendar"]');await act(async()=>group.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true})));await tick();const cal=b.calls.filter(r=>r.operation==='timeline.calendar');assert.notEqual(cal.at(-1).data.filter.from,cal[0].data.filter.from);

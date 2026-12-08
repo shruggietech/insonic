@@ -6,7 +6,7 @@ import {uuid} from './forms';
 import type {Run} from './screens';
 import {Assistance} from './assistance';
 import {Answers} from './answers';
-import {Find} from './find';
+import {Find,type AskPassage} from './find';
 import {GraphView,type Positions} from './graph-view';
 import {PlaybackPlayer,usePlayback} from './playback';
 const portable=['text-search','media-list','speaker-search','model-list','time-range','evidence-traverse','graph-view'];
@@ -18,6 +18,7 @@ export function Explore({client,run}:{client:Client;run:Run}){
  const [mediaID,setMediaID]=useState(''),[speakerID,setSpeakerID]=useState(''),[start,setStart]=useState(''),[end,setEnd]=useState(''),[modelKind,setModelKind]=useState(''),[depth,setDepth]=useState('1'),[relationships,setRelationships]=useState('');
  const [selected,setSelected]=useState<Obj>(),[recording,setRecording]=useState<Obj>({items:[]}),[saved,setSaved]=useState<Obj[]>([]),[versions,setVersions]=useState<Obj[]>([]),[queryID,setQueryID]=useState(''),[queryRevision,setQueryRevision]=useState(0),[title,setTitle]=useState('Current source search'),[layoutID,setLayoutID]=useState(uuid()),[layoutRevision,setLayoutRevision]=useState(0),[positions,setPositions]=useState<Positions>({}),[paused,setPaused]=useState(false);
  const [graphFilter,setGraphFilter]=useState('');
+ const [passages,setPassages]=useState<AskPassage[]>([]),[usePassages,setUsePassages]=useState(false);
  const calendarRequest=useRef(0),queryRequest=useRef(0),sourceRequest=useRef(0),savedRequest=useRef(0),alive=useRef(true);
  const playback=usePlayback(client,()=>{
   sourceRequest.current++;
@@ -85,9 +86,19 @@ export function Explore({client,run}:{client:Client;run:Run}){
  const chooseSaved=async(id:string,revision=0)=>{assistanceFence.current++;
   ++queryRequest.current;const request=++savedRequest.current;const response=await client.call('query.show',id);if(!alive.current||request!==savedRequest.current)return;setVersions(response.items);const v=revision?response.items.find((value:Obj)=>value.revision===revision):response.items.at(-1);if(!v)throw new Error('The selected query version is unavailable.');adoptQuery(v,id,v.revision);
  };
+ const selectTab=(next:string,fromPassages=false)=>{
+  assistanceFence.current++;
+  if(next==='Find'||next==='Ask'){sourceRequest.current++;playback.clear();setSelected(undefined);setRecording({items:[]})}
+  if(next==='Ask'&&tab!=='Ask')setUsePassages(fromPassages);
+  setTab(next);
+  if(next==='Graph'){queryEdits.current.add('mode');queryEdits.current.add('operation');setMode('normalized');setOperation('graph-view')}
+ };
+ const togglePassage=(passage:AskPassage)=>setPassages(current=>current.some(item=>item.entityID===passage.entityID)
+  ? current.filter(item=>item.entityID!==passage.entityID) : [...current,passage]);
+ const clearPassages=()=>setPassages([]);
  return <>
-  <Actions>{['Find','Ask','Calendar','Query','Graph'].map(v=><Button key={v} variant={tab===v?'primary':'secondary'} onClick={()=>{assistanceFence.current++;if(v==='Find'||v==='Ask'){sourceRequest.current++;playback.clear();setSelected(undefined);setRecording({items:[]})}setTab(v);if(v==='Graph'){queryEdits.current.add('mode');queryEdits.current.add('operation');setMode('normalized');setOperation('graph-view')}}}>{v}</Button>)}</Actions>
-  {tab==='Find'?<Find client={client} run={run}/>:tab==='Ask'?<Answers client={client} run={run}/>:tab==='Calendar'?<Card heading="Origination calendar">
+  <Actions>{['Find','Ask','Calendar','Query','Graph'].map(v=><Button key={v} variant={tab===v?'primary':'secondary'} onClick={()=>selectTab(v)}>{v}</Button>)}</Actions>
+  {tab==='Find'?<Find client={client} run={run} passages={passages} onTogglePassage={togglePassage} onAsk={()=>selectTab('Ask',true)} onClear={clearPassages}/>:tab==='Ask'?<Answers client={client} run={run} passages={usePassages?passages:[]} onClear={clearPassages}/>:tab==='Calendar'?<Card heading="Origination calendar">
    <p>Browse the entire library by its selected origination date. Date-only, approximate and undated sources retain their interpretation.</p>
    <Actions><Input label="Calendar from" type="date" value={view.from} onChange={v=>{calendarRequest.current++;setView(p=>({...p,from:v}))}}/><Input label="Calendar through" type="date" value={view.through} onChange={v=>{calendarRequest.current++;setView(p=>({...p,through:v}))}}/><Input label="Calendar timezone" value={zone} onChange={v=>{calendarRequest.current++;setZone(v)}}/><Check label="Include undated recordings" value={undated} onChange={v=>{calendarRequest.current++;setUndated(v)}}/></Actions>
    <Actions><Button onClick={()=>run(()=>loadCalendar())}>Apply calendar viewport</Button><Button onClick={()=>shift(-1)}>Previous period</Button><Button onClick={()=>shift(1)}>Next period</Button><Button onClick={()=>zoom(Math.max(1,Math.floor(months/2)))}>Zoom calendar in</Button><Button onClick={()=>zoom(Math.min(120,months*2))}>Zoom calendar out</Button></Actions>
