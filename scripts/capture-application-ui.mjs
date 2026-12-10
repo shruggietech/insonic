@@ -256,7 +256,8 @@ export async function capture(options) {
     await checkpoint('setup.provision',()=>page.getByRole('button',{name:'Create configured workspace',exact:true}).click());
     await screenshot('setup-processing.png','Optional local processing (Step 3 of 5)','Figure 3. Optional processing follows successful library creation; import and supplied subtitles need no model download.');
     await page.getByRole('button',{name:'Set up later',exact:true}).click();
-    await screenshot('library-ready.png','Library','Figure 4. Deferring setup leaves the ordinary Library controls available.');
+    await page.getByRole('button',{name:'Import a recording',exact:true}).waitFor();
+    await screenshot('library-ready.png','Library','Figure 4. Deferring setup opens Library Overview with the first import action.');
     densityResult=await runDensityMatrix(page,context,{checkpoint,image:async(name,landmark,caption)=>{
       const bytes=await page.screenshot({animations:'disabled',caret:'hide'});
       capturedImages.set(name,bytes);

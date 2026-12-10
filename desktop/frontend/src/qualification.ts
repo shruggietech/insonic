@@ -444,73 +444,6 @@ async function qualifyJourney(
     await click('Back to import');
   }
   flags.ui_library_import = 'passed';
-  await qualificationProgress(bridge, 'visual-library');
-  await click('Overview');
-  stage('Read two pages from one Library revision');
-  let recordingCount = 0;
-  await wait(async () => {
-    try {
-      const overview = await call('timeline.library', '', { view: 'overview' });
-      const pageOptions = { view: 'recordings', limit: 1, expected_revision: overview.catalog_revision };
-      const firstPage = await call('timeline.library', '', pageOptions);
-      if (firstPage.items.length !== 1 || !firstPage.next_id || firstPage.total !== overview.total)
-        throw new Error('The catalog summary and first recording page disagree.');
-      const nextPage = await call('timeline.library', '', { ...pageOptions, after_id: firstPage.next_id });
-      if (nextPage.items.length !== 1 || nextPage.items[0].id === firstPage.items[0].id || nextPage.total !== overview.total)
-        throw new Error('The catalog continuation did not retain its expected recording count and cursor.');
-      recordingCount = overview.total;
-      return true;
-    } catch (error) {
-      // Finish acknowledgments from the preceding imports can advance the
-      // revision. Repeat a whole read on conflict, retaining each page check.
-      if (error instanceof RuntimeError && error.code === 'conflict') return false;
-      throw error;
-    }
-  }, 'The Library could not finish two pages at a single catalog revision.');
-  await click('Refresh library');
-  await click(`All recordings (${recordingCount})`);
-  await wait(() => document.body.textContent?.includes(`${recordingCount} of ${recordingCount} matching recordings loaded.`) === true,
-    'The Overview count did not open its expected recording list.');
-  await click('Back to overview');
-  await click('Browse timeline');
-  await fill('Timeline scale', 'day');
-  await fill('Timeline date', '1961-01-20');
-  const jan20 = await call('timeline.library', '', {
-    view: 'timeline', from: '1961-01-01', through: '1961-01-31', group_by: 'day',
-  });
-  const expectedDay = jan20.buckets.find((bucket: Obj) => bucket.from === '1961-01-20');
-  if (!expectedDay?.count) throw new Error('The saved origination date is missing from the fixture catalog.');
-  await click(`1961-01-20 (${expectedDay.count})`);
-  const list = () => document.querySelector('table[aria-label="Library recordings"]') ??
-    [...document.querySelectorAll('table')].find(table => table.caption?.textContent === 'Library recordings');
-  await wait(() => list()?.textContent?.includes('Desktop qualification audio') === true &&
-    list()?.textContent?.includes('Desktop qualification video') === false,
-    'The selected day did not match the saved recording.');
-  await click('Open Desktop qualification audio');
-  await click('Transcript');
-  await click('Seek speaker span');
-  await decodeAt('[aria-label="Recording details"] audio', 2.5);
-  await click('Back to recordings');
-  if (document.activeElement?.textContent !== 'Open Desktop qualification audio' ||
-    list()?.textContent?.includes('Desktop qualification video') !== false)
-    throw new Error('Playback return did not restore the filtered row and focus.');
-  await click('Back to timeline');
-  if (!(document.querySelector('input[type=date]') instanceof HTMLInputElement) ||
-    (document.querySelector('input[type=date]') as HTMLInputElement).value !== '1961-01-20')
-    throw new Error('The timeline lost its date on return.');
-  // Playback can advance catalog authority. Request current counts before
-  // starting a second drill-down, as a user can after returning to the chart.
-  await click('Refresh library');
-  const timelineTable = () => document.querySelector<HTMLElement>('[aria-label="Library controls"] .library-browse-chart + details summary');
-  await wait(() => !!timelineTable()?.getClientRects().length, 'The refreshed timeline table did not appear.');
-  const tableToggle = timelineTable();
-  if (!tableToggle) throw new Error('The timeline table has no accessible disclosure.');
-  qualificationAction(() => tableToggle.click());
-  await click('Browse 1961-01-20');
-  await wait(() => list()?.textContent?.includes('Desktop qualification audio') === true,
-    'The timeline table action did not open the expected recording.');
-  await click('Import recordings');
-  flags.ui_visual_library = 'passed';
   const importJobs = await call('work.list', '', {limit: 100});
   const admissionIDs = new Map<string, string>();
   for (const job of importJobs.items.filter((item: Obj) => item.kind === 'media.import' && !initialImportIDs.has(item.work_id ?? item.id))) {
@@ -636,7 +569,6 @@ async function qualifyJourney(
   await qualificationProgress(bridge, 'rosters');
   await click('Library');
   await click('Recordings');
-  await click('Clear filters');
   await click('Refresh library');
   await click('Open Desktop qualification video');
   await click('People');
@@ -787,6 +719,74 @@ async function qualifyJourney(
   await observeCompact();
   await click('Set up later');
   flags.ui_compact_density='passed';
+  await qualificationProgress(bridge, 'visual-library');
+  await click('Overview');
+  stage('Read two pages from one Library revision');
+  let recordingCount = 0;
+  await wait(async () => {
+    try {
+      const overview = await call('timeline.library', '', { view: 'overview' });
+      const pageOptions = { view: 'recordings', limit: 1, expected_revision: overview.catalog_revision };
+      const firstPage = await call('timeline.library', '', pageOptions);
+      if (firstPage.items.length !== 1 || !firstPage.next_id || firstPage.total !== overview.total)
+        throw new Error('The catalog summary and first recording page disagree.');
+      const nextPage = await call('timeline.library', '', { ...pageOptions, after_id: firstPage.next_id });
+      if (nextPage.items.length !== 1 || nextPage.items[0].id === firstPage.items[0].id || nextPage.total !== overview.total)
+        throw new Error('The catalog continuation did not retain its expected recording count and cursor.');
+      recordingCount = overview.total;
+      return true;
+    } catch (error) {
+      // Finish acknowledgments from the preceding imports can advance the
+      // revision. Repeat a whole read on conflict, retaining each page check.
+      if (error instanceof RuntimeError && error.code === 'conflict') return false;
+      throw error;
+    }
+  }, 'The Library could not finish two pages at a single catalog revision.');
+  await click('Refresh library');
+  await click(`All recordings (${recordingCount})`);
+  await wait(() => document.body.textContent?.includes(`${recordingCount} of ${recordingCount} matching recordings loaded.`) === true,
+    'The Overview count did not open its expected recording list.');
+  await click('Back to overview');
+  await click('Browse timeline');
+  await fill('Timeline scale', 'day');
+  await fill('Timeline date', '1961-01-20');
+  const jan20 = await call('timeline.library', '', {
+    view: 'timeline', from: '1961-01-01', through: '1961-01-31', group_by: 'day',
+  });
+  const expectedDay = jan20.buckets.find((bucket: Obj) => bucket.from === '1961-01-20');
+  if (!expectedDay?.count) throw new Error('The saved origination date is missing from the fixture catalog.');
+  await click(`1961-01-20 (${expectedDay.count})`);
+  const list = () => document.querySelector('table[aria-label="Library recordings"]') ??
+    [...document.querySelectorAll('table')].find(table => table.caption?.textContent === 'Library recordings');
+  await wait(() => list()?.textContent?.includes('Desktop qualification audio') === true &&
+    list()?.textContent?.includes('Desktop qualification video') === false,
+    'The selected day did not match the saved recording.');
+  await click('Open Desktop qualification audio');
+  await click('Transcript');
+  await click('Seek speaker span');
+  await decodeAt('[aria-label="Recording details"] audio', 2.5);
+  await click('Back to recordings');
+  if (document.activeElement?.textContent !== 'Open Desktop qualification audio' ||
+    list()?.textContent?.includes('Desktop qualification video') !== false)
+    throw new Error('Playback return did not restore the filtered row and focus.');
+  await click('Back to timeline');
+  if (!(document.querySelector('input[type=date]') instanceof HTMLInputElement) ||
+    (document.querySelector('input[type=date]') as HTMLInputElement).value !== '1961-01-20')
+    throw new Error('The timeline lost its date on return.');
+  // Playback can advance catalog authority. Request current counts before
+  // starting a second drill-down, as a user can after returning to the chart.
+  await click('Refresh library');
+  const timelineTable = () => document.querySelector<HTMLElement>('[aria-label="Library controls"] .library-browse-chart + details summary');
+  await wait(() => !!timelineTable()?.getClientRects().length, 'The refreshed timeline table did not appear.');
+  const tableToggle = timelineTable();
+  if (!tableToggle) throw new Error('The timeline table has no accessible disclosure.');
+  qualificationAction(() => tableToggle.click());
+  await click('Browse 1961-01-20');
+  await wait(() => list()?.textContent?.includes('Desktop qualification audio') === true,
+    'The timeline table action did not open the expected recording.');
+  await click('Back to timeline');
+  flags.ui_visual_library = 'passed';
+
   await qualificationProgress(bridge, 'keyboard-help');
   for (const field of document.querySelectorAll('input,select,textarea'))
     if (
