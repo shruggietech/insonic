@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { LibraryBrowse, libraryViews, readDesktopPreference, writeDesktopPreference, type BrowseView, type LibraryView } from './library-browse';
 import {
   Actions,
   Area,
@@ -127,8 +128,22 @@ function useList(client: Client, operation: string, run: Run) {
   }, [client.workspace]);
   return { page, load };
 }
-export function Library({ client, run, openJob }: Props & { openJob?: (id: string) => void }) {
-  const { page, load } = useList(client, 'media.list', run);
+const recordingSections = ['Overview & playback', 'Transcript', 'People', 'Metadata & originals', 'Processing history'] as const;
+export function Library({ client, run, openJob, active, request, openPresets }: Props & {
+  openJob?: (id: string) => void; active: boolean;
+  request?: { view: LibraryView }; openPresets: () => void;
+}) {
+  const preference = 'insonic.library.view.' + client.workspace;
+  const [view, setView] = useState<LibraryView | 'detail'>(() =>
+    libraryViews.find(v => v.value === readDesktopPreference(preference))?.value ?? 'overview');
+  const [browseView, setBrowseView] = useState<BrowseView>(() =>
+    view === 'timeline' || view === 'recordings' ? view : 'overview');
+  const [detailView, setDetailView] = useState<typeof recordingSections[number]>(recordingSections[0]);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const onImportSettled = useCallback(() => setRefreshKey(value => value + 1), []);
+  const origin = useRef<LibraryView>('recordings');
+  const focusReturn = useRef('');
+  const detailHeading = useRef<HTMLHeadingElement>(null);
   const [entry, setEntry] = useState<Obj>();
   const [metadata, setMetadata] = useState<Obj>();
   const [targetAudio,setTargetAudio]=useState(false),[replaceAudio,setReplaceAudio]=useState(false),
@@ -159,6 +174,7 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
     [fold, setFold] = useState(''),
     [gap, setGap] = useState('');
   const [relocation, setRelocation] = useState('');
+  const [processingJob, setProcessingJob] = useState<{ recording: string; id: string }>();
   const [cues, setCues] = useState<Obj>(),
     [mappings, setMappings] = useState<Obj>({ items: [] }),
     [pipelines, setPipelines] = useState<Obj[]>([]),
@@ -193,8 +209,24 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
     });
   });
   const entryID = entry?.id ?? entry?.media_id ?? '';
+  const navigate = (next: LibraryView) => {
+    if (next !== 'import') setBrowseView(next);
+    setView(next);
+    writeDesktopPreference(preference, next);
+    playback.clear();
+  };
+  useEffect(() => {
+    if (request && active) navigate(request.view);
+  }, [request]);
+  useEffect(() => {
+    if (!active) playback.clear();
+    else if (view === 'detail' && entryID) detailHeading.current?.focus();
+    else if (focusReturn.current) {
+      document.getElementById('open-recording-' + focusReturn.current)?.querySelector('button')?.focus();
+      focusReturn.current = '';
+    }
+  }, [active, view, entryID]);
   const select = async (id: string) => {
-    client.invalidate();
     const generation = ++selected.current;
     setEntry(undefined);
     setRoster(undefined);
@@ -234,9 +266,20 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
       if ((error as Obj).code !== 'not_found') throw error;
     }
   };
+  const openRecording = (id: string) => {
+    if (view !== 'detail') origin.current = view;
+    setDetailView(recordingSections[0]);
+    setView('detail');
+    run(() => select(id));
+  };
+  const returnFromRecording = () => {
+    selected.current++;
+    focusReturn.current = entryID;
+    navigate(origin.current);
+  };
   const refresh = async () => {
     if (entryID) await select(entryID);
-    await load();
+    setRefreshKey(value => value + 1);
   };
   const mutateRoster=async(mode:'add'|'remove'|'replace'|'clear')=>{
     if (!roster) return;
@@ -285,10 +328,22 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
   );
   return (
     <>
+      <nav className="library-browse-nav" aria-label="Library views">
+        {libraryViews.map(({ value, label }) => <Button key={value}
+          variant={view === value || value === 'recordings' && view === 'detail' ? 'primary' : 'ghost'}
+          aria-current={view === value || value === 'recordings' && view === 'detail' ? 'page' : undefined}
+          onClick={() => navigate(value)}>{value === 'import' ? 'Import recordings' : label}</Button>)}
+      </nav>
+      <div hidden={view === 'import' || view === 'detail'}>
+        <LibraryBrowse client={client} view={browseView} enabled={active && view !== 'import' && view !== 'detail'}
+          navigate={navigate} openRecording={openRecording} refreshKey={refreshKey} />
+      </div>
+      <div hidden={view !== 'import'}>
       <Card heading="Add audio or video">
+      <Button variant="secondary" onClick={openPresets}>Manage import presets</Button>
  <CatalogChoice label="Saved import preset" operation="import-presets.list" value={importPreset} onChange={setImportPreset} client={client} run={run} empty="Explicit import choices"/>
  {importFeedback?.kind==='admission' && importFeedback.result.work_id ? <ImportProgress key={importFeedback.result.work_id} client={client} workID={importFeedback.result.work_id}
-   openRecording={id => run(() => select(id))} openJob={openJob} /> : importFeedback && <Facts value={importFeedback.result}/>}
+   openRecording={openRecording} openJob={openJob} onSettled={onImportSettled} /> : importFeedback && <Facts value={importFeedback.result}/>}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -326,7 +381,7 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
               });
               setImportFeedback({kind:'admission',result:admitted});
               setSource('');
-              await load();
+              setRefreshKey(value => value + 1);
             });
           }}
         >
@@ -404,37 +459,17 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
           <Button type="submit">Import</Button>
         </form>
       </Card>
-      <Card heading="Library">
-        <Actions>
-          <Button variant="secondary" onClick={() => run(refresh)}>
-            Refresh library
-          </Button>
-        </Actions>
-        <Table
-          caption="Current audio and video"
-          heads={['Title', 'Type', 'Availability', 'Details']}
-        >
-          {page.items.map((v: Obj) => (
-            <tr key={v.id ?? v.media_id}>
-              <td>{v.title ?? v.media_id}</td>
-              <td>{v.class ?? 'Unknown'}</td>
-              <td>{v.availability}</td>
-              <td>
-                <Button
-                  variant="ghost"
-                  onClick={() => run(() => select(v.id ?? v.media_id))}
-                >
-                  Open {v.title ?? 'media'}
-                </Button>
-              </td>
-            </tr>
-          ))}
-        </Table>
-        <Pager next={page.next_id} load={() => run(() => load(page.next_id))} />
-      </Card>
-      {entry && (
+      </div>
+      {view === 'detail' && <Button variant="secondary" onClick={returnFromRecording}>Back to {origin.current}</Button>}
+      {entry && view === 'detail' && (
         <section aria-label="Recording details">
-          <Card heading={entry.title ?? 'Recording details'}>
+          <h2 ref={detailHeading} tabIndex={-1}>{entry.title ?? 'Recording details'}</h2>
+          <nav className="library-browse-nav" aria-label="Recording sections">
+            {recordingSections.map(section => <Button key={section} variant={section === detailView ? 'primary' : 'ghost'}
+              aria-current={section === detailView ? 'page' : undefined} onClick={() => setDetailView(section)}>{section}</Button>)}
+          </nav>
+          <div hidden={detailView !== 'Overview & playback'}>
+          <Card heading="Recording">
             <Facts
               value={{
                 identity: entryID,
@@ -454,6 +489,45 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
               {entry.subtitle_publication_id && <Button variant="secondary" onClick={()=>run(async()=>{
                 await client.call('media.import','',{kind:'import-manifest',schema_version:'1.8.0',defaults:{replace_transcript:replaceTranscript,attribution:admissionAttribution,...(admissionAttribution==='diarize'?{diarization_model_id:diarizationModel}:{})},items:[{record:entryID,transcript:'<managed>'}]});await refresh();
               })}>Convert managed legacy subtitle</Button>}
+            </Actions>
+          </Card>
+          </div>
+            {playback.ticket && (
+              <>
+                <p>
+                  {playback.ticket.preview
+                    ? 'Playing the documented decoded preview, linked to the original source.'
+                    : 'Playing the identity-verified original.'}
+                </p>
+                <PlaybackPlayer controller={playback} forceVideo={entry.class === 'video'}
+                  audioLabel="Original audio" videoLabel="Original video" onDecodeError={() => run(async () => {
+                    throw new Error('This codec is unavailable in the native webview. Open offline help for preview options.');
+                  })} />
+              </>
+            )}
+          <div hidden={detailView !== 'People'}>
+          <Card heading="Declared speaker roster">
+            <p>{roster?.declared ? ((roster.members?.length??0)===0?'Explicitly empty roster':'Declared roster') : 'Roster not declared'}. Revision {roster?.revision??0}.</p>
+            <p>Declared speakers are intentional context. Membership does not assign transcript voices or provide acoustic evidence.</p>
+            <Table caption="Declared roster members" heads={['Speaker','Identity','State']}>
+              {(roster?.members??[]).map((sp:Obj)=><tr key={sp.id}><td>{sp.name}</td><td>{sp.id}</td><td>{sp.state}</td></tr>)}
+            </Table>
+            <Select label="Roster edit" value={rosterMode} onChange={(v)=>setRosterMode(v as typeof rosterMode)} options={[{value:'add',label:'Add members'},{value:'remove',label:'Remove members'},{value:'replace',label:'Replace membership'}]}/>
+            <Area label="Roster speaker references" value={rosterRefs} onChange={setRosterRefs} description="One ID, unique name or active alias per line. Inactive members can be removed by ID."/>
+            <Actions>
+              <Button onClick={()=>run(()=>mutateRoster(rosterMode))}>Apply roster edit</Button>
+              <Button variant="secondary" onClick={()=>run(()=>mutateRoster('clear'))}>Clear roster</Button>
+              <Button variant="secondary" onClick={()=>run(async()=>setRoster(await client.roster(entryID)))}>Refresh roster</Button>
+            </Actions>
+          </Card>
+          <RosterMatching key={entryID} client={client} run={run} recordingID={entryID} roster={roster}/>
+          <BiographyPolicy key={`biography-policy:${entryID}`} client={client} run={run} recordingID={entryID} />
+          {roster?.declared && <BiographyResearch key={`roster-biography:${entryID}:${roster.revision}`} client={client} run={run} recordingID={entryID} />}
+          <BiographyDiscovery key={`biography-discovery:${entryID}`} client={client} run={run} recordingID={entryID} />
+          </div>
+          <div hidden={detailView !== 'Metadata & originals'}>
+          <Card heading="Captured metadata">
+            <Actions>
               <Button
                 variant="secondary"
                 onClick={() =>
@@ -522,38 +596,7 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
                 )}
               </details>
             )}
-            {playback.ticket && (
-              <>
-                <p>
-                  {playback.ticket.preview
-                    ? 'Playing the documented decoded preview, linked to the original source.'
-                    : 'Playing the identity-verified original.'}
-                </p>
-                <PlaybackPlayer controller={playback} forceVideo={entry.class === 'video'}
-                  audioLabel="Original audio" videoLabel="Original video" onDecodeError={() => run(async () => {
-                    throw new Error('This codec is unavailable in the native webview. Open offline help for preview options.');
-                  })} />
-              </>
-            )}
           </Card>
-          <Card heading="Declared speaker roster">
-            <p>{roster?.declared ? ((roster.members?.length??0)===0?'Explicitly empty roster':'Declared roster') : 'Roster not declared'}. Revision {roster?.revision??0}.</p>
-            <p>Declared speakers are intentional context. Membership does not assign transcript voices or provide acoustic evidence.</p>
-            <Table caption="Declared roster members" heads={['Speaker','Identity','State']}>
-              {(roster?.members??[]).map((sp:Obj)=><tr key={sp.id}><td>{sp.name}</td><td>{sp.id}</td><td>{sp.state}</td></tr>)}
-            </Table>
-            <Select label="Roster edit" value={rosterMode} onChange={(v)=>setRosterMode(v as typeof rosterMode)} options={[{value:'add',label:'Add members'},{value:'remove',label:'Remove members'},{value:'replace',label:'Replace membership'}]}/>
-            <Area label="Roster speaker references" value={rosterRefs} onChange={setRosterRefs} description="One ID, unique name or active alias per line. Inactive members can be removed by ID."/>
-            <Actions>
-              <Button onClick={()=>run(()=>mutateRoster(rosterMode))}>Apply roster edit</Button>
-              <Button variant="secondary" onClick={()=>run(()=>mutateRoster('clear'))}>Clear roster</Button>
-              <Button variant="secondary" onClick={()=>run(async()=>setRoster(await client.roster(entryID)))}>Refresh roster</Button>
-            </Actions>
-          </Card>
-          <RosterMatching key={entryID} client={client} run={run} recordingID={entryID} roster={roster}/>
-          <BiographyPolicy key={`biography-policy:${entryID}`} client={client} run={run} recordingID={entryID} />
-          {roster?.declared && <BiographyResearch key={`roster-biography:${entryID}:${roster.revision}`} client={client} run={run} recordingID={entryID} />}
-          <BiographyDiscovery key={`biography-discovery:${entryID}`} client={client} run={run} recordingID={entryID} />
           <Card heading="Recording date">
             <p>
               Keep unknown dates explicit. Date-only values preserve precision
@@ -644,6 +687,9 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
               Verify identity and reconnect
             </Button>
           </Card>}
+          <Originals key={`originals:${entryID}`} client={client} run={run} mediaID={entryID} />
+          </div>
+          <div hidden={detailView !== 'Processing history'}>
           <Card heading="Processing">
             <Select
               label="Saved pipeline"
@@ -723,7 +769,7 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
               <Button
                 onClick={() =>
                   run(async () => {
-                    await client.call('recordings.process', entryID, {
+                    const work = await client.call('recordings.process', entryID, {
                       ...(pipeline
                         ? {
                             pipeline_id: pipeline,
@@ -743,6 +789,8 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
                       ...(transcription ? { transcription } : {}),
                       diarization,
                     });
+                    const jobID = work.work_id ?? work.id;
+                    if (jobID) setProcessingJob({ recording: entryID, id: jobID });
                     await refresh();
                   })
                 }
@@ -752,12 +800,16 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
               <Button variant="secondary" onClick={() => run(refresh)}>
                 Refresh current results
               </Button>
+              {openJob && processingJob && processingJob.recording === entryID &&
+                <Button variant="secondary" onClick={() => openJob(processingJob.id)}>Open recording processing job</Button>}
             </Actions>
             <p>
               Configured stages run without fallback. Processing continues when
               the desktop closes.
             </p>
           </Card>
+          </div>
+          <div hidden={detailView !== 'Transcript'}>
           <Card heading="Assemble supplied subtitles">
             <p>
               Use supplied subtitles with source-linked speaker turns. Times are
@@ -916,6 +968,11 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
                   }
                 />
               </Card>
+            </>
+          )}
+          </div>
+          <div hidden={detailView !== 'People'}>
+          {cues && (
               <Card heading="Known speaker mapping">
                 <Select
                   label="Local voice"
@@ -1008,6 +1065,10 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
                   }
                 />
               </Card>
+          )}
+          </div>
+          <div hidden={detailView !== 'Transcript'}>
+          {cues && (
               <Card heading="Export current subtitles">
                 <Select
                   label="Subtitle format"
@@ -1052,9 +1113,8 @@ export function Library({ client, run, openJob }: Props & { openJob?: (id: strin
                 </Button>
                 <p>Exports create a new file and report conversion losses.</p>
               </Card>
-            </>
           )}
-          <Originals key={`originals:${entryID}`} client={client} run={run} mediaID={entryID} />
+          </div>
         </section>
       )}
     </>

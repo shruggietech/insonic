@@ -95,7 +95,7 @@ func run() (exitCode int) {
 		// returned, including runtime cancellation and fixture removal.
 		defer func() {
 			if exitCode == 0 && smokePassed.Load() {
-				json.NewEncoder(os.Stdout).Encode(map[string]any{"schema_version": contracts.Version, "native_webview": "passed", "frontend_bridge_ipc": "passed", "desktop_journeys": "passed", "ui_model_references": "passed", "audio_video_playback": "passed", "model_execution": "not-run", "ui_compact_density": "passed", "ui_daily_find": "passed", "ui_daily_answer": "passed", "ui_daily_originals": "passed", "ui_daily_import_outcome": "passed", "answer_synthesis": "deterministic-fixture"})
+				json.NewEncoder(os.Stdout).Encode(map[string]any{"schema_version": contracts.Version, "native_webview": "passed", "frontend_bridge_ipc": "passed", "desktop_journeys": "passed", "ui_model_references": "passed", "audio_video_playback": "passed", "model_execution": "not-run", "ui_compact_density": "passed", "ui_daily_find": "passed", "ui_daily_answer": "passed", "ui_daily_originals": "passed", "ui_daily_import_outcome": "passed", "ui_visual_library": "passed", "answer_synthesis": "deterministic-fixture"})
 			}
 		}()
 	}
@@ -197,7 +197,7 @@ func run() (exitCode int) {
 			for _, name := range []string{"ui_library_import", "ui_metadata_date", "ui_current_assembly", "ui_audio_playback", "ui_video_source_audio_playback", "ui_cue_seek", "ui_terms", "ui_speakers", "ui_pipelines", "ui_jobs", "ui_settings", "ui_model_references", "ui_keyboard_help", "ui_offline_help_activation", "ui_explore_calendar", "ui_explore_query", "ui_explore_graph", "ui_query_assistance", "ui_compact_density"} {
 				passed = passed && result[name] == "passed"
 			}
-			for _, name := range []string{"ui_daily_find", "ui_daily_answer", "ui_daily_originals", "ui_daily_import_outcome"} {
+			for _, name := range []string{"ui_daily_find", "ui_daily_answer", "ui_daily_originals", "ui_daily_import_outcome", "ui_visual_library"} {
 				passed = passed && result[name] == "passed"
 			}
 			smokePassed.Store(passed && !smokeTimedOut.Load())

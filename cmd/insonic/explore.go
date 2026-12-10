@@ -62,5 +62,8 @@ func parseExplore(args []string) (string, string, json.RawMessage, error) {
 	if op == "timeline.calendar" && len(raw) == 0 {
 		raw = json.RawMessage(`{"filter":{"include_undated":true}}`)
 	}
+	if op == "timeline.library" && len(raw) == 0 {
+		raw = json.RawMessage(`{"view":"overview"}`)
+	}
 	return op, item, raw, nil
 }

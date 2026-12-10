@@ -62,6 +62,19 @@ Return media/source IDs, speaker or voice state, quoted cue text, source start/e
 
 ## Timeline
 
+`insonic timeline library --json` reads library counts from the elected
+catalog. Pass `--input browse.json` to request a timeline or recording list.
+Timeline input includes `view: "timeline"`, ISO dates `from` and `through`,
+and `group_by` of `year`, `month`, or `day`. A response includes at most 120
+buckets. Approximate accepted dates count in every intersecting bucket.
+`timezone` defaults to UTC. Date-only observations retain their calendar day.
+
+With `view: "recordings"`, filter by `media_type`, `transcript`, `date_status`,
+or an inclusive date window. A page returns up to 25 entries by default and up
+to 100 on request. Pass the preceding response's `next_id` as `after_id` and
+`catalog_revision` as `expected_revision` with the same filters to continue.
+If the revision changes, start a new read to recalculate results.
+
 The calendar timeline includes all library entries, not just the current page of results. The selected recording-date observation and its precision/bounds drive placement. Publication or import dates are explicitly chosen alternatives, never invisible substitutes. Undated entries have a visible group; approximate dates appear as ranges. Zoom, pan, keyboard navigation, filtering and bounded continuation support large libraries.
 
 Selecting an entry opens its within-media timeline of cues, voices, speaker audio segments and assertion spans. These media-relative intervals differ from calendar placement. Audio and video share the same correlation model. A timezone or origination-date correction changes calendar placement without rewriting cue or segment intervals.

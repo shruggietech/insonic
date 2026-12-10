@@ -154,6 +154,12 @@ func (a *App) exploreDispatch(req contracts.Request) (any, error) {
 			return nil, contracts.Fail("invalid_request")
 		}
 		return a.Catalog.PutGraphLayout(a.ctx, req.RequestID, in.ExpectedRevision, catalog.GraphLayout{ID: req.ItemID, QueryID: in.QueryID, Layout: in.Layout})
+	case "timeline.library":
+		var in explore.LibraryBrowseInput
+		if strictPayload(req.Data, &in) != nil {
+			return nil, contracts.Fail("invalid_request")
+		}
+		return explore.BrowseLibrary(a.ctx, a.Catalog, in)
 	case "timeline.calendar":
 		var in struct {
 			Filter     contracts.CalendarFilter   `json:"filter"`

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
-import {validateNativeRequest} from './contracts.mjs';
+import {emptyLibrary,validateNativeRequest} from './contracts.mjs';
 const dom=new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>',{url:'http://wails.localhost'});
 for(const key of ['window','document','HTMLElement','HTMLInputElement','HTMLTextAreaElement','HTMLSelectElement','Event','MouseEvent'])globalThis[key]=dom.window[key];
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;window.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
@@ -20,6 +20,7 @@ function mock(){
   calls,Show:async()=>({workspace_id:wid,result:{display_name:'Explore fixture'}}),
   Operate:async(request)=>{const check=validateNativeRequest(request);assert.equal(check.valid,true,request.operation+': '+check.errors);calls.push(request);let value={items:[]};
    switch(request.operation){
+    case 'timeline.library':value=emptyLibrary();break;
     case 'settings.show':value={sections:{appearance:{value:{theme:'system',reduced_motion:true}}}};break;
     case 'timeline.calendar':value={items:request.data.pagination.cursor?[{...row,id:'media:undated',label:'Undated recording',recording_date:''}]:[{...row,id:'media:one',label:'First period',recording_date:'2026-10-01'},{...row,id:'media:two',label:'Another period',recording_date:'2026-10-02'}],total:3,next_cursor:request.data.pagination.cursor?'':'later'};break;
     case 'timeline.recording':value={items:[row],total:1};break;

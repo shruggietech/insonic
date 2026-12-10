@@ -4,6 +4,13 @@ All notable changes to this project will be documented here. The format follows 
 
 ## [Unreleased]
 
+### Added
+
+- Browse Library counts and a visual timeline, open matching recordings,
+  and return to the same filtered list after inspecting or playing a source.
+- Open Library Overview, Timeline, and Recordings from the native View menu
+  or read the same catalog through the CLI.
+
 ## [1.8.0] - 2026-12-08
 
 ### Added

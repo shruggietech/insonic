@@ -10,13 +10,25 @@ import (
 
 // ApplicationMenu uses host-native labels without reserving a global shortcut.
 // GTK's pinned adapter does not interpret Windows ampersand mnemonics.
-func ApplicationMenu(host string, requestQuit func()) *menu.Menu {
+func ApplicationMenu(host string, requestQuit func(), libraryView ...func(string)) *menu.Menu {
 	file, exit := "File", "Exit"
 	if host == "windows" {
 		file, exit = "&File", "E&xit"
 	}
 	app := menu.NewMenu()
 	app.AddSubmenu(file).AddText(exit, nil, func(*menu.CallbackData) { requestQuit() })
+	if len(libraryView) > 0 {
+		label := "View"
+		if host == "windows" {
+			label = "&View"
+		}
+		view := app.AddSubmenu(label)
+		for _, entry := range []struct{ title, route string }{
+			{"Library Overview", "overview"}, {"Library Timeline", "timeline"}, {"Library Recordings", "recordings"},
+		} {
+			view.AddText(entry.title, nil, func(*menu.CallbackData) { libraryView[0](entry.route) })
+		}
+	}
 	return app
 }
 

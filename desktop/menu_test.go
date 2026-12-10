@@ -3,10 +3,29 @@ package desktop
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
 )
+
+func TestDesktopViewMenuRoutesToLibrary(t *testing.T) {
+	for host, label := range map[string]string{"windows": "&View", "linux": "View"} {
+		t.Run(host, func(t *testing.T) {
+			var routes []string
+			m := ApplicationMenu(host, func() {}, func(route string) { routes = append(routes, route) })
+			if len(m.Items) != 2 || m.Items[1].Label != label || m.Items[1].SubMenu == nil {
+				t.Fatal("native View menu absent")
+			}
+			for _, item := range m.Items[1].SubMenu.Items {
+				item.Click(nil)
+			}
+			if !slices.Equal(routes, []string{"overview", "timeline", "recordings"}) {
+				t.Fatalf("unexpected menu routes: %v", routes)
+			}
+		})
+	}
+}
 
 func TestDesktopMenuUsesNativePlatformLabelsAndOneOrdinaryQuit(t *testing.T) {
 	for _, test := range []struct{ host, file, exit string }{{"windows", "&File", "E&xit"}, {"linux", "File", "Exit"}} {

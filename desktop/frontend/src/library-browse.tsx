@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: Apache-2.0
+import { useEffect, useRef, useState } from 'react';
+import { Actions, Button, Card, Input, Select, Table } from './components';
+import { type Client, RuntimeError, StaleResponse } from './client';
+
+export type BrowseView = 'overview' | 'timeline' | 'recordings';
+export type LibraryView = BrowseView | 'import';
+
+export const libraryViews: { value: LibraryView; label: string }[] = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'timeline', label: 'Timeline' },
+  { value: 'recordings', label: 'Recordings' },
+  { value: 'import', label: 'Import' },
+];
+
+export function readDesktopPreference(key: string) {
+  try { return window.localStorage.getItem(key) ?? ''; } catch { return ''; }
+}
+
+export function writeDesktopPreference(key: string, value: string) {
+  try {
+    if (value) window.localStorage.setItem(key, value);
+    else window.localStorage.removeItem(key);
+  } catch { /* The current window can operate without persisted preferences. */ }
+}
+
+type Scope = { media_type?: string; transcript?: string; date_status?: string; from?: string; through?: string };
+type Bucket = { from: string; through: string; count: number };
+type Item = { id: string; title: string; media_type: string; transcript: string; earliest?: string; latest?: string; approximate?: boolean };
+type Result = {
+  catalog_revision: number; total: number; dated: number; undated: number;
+  earliest?: string; latest?: string;
+  by_media_type: Record<string, number>; by_transcript: Record<string, number>;
+  buckets: Bucket[]; items: Item[]; next_id?: string;
+};
+type Group = 'year' | 'month' | 'day';
+const types: Record<string, string> = { audio: 'Audio', video: 'Video', unknown: 'Unknown media type' };
+const transcripts: Record<string, string> = {
+  ready: 'Current transcript', 'no-speech': 'No speech', 'no-timed-subtitles': 'No timed subtitles',
+  untranscribed: 'Untranscribed', missing: 'No current transcript',
+};
+const validDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !value.startsWith('0000');
+
+function period(anchor: string, group: Group): { from: string; through: string } {
+  const year = Number(anchor.slice(0, 4));
+  const month = Number(anchor.slice(5, 7));
+  if (group === 'year') {
+    const first = Math.floor((year - 1) / 12) * 12 + 1;
+    return { from: yearDate(first, '01-01'), through: yearDate(Math.min(first + 11, 9999), '12-31') };
+  }
+  if (group === 'month') return { from: yearDate(year, '01-01'), through: yearDate(year, '12-31') };
+  const end = new Date('2000-01-01T00:00:00Z');
+  end.setUTCFullYear(year, month, 0);
+  return { from: anchor.slice(0, 7) + '-01', through: end.toISOString().slice(0, 10) };
+}
+
+function yearDate(year: number, remainder: string) {
+  return String(year).padStart(4, '0') + '-' + remainder;
+}
+
+function itemDate(item: Item) {
+  if (!item.earliest && !item.latest) return 'Undated';
+  if (!item.approximate) return item.earliest ?? item.latest;
+  return item.earliest && item.latest ? item.earliest + ' to ' + item.latest :
+    item.earliest ? 'From ' + item.earliest : 'Through ' + item.latest;
+}
+
+export function LibraryBrowse({ client, view, enabled, navigate, openRecording, refreshKey }: {
+  client: Client; view: BrowseView; enabled: boolean; navigate: (view: LibraryView) => void;
+  openRecording: (id: string) => void; refreshKey: number;
+}) {
+  const [scope, setScope] = useState<Scope>({});
+  const [recordingOrigin, setRecordingOrigin] = useState<BrowseView>();
+  const [epoch, setEpoch] = useState<number>();
+  const [group, setGroup] = useState<Group>('year');
+  const [anchor, setAnchor] = useState('');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customThrough, setCustomThrough] = useState('');
+  const [current, setCurrent] = useState<{ key: string; data: Result }>();
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [reload, setReload] = useState(0);
+  const cache = useRef<Partial<Record<BrowseView, { key: string; data: Result }>>>({});
+  const serial = useRef(0);
+  const now = new Date().toISOString().slice(0, 10);
+  const range = period(anchor || now, group);
+  const request = view === 'recordings' ? { view, ...scope, expected_revision: epoch, limit: 25 } :
+    view === 'timeline' ? { view, ...range, group_by: group } : { view };
+  const key = JSON.stringify([refreshKey, reload, request]);
+  const result = current?.key === key ? current.data : undefined;
+
+  useEffect(() => {
+    if (!enabled) return;
+    const id = ++serial.current;
+    const cached = cache.current[view]?.key === key ? cache.current[view] : undefined;
+    setError('');
+    setLoading(!cached);
+    if (cached) {
+      setCurrent(cached);
+      return;
+    }
+    const abort = new AbortController();
+    void client.call('timeline.library', '', request, abort.signal).then((data: Result) => {
+      if (serial.current !== id || abort.signal.aborted) return;
+      const next = { key, data };
+      cache.current[view] = next;
+      setCurrent(next);
+      const latestDay = [data.latest, data.earliest].find(day => day && validDay(day));
+      if (view === 'overview' && latestDay) setAnchor(previous => previous || latestDay);
+    }).catch(e => {
+      if (serial.current !== id || abort.signal.aborted || e instanceof StaleResponse) return;
+      setError(e instanceof RuntimeError && e.code === 'conflict' ? 'The library changed. Refresh to recalculate these results.' :
+        e instanceof Error ? e.message : 'The library could not be read.');
+    }).finally(() => {
+      if (serial.current === id && !abort.signal.aborted) setLoading(false);
+    });
+    return () => abort.abort();
+  }, [client, key, enabled]);
+
+  const refresh = () => {
+    serial.current++;
+    cache.current = {};
+    setEpoch(undefined);
+    setReload(n => n + 1);
+  };
+  const drill = (filter: Scope) => {
+    if (!result) return;
+    setScope(filter);
+    setRecordingOrigin(view);
+    setEpoch(result.catalog_revision);
+    navigate('recordings');
+  };
+  const more = async () => {
+    if (!result?.next_id || loading) return;
+    const id = ++serial.current;
+    setLoading(true);
+    setError('');
+    try {
+      const data = await client.call('timeline.library', '', {
+        ...request, expected_revision: result.catalog_revision, after_id: result.next_id,
+      }) as Result;
+      if (serial.current !== id) return;
+      const combined = { ...data, items: [...result.items, ...data.items] };
+      const next = { key, data: combined };
+      cache.current[view] = next;
+      setCurrent(next);
+    } catch (e) {
+      if (serial.current === id && !(e instanceof StaleResponse))
+        setError(e instanceof RuntimeError && e.code === 'conflict' ? 'The library changed. Refresh to recalculate these results.' :
+          e instanceof Error ? e.message : 'The next page could not be read.');
+    } finally {
+      if (serial.current === id) setLoading(false);
+    }
+  };
+  const shift = (direction: number) => {
+    const first = range.from;
+    const y = Number(first.slice(0, 4)), m = Number(first.slice(5, 7));
+    const date = new Date('2000-01-01T00:00:00Z');
+    date.setUTCFullYear(y + (group === 'year' ? direction * 12 : group === 'month' ? direction : 0),
+      m - 1 + (group === 'day' ? direction : 0), 1);
+    if (date.getUTCFullYear() >= 1 && date.getUTCFullYear() <= 9999) setAnchor(date.toISOString().slice(0, 10));
+  };
+  const openBucket = (bucket: Bucket) => drill({ from: bucket.from, through: bucket.through });
+  const bucketLabel = ({ from }: Bucket) => from.slice(0, group === 'year' ? 4 : group === 'month' ? 7 : 10);
+  const nextGroup = group === 'year' ? 'month' : 'day';
+  const maximum = Math.max(1, ...(result?.buckets.map(bucket => bucket.count) ?? []));
+
+  return <Card heading={libraryViews.find(v => v.value === view)?.label ?? 'Library'}>
+    <Actions>
+      <Button variant="secondary" onClick={refresh}>Refresh library</Button>
+      {view === 'recordings' && recordingOrigin && <Button variant="secondary" onClick={() => navigate(recordingOrigin)}>Back to {recordingOrigin}</Button>}
+    </Actions>
+    {loading && <p role="status">Reading the library…</p>}
+    {error && <p role="alert">{error}</p>}
+    {view === 'overview' && result && (result.total === 0 ?
+      <><p>Your library is empty.</p><Button onClick={() => navigate('import')}>Import a recording</Button></> :
+      <>
+        <div className="library-browse-counts">
+          <Button onClick={() => drill({})}>All recordings ({result.total})</Button>
+          <Button variant="secondary" onClick={() => drill({ date_status: 'dated' })}>Dated ({result.dated})</Button>
+          <Button variant="secondary" onClick={() => drill({ date_status: 'undated' })}>Undated ({result.undated})</Button>
+        </div>
+        <p>Recording dates (UTC): {result.earliest && result.latest ? result.earliest + ' to ' + result.latest :
+          result.earliest ? 'From ' + result.earliest : result.latest ? 'Through ' + result.latest : 'No dated recordings'}.</p>
+        <Button variant="secondary" onClick={() => navigate('timeline')}>Browse timeline</Button>
+        <h3>Media types</h3>
+        <Actions>{Object.entries(result.by_media_type).map(([type, count]) =>
+          <Button key={type} variant="secondary" onClick={() => drill({ media_type: type })}>{types[type] ?? type} ({count})</Button>)}</Actions>
+        <h3>Transcript availability</h3>
+        <Actions>{Object.entries(result.by_transcript).map(([state, count]) =>
+          <Button key={state} variant="secondary" onClick={() => drill({ transcript: state })}>{transcripts[state] ?? state} ({count})</Button>)}</Actions>
+      </>)}
+    {view === 'timeline' && <>
+      <Actions>
+        <Select label="Timeline scale" value={group} onChange={value => setGroup(value as Group)}
+          options={[{ value: 'year', label: 'Years' }, { value: 'month', label: 'Months' }, { value: 'day', label: 'Days' }]} />
+        <Input label="Timeline date" type="date" value={anchor || now} onChange={value => {
+          if (validDay(value)) setAnchor(value);
+        }} />
+        <Button variant="secondary" onClick={() => shift(-1)}>Earlier</Button>
+        <Button variant="secondary" onClick={() => shift(1)}>Later</Button>
+      </Actions>
+      <p>{range.from} to {range.through} (UTC). An approximate date can fall into more than one period.</p>
+      {result && <>
+        <Actions>
+          <Input label="From date" type="date" value={customFrom} onChange={setCustomFrom} />
+          <Input label="Through date" type="date" value={customThrough} onChange={setCustomThrough} />
+          <Button variant="secondary" disabled={!validDay(customFrom) || !validDay(customThrough) || customFrom > customThrough}
+            onClick={() => drill({ from: customFrom, through: customThrough })}>Browse date range</Button>
+        </Actions>
+        <Button variant="secondary" onClick={() => drill({ date_status: 'undated' })}>Undated ({result.undated})</Button>
+        <ul className="library-browse-chart" aria-label="Recording counts by period">
+          {result.buckets.map(bucket => <li key={bucket.from}>
+            <Button variant="secondary" onClick={() => openBucket(bucket)}>{bucketLabel(bucket)} ({bucket.count})</Button>
+            <meter aria-hidden="true" aria-label="Recordings" min={0} max={maximum} value={bucket.count} />
+          </li>)}
+        </ul>
+        <details>
+          <summary>Timeline table</summary>
+          <Table caption="Recording counts by period" heads={['Period', 'Recordings', 'Actions']}>
+            {result.buckets.map(bucket => <tr key={bucket.from}>
+              <td>{bucketLabel(bucket)}</td><td>{bucket.count}</td>
+              <td><Actions>
+                <Button variant="ghost" onClick={() => openBucket(bucket)}>Browse {bucketLabel(bucket)}</Button>
+                {group !== 'day' && <Button variant="ghost" onClick={() => { setAnchor(bucket.from); setGroup(nextGroup); }}>Zoom into {bucketLabel(bucket)}</Button>}
+              </Actions></td>
+            </tr>)}
+          </Table>
+        </details>
+      </>}
+    </>}
+    {view === 'recordings' && <>
+      <p>Filter: {[scope.media_type && types[scope.media_type], scope.transcript && transcripts[scope.transcript],
+        scope.date_status, scope.from && scope.through && scope.from + ' to ' + scope.through].filter(Boolean).join(', ') || 'All recordings'}</p>
+      {Object.keys(scope).length > 0 && <Button variant="secondary" onClick={() => { setScope({}); setEpoch(undefined); }}>Clear filters</Button>}
+      {result && <>
+        <p>{result.items.length} of {result.total} matching recordings loaded.</p>
+        {result.items.length === 0 ? <p>No recordings match. Change the filter or import a recording.</p> :
+          <Table caption="Library recordings" heads={['Title', 'Type', 'Recording date', 'Transcript', 'Actions']}>
+            {result.items.map(item => <tr key={item.id}>
+              <td>{item.title}</td><td>{types[item.media_type] ?? item.media_type}</td>
+              <td>{itemDate(item)}</td><td>{transcripts[item.transcript] ?? item.transcript}</td>
+              <td><span id={'open-recording-' + item.id}><Button variant="ghost" onClick={() => openRecording(item.id)}>Open {item.title}</Button></span></td>
+            </tr>)}
+          </Table>}
+        {result.next_id && <Button variant="secondary" disabled={loading} onClick={() => void more()}>Load more recordings</Button>}
+      </>}
+    </>}
+  </Card>;
+}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateNativeRequest} from './contracts.mjs';
+import {emptyLibrary,validateNativeRequest} from './contracts.mjs';
 import { JSDOM } from 'jsdom';
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://wails.localhost' });
 for (const key of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement', 'Event', 'MouseEvent'])
@@ -55,7 +55,8 @@ function fixture(selected = false) {
     } ; if (req.operation === 'setup.readiness')
         result = { tasks: [{ task: 'import', ready: true }, { task: 'transcription', ready: false, correction: 'Prepare an elected worker' }] }; if (req.operation === 'settings.show')
         result = { sections: { appearance: { value: null }, media_tools: { origin: 'package', value: null, revision: 'a'.repeat(64) }, processing_tools: { origin: 'package', value: null, revision: 'b'.repeat(64) } }, profiles: {}, credentials: { backend: 'native' } }; if (/list$/.test(req.operation))
-        result = { items: [] }; if (req.operation === 'workers.catalog')
+        result = { items: [] }; if (req.operation === 'timeline.library')
+        result = emptyLibrary(); if (req.operation === 'workers.catalog')
         result = { platform: 'windows_amd64', catalog: { profiles: [] } }; if (req.operation === 'models.defaults')
         result = []; if (req.operation === 'query.assistance-show')
         result = { revision: 0, configuration: null }; return { workspace_id: wid, result }; };
@@ -65,7 +66,7 @@ function button(name) { const b = [...document.querySelectorAll('button')].find(
 function field(name) { const l = [...document.querySelectorAll('label')].find(x => x.textContent === name); assert.ok(l, name); return document.getElementById(l.htmlFor); }
 async function click(name) { await act(async () => button(name).click()); }
 async function fill(name, value) { const c = field(name); await act(async () => { Object.getOwnPropertyDescriptor(c.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype, 'value').set.call(c, value); c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); }); }
-async function mount(b) { const root = createRoot(document.getElementById('root')); await act(async () => root.render(createElement(App, { bridge: b }))); return () => act(async () => root.unmount()); }
+async function mount(b) { window.localStorage.clear(); const root = createRoot(document.getElementById('root')); await act(async () => root.render(createElement(App, { bridge: b }))); return () => act(async () => root.unmount()); }
 test('fresh optional setup saves location without provisioning then reuses backends and reaches import', async () => { const b = fixture(), close = await mount(b); try {
     assert.match(document.body.textContent, /Step 1 of 5/);
     assert.equal(document.activeElement.textContent, 'Workspace and location (Step 1 of 5)');
@@ -207,6 +208,7 @@ test('late setup response cannot replace a new workspace selection', async () =>
 } return original(req); }; const close = await mount(b); try {
     await click('Set up library');
     await click('Continue');
+    await click('Change library');
     await fill('Workspace path', 'C:/other');
     b.SelectWorkspace = async (path) => ({ result: { workspace_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', display_name: 'Other library', path } });
     await click('Open workspace');

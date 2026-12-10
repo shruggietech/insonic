@@ -28,3 +28,7 @@ export function validateNativeRequest(request) {
   const valid = validate(envelope);
   return { valid, errors: ajv.errorsText(validate.errors) };
 }
+export const emptyLibrary = () => ({
+  catalog_revision: 1, total: 0, dated: 0, undated: 0,
+  by_media_type: {}, by_transcript: {}, buckets: [], items: [],
+});

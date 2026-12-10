@@ -127,6 +127,7 @@ type Catalog interface {
 	CancelWork(context.Context, string, string) (Work, error)
 	RetryWork(context.Context, string, string) (Work, error)
 	Library(context.Context, string) (LibraryEntry, error)
+	VisitLibrary(context.Context, *int64, func(LibraryBrowseEntry) error) (int64, error)
 	Libraries(context.Context) ([]LibraryEntry, error)
 	CommitLibrary(context.Context, Work, LibraryEntry) (LibraryEntry, error)
 	CommitAdmission(context.Context, Work, int, int64, LibraryEntry, *Recording, ...json.RawMessage) (LibraryEntry, *Recording, error)

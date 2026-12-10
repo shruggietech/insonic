@@ -196,6 +196,9 @@ func (q QueryInput) Validate() error {
 	return nil
 }
 func ExploreOperation(op string) bool {
+	if op == "timeline.library" {
+		return true
+	}
 	return strings.Contains("|speakers.discover|speakers.hypotheses|speakers.resolve|speakers.apply|speakers.retract|speakers.run|answers.request|answers.retry|answers.prepare|answers.show|answers.export|answers.validate|query.services|query.assistance-test|query.assist|query.assistance-show|query.assistance-set|graph.capabilities|graph.status|graph.publish|graph.rebuild|evidence.extract|evidence.import|evidence.show|query.run|query.explain|query.list|query.show|query.save|query.validate|timeline.calendar|timeline.recording|views.show|views.save|", "|"+op+"|")
 }
 func ExploreRequestValid(r Request) bool {

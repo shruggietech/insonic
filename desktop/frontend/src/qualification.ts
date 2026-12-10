@@ -163,12 +163,12 @@ async function qualifyJourney(
           ?.textContent?.includes('Working'),
       'UI operation did not finish.',
     );
-    const error = document.querySelector('[role=alert]');
+    const error = [...document.querySelectorAll('[role=alert]')].find(d => d.getClientRects().length);
     if (error) throw new Error(error.textContent ?? 'UI failure.');
   };
   const button = (text: string) => {
     const b = [...document.querySelectorAll('button')].find(
-      (b) => b.textContent === text,
+      (b) => b.textContent === text && b.getClientRects().length > 0,
     );
     if (!b) throw new Error(`Missing control: ${text}`);
     return b;
@@ -177,7 +177,7 @@ async function qualifyJourney(
     stage(`Click ${text}`);
     await wait(() => {
       const control = [...document.querySelectorAll('button')].find(
-        (candidate) => candidate.textContent === text,
+        (candidate) => candidate.textContent === text && candidate.getClientRects().length > 0,
       );
       if (!control || control.disabled || !control.getClientRects().length)
         return false;
@@ -190,7 +190,7 @@ async function qualifyJourney(
   const fill = async (label: string, value: string) => {
     stage(`Fill ${label}`);
     const l = [...document.querySelectorAll('label')].find(
-      (l) => l.textContent === label,
+      (l) => l.textContent === label && l.getClientRects().length > 0,
     );
     const control = l && document.getElementById(l.htmlFor);
     if (!(
@@ -275,14 +275,18 @@ async function qualifyJourney(
 
   await qualificationProgress(bridge, 'daily-originals');
   await click('Library');
+  await click('Recordings');
   await click('Open Qualification audio');
+  await click('Metadata & originals');
   await click('Show original files');
   await wait(() => document.body.textContent?.includes('speech.flac') === true &&
     document.body.textContent?.includes('qualification-renamed.flac') === true, 'The restored original and its renamed occurrence did not render.');
   await click('Save qualification-renamed.flac as');
   await wait(async () => result(await bridge.NativeQualificationData!()).exported_original_verified === true,
     'The desktop save did not produce the expected original bytes.');
+  await click('Back to recordings');
   await click('Open Qualification legacy');
+  await click('Metadata & originals');
   await click('Show original files');
   await wait(() => document.body.textContent?.includes('No exact original is available for this recording.') === true,
     'The legacy recording did not disclose that its exact original is unavailable.');
@@ -297,7 +301,7 @@ async function qualifyJourney(
   const editedPreset=await call('import-presets.show','',{selection:savedPreset.id});
   if(editedPreset.revision<=savedPreset.revision||editedPreset.options.timezone!=='Europe/London')throw new Error('Mounted preset update did not persist.');
   flags.ui_import_presets='passed';
-  await click('Library');await fill('Saved import preset',savedPreset.id);
+  await click('Library');await click('Import recordings');await fill('Saved import preset',savedPreset.id);
   const distinctLabel = [...document.querySelectorAll('label')].find(
     (l) => l.textContent === 'Create a distinct library entry for this source',
   );
@@ -383,6 +387,7 @@ async function qualifyJourney(
     flags[`ui_${kind==='video'?'video_source_audio':kind}_playback`] = 'passed';
     if (kind === 'audio') {
       await qualificationProgress(bridge, 'metadata-date');
+      await click('Metadata & originals');
       await click('Inspect raw metadata and dates');
       if (!document.querySelector('details[open]'))
         throw new Error('Metadata details did not render.');
@@ -391,6 +396,7 @@ async function qualifyJourney(
       if(document.body.textContent?.includes('Verify identity and reconnect')) throw new Error('Canonical audio exposed reference relocation.');
       flags.ui_metadata_date = 'passed';
       await qualificationProgress(bridge, 'assembly');
+      await click('Transcript');
       await fill('Turn label', 'Qualification voice');
       await fill('Turn start milliseconds', '2500');
       await fill('Turn end milliseconds', '2600');
@@ -435,8 +441,42 @@ async function qualifyJourney(
       });
       flags.ui_cue_seek = 'passed';
     }
+    await click('Back to import');
   }
   flags.ui_library_import = 'passed';
+  await qualificationProgress(bridge, 'visual-library');
+  await click('Overview');
+  await wait(() => [...document.querySelectorAll('button')].some(b =>
+    b.getClientRects().length > 0 && /^All recordings \([1-9]\d*\)$/.test(b.textContent ?? '')),
+    'The populated library did not show its recording count.');
+  await click('Browse timeline');
+  await fill('Timeline scale', 'day');
+  await fill('Timeline date', '1961-01-20');
+  const jan20 = await call('timeline.library', '', {
+    view: 'timeline', from: '1961-01-01', through: '1961-01-31', group_by: 'day',
+  });
+  const expectedDay = jan20.buckets.find((bucket: Obj) => bucket.from === '1961-01-20');
+  if (!expectedDay?.count) throw new Error('The saved origination date is missing from the fixture catalog.');
+  await click(`1961-01-20 (${expectedDay.count})`);
+  const list = () => document.querySelector('table[aria-label="Library recordings"]') ??
+    [...document.querySelectorAll('table')].find(table => table.caption?.textContent === 'Library recordings');
+  await wait(() => list()?.textContent?.includes('Desktop qualification audio') === true &&
+    list()?.textContent?.includes('Desktop qualification video') === false,
+    'The selected day did not match the saved recording.');
+  await click('Open Desktop qualification audio');
+  await click('Transcript');
+  await click('Seek speaker span');
+  await decodeAt('[aria-label="Recording details"] audio', 2.5);
+  await click('Back to recordings');
+  if (document.activeElement?.textContent !== 'Open Desktop qualification audio' ||
+    list()?.textContent?.includes('Desktop qualification video') !== false)
+    throw new Error('Playback return did not restore the filtered row and focus.');
+  await click('Back to timeline');
+  if (!(document.querySelector('input[type=date]') instanceof HTMLInputElement) ||
+    (document.querySelector('input[type=date]') as HTMLInputElement).value !== '1961-01-20')
+    throw new Error('The timeline lost its date on return.');
+  await click('Import recordings');
+  flags.ui_visual_library = 'passed';
   const importJobs = await call('work.list', '', {limit: 100});
   const admissionIDs = new Map<string, string>();
   for (const job of importJobs.items.filter((item: Obj) => item.kind === 'media.import' && !initialImportIDs.has(item.work_id ?? item.id))) {
@@ -468,6 +508,7 @@ async function qualifyJourney(
   await fill('Import processing pipeline', fixtures.processing_pipeline_id);
   await click('Save preset');
   await click('Library');
+  await click('Import recordings');
   await fill('Saved import preset', savedPreset.id);
   const createDistinct = document.getElementById(distinctLabel?.htmlFor ?? '') ?? [...document.querySelectorAll('label')]
     .find(label => label.textContent === 'Create a distinct library entry for this source')?.control;
@@ -498,7 +539,7 @@ async function qualifyJourney(
   await click('Save term');
   if (
     !document
-      .querySelector('table')
+      .querySelector('[aria-label="Terms controls"] table')
       ?.textContent?.includes('Qualification terminology')
   )
     throw new Error('Term did not persist.');
@@ -510,7 +551,7 @@ async function qualifyJourney(
   await click('Save speaker and aliases');
   if (
     !document
-      .querySelector('table')
+      .querySelector('[aria-label="Speakers controls"] table')
       ?.textContent?.includes('Qualification person')
   )
     throw new Error('Speaker did not persist.');
@@ -559,7 +600,8 @@ async function qualifyJourney(
     throw new Error('Restored speaker biography or its literal source did not render.');
   flags.ui_speakers = 'passed';
   await qualificationProgress(bridge, 'rosters');
-  await click('Library');await click('Refresh library');await click('Open Desktop qualification video');
+  await click('Library');await click('Recordings');await click('Refresh library');await click('Open Desktop qualification video');
+  await click('People');
   await fill('Roster speaker references',person.speaker.id);await click('Apply roster edit');
   if(!document.body.textContent?.includes('Qualification person'))throw new Error('Declared roster identity missing.');
   const libraries=await call('media.list','',{limit:100});const target=libraries.items.find((item:Obj)=>item.title==='Desktop qualification video');
@@ -571,6 +613,7 @@ async function qualifyJourney(
   flags.ui_rosters='passed';
   const clearedRoster=await call('recordings.roster.show',target.id);
   await qualificationProgress(bridge, 'audio-replacement');
+  await click('Import recordings');
   const targetLabel=[...document.querySelectorAll('label')].find(l=>l.textContent==='Target existing recording audio');
   const targetControl=targetLabel&&document.getElementById(targetLabel.htmlFor);if(!(targetControl instanceof HTMLInputElement))throw new Error('Target audio control missing.');targetControl.click();await idle();
   await fill('Existing recording ID or exact title',target.id);await fill('Media path or URL',fixtures.video_path);

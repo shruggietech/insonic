@@ -19,6 +19,9 @@ import { Explore } from './explore';
 import { SpeakerModels } from './speaker-models';
 import {bindHelpNavigation} from './help';
 import {bindNativeFileMenu} from './native-menu';
+import { libraryViews, readDesktopPreference, writeDesktopPreference, type LibraryView } from './library-browse';
+
+const lastWorkspacePreference = 'insonic.library.last-location';
 export function App({ bridge }: { bridge: NativeBridge }) {
   const client = useMemo(() => new Client(bridge), [bridge]);
   const [workspace, setWorkspace] = useState<Obj>(),
@@ -27,6 +30,8 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     [create, setCreate] = useState(false),
     [screen, setScreen] = useState('Library'),
     [jobSelection, setJobSelection] = useState(''),
+    [libraryRequest, setLibraryRequest] = useState<{ view: LibraryView }>(),
+    [workspaceChooser, setWorkspaceChooser] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
     [busy, setBusy] = useState(0);
@@ -67,6 +72,17 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     finally{setHelpOpening(false)}
   };
   const generation = useRef(0);
+  const selectingWorkspace = useRef(false);
+  function adoptWorkspace(value: Obj) {
+    ++generation.current;
+    client.select(value.workspace_id);
+    setWorkspace(value);
+    setLibraryRequest(undefined);
+    setJobSelection('');
+    setWorkspaceChooser(false);
+    setPath(value.path ?? '');
+    if (value.path) writeDesktopPreference(lastWorkspacePreference, value.path);
+  }
   const run: Run = async (action) => {
     const token = generation.current;
     setError('');
@@ -106,13 +122,23 @@ export function App({ bridge }: { bridge: NativeBridge }) {
       const response = await bridge.Show();
       if (token !== generation.current) return;
       if (response.error?.code === 'not_found') {
+        const previous = readDesktopPreference(lastWorkspacePreference);
+        if (previous) {
+          const restored = await bridge.SelectWorkspace(previous, '', false);
+          if (token !== generation.current) return;
+          if (!restored.error && restored.workspace_id) {
+            adoptWorkspace({ ...result(restored), workspace_id: restored.workspace_id });
+            return;
+          }
+          writeDesktopPreference(lastWorkspacePreference, '');
+          setError('The previous library could not be reopened. Choose its current folder to continue.');
+        }
         if(bridge.SetupDraft)setScreen('Setup');
         return;
       }
       const value = result(response);
       if (response.workspace_id) {
-        client.select(response.workspace_id);
-        setWorkspace({ ...value, workspace_id: response.workspace_id });
+        adoptWorkspace({ ...value, workspace_id: response.workspace_id });
       }
     });
   }, [bridge]);
@@ -144,14 +170,29 @@ export function App({ bridge }: { bridge: NativeBridge }) {
           );
       });
   }, [workspace?.workspace_id]);
+  useEffect(() => {
+    const stop = window.runtime?.EventsOn('library-view', view => {
+      const selection = libraryViews.find(candidate => candidate.value === view);
+      if (!workspace || !selection) return;
+      ++generation.current;
+      client.invalidate();
+      setLibraryRequest({ view: selection.value });
+      setScreen('Library');
+      setError('');
+      setNotice('');
+    });
+    return typeof stop === 'function' ? stop : undefined;
+  }, [client, workspace]);
   const selectWorkspace = async () => {
-    const token = generation.current;
-    const response = await bridge.SelectWorkspace(path, name, create);
-    if (token !== generation.current) return;
-    const value = result(response);
-    client.select(value.workspace_id);
-    setWorkspace(value);
-    setScreen('Library');
+    if (selectingWorkspace.current) return;
+    selectingWorkspace.current = true;
+    try {
+      const response = await bridge.SelectWorkspace(path, name, create);
+      adoptWorkspace(result(response));
+      setScreen('Library');
+    } finally {
+      selectingWorkspace.current = false;
+    }
   };
   const navigation = [
     'Library',
@@ -206,6 +247,9 @@ export function App({ bridge }: { bridge: NativeBridge }) {
               ? `Selected: ${workspace.display_name ?? workspace.workspace_id}`
               : 'Choose where your library and durable jobs live.'}
           </p>
+          {workspace && <Button variant="secondary" aria-expanded={workspaceChooser}
+            onClick={() => setWorkspaceChooser(value => !value)}>Change library</Button>}
+          {(!workspace || workspaceChooser) &&
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -236,10 +280,10 @@ export function App({ bridge }: { bridge: NativeBridge }) {
             {create && (
               <Input label="Workspace name" value={name} onChange={setName} />
             )}
-            {create&&bridge.BackendSetup?<BackendSetup bridge={bridge} run={run} path={path} name={name} onConfigured={value=>{client.select(value.workspace_id);setWorkspace(value);setPath(value.path);setScreen("Library")}}/>:<Button type="submit">
+            {create&&bridge.BackendSetup?<BackendSetup bridge={bridge} run={run} path={path} name={name} onConfigured={value=>{adoptWorkspace(value);setScreen("Library")}}/>:<Button type="submit">
               {create ? 'Create workspace' : 'Open workspace'}
             </Button>}
-          </form>
+          </form>}
         </Card>
         <div role="status" aria-live="polite">
           {busy > 0 ? 'Working…' : notice}
@@ -253,22 +297,27 @@ export function App({ bridge }: { bridge: NativeBridge }) {
             </p>
           </div>
         )}
-        {screen==='Setup'&&bridge.SetupDraft ? <Setup client={client} onWorkspace={value=>{++generation.current;client.select(value.workspace_id);setWorkspace(value);setPath(value.path??'')}} onNavigate={view=>{++generation.current;client.invalidate();setScreen(view);setError('');setNotice('')}} onClose={()=>{setScreen('Library');setError('');setNotice('Setup can be reopened through Settings.')}}/> : workspace ? (
+        {workspace && <section key={workspace.workspace_id} aria-label="Library controls" hidden={screen !== 'Library'}>
+          <Library client={client} run={run} active={screen === 'Library'} request={libraryRequest}
+            openPresets={() => setScreen('Import presets')} openJob={id => {
+              ++generation.current;
+              client.invalidate();
+              setJobSelection(id);
+              setError('');
+              setNotice('');
+              setScreen('Jobs');
+            }} />
+        </section>}
+        {screen==='Setup'&&bridge.SetupDraft ? <Setup client={client} onWorkspace={adoptWorkspace} onNavigate={(view, libraryView)=>{++generation.current;client.invalidate();if(libraryView)setLibraryRequest({view:libraryView});setScreen(view);setError('');setNotice('')}} onClose={()=>{setScreen('Library');setError('');setNotice('Setup can be reopened through Settings.')}}/> : workspace ? (screen === 'Library' ? null : (
           <section
             key={`${workspace.workspace_id}:${screen}`}
             aria-label={`${screen} controls`}
           >
-            {screen === 'Library' ? (
-              <Library client={client} run={run} openJob={id => {
-                ++generation.current;
-                client.invalidate();
-                setJobSelection(id);
-                setError('');
-                setNotice('');
-                setScreen('Jobs');
-              }} />
-            ) : screen === 'Explore' ? (<Explore client={client} run={run}/>) : screen === 'Jobs' ? (
-              <Jobs client={client} run={run} initialWorkID={jobSelection} />
+            {screen === 'Explore' ? (<Explore client={client} run={run}/>) : screen === 'Jobs' ? (
+              <>
+                {jobSelection && <Button variant="secondary" onClick={() => setScreen('Library')}>Return to Library</Button>}
+                <Jobs client={client} run={run} initialWorkID={jobSelection} />
+              </>
             ) : screen === 'Import presets' ? (<ImportPresets client={client} run={run}/>) : screen === 'Pipelines' ? (
               <Pipelines client={client} run={run} />
             ) : screen === 'Speakers' ? (
@@ -283,11 +332,11 @@ export function App({ bridge }: { bridge: NativeBridge }) {
                 run={run}
                 appearance={applyAppearance}
                 onSetup={bridge.SetupDraft?()=>setScreen('Setup'):undefined}
-                onWorkspace={value=>{client.select(value.workspace_id);setWorkspace(value);setPath(value.path);setScreen("Library")}}
+                onWorkspace={value=>{adoptWorkspace(value);setScreen("Library")}}
               />
             )}
           </section>
-        ) : (
+        )) : (
           <EmptyState
             id="workspace-empty"
             heading="Open your voice archive"

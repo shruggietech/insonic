@@ -41,7 +41,7 @@ export interface NativeBridge {
 declare global {
   interface Window {
     go: { desktop: { Bridge: NativeBridge } };
-    runtime?: { EventsOn(name: string, callback: () => void): void };
+    runtime?: { EventsOn(name: string, callback: (data?: unknown) => void): (() => void) | void };
     insonicQualification?: () => Promise<void>;
   }
 }
