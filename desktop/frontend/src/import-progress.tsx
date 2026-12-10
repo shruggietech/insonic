@@ -17,7 +17,7 @@ export function ImportProgress({ client, workID, openRecording, openJob, onSettl
   const [state, setState] = useState<{ work: Obj; items?: Obj[]; jobs?: Obj[]; biographyWork?: string; biographyState?: string }>();
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
-  const reported = useRef(false);
+  const reported = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     const owned = new AbortController();
@@ -36,8 +36,9 @@ export function ImportProgress({ client, workID, openRecording, openJob, onSettl
           const jobs = await Promise.all(ids.map(id => client.call('work.show', id, undefined, owned.signal)));
           if (owned.signal.aborted) return;
           setState({ work, items, jobs, biographyWork: page.biography_work_id, biographyState: page.biography_state });
-          if (!reported.current) {
-            reported.current = true;
+          const settled = jobs.flatMap((job, index) => complete(job.state) ? [ids[index] + ':' + job.state] : []).sort().join('|');
+          if (reported.current !== settled) {
+            reported.current = settled;
             onSettled?.();
           }
           pending = jobs.some(job => !complete(job.state));

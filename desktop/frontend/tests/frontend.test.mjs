@@ -623,6 +623,7 @@ test('Library timeline drills into a revisioned page and restores focus after pl
   const bridge = mock();
   const operate = bridge.Operate;
   const laterID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  let revised = false;
   bridge.Operate = async request => {
     const response = await operate(request);
     if (request.operation !== 'timeline.library') return response;
@@ -636,6 +637,7 @@ test('Library timeline drills into a revisioned page and restores focus after pl
     };
     if (view === 'recordings') {
       assert.equal(request.data.expected_revision, 1);
+      if (revised) return { error: { code: 'conflict', message: 'The catalog revision changed.' } };
       assert.equal(request.data.from, '1961-01-01');
       assert.equal(request.data.through, '1961-12-31');
       response.result = {
@@ -668,6 +670,10 @@ test('Library timeline drills into a revisioned page and restores focus after pl
     await click('Back to timeline');
     assert.equal(button('Timeline').getAttribute('aria-current'), 'page');
     assert.equal(document.activeElement, button('1961 (2)'));
+    revised = true;
+    await click('1961 (2)');
+    assert.match(document.querySelector('[role=alert]').textContent, /The library changed/);
+    assert.equal(document.body.textContent.includes('Approximate speech'), false);
   } finally { await unmount(); }
 });
 test('Opening a restored copy discards the prior catalog view even when its workspace ID matches', async () => {
@@ -743,6 +749,46 @@ test('import outcomes open the accepted recording and the durable processing job
     await click('Back to import');await click('Open processing job');
     assert.ok(button('Retry this job'));
     assert.ok(bridge.calls.some(call => call.operation === 'work.results' && call.item_id === processingID));
+  } finally { await unmount(); }
+});
+test('Library refreshes its cached transcript summary when import processing settles', async () => {
+  const bridge = mock();
+  const operate = bridge.Operate;
+  const importID = '55555555-5555-4555-8555-555555555555';
+  const processingID = '66666666-6666-4666-8666-666666666666';
+  let finished = false;
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    switch (request.operation) {
+      case 'media.import':
+        response.result = { work_id: importID };
+        break;
+      case 'work.show':
+        response.result = request.item_id === importID
+          ? { id: importID, state: 'succeeded' }
+          : { id: processingID, state: finished ? 'succeeded' : 'running' };
+        break;
+      case 'work.results':
+        response.result = { items: [{ media_id: mid, state: 'admitted', queued_job_ids: [processingID] }] };
+        break;
+      case 'timeline.library':
+        response.result.by_transcript = finished ? { ready: 1 } : { untranscribed: 1 };
+        break;
+    }
+    return response;
+  };
+  await mount(bridge);
+  try {
+    await click('Import recordings');
+    await fill('Media path or URL', '/new-recording.wav');
+    await click('Import');
+    await click('Overview');
+    assert.ok(button('Untranscribed (1)'));
+    finished = true;
+    await click('Import recordings');
+    await click('Refresh import status');
+    await click('Overview');
+    assert.ok(button('Current transcript (1)'));
   } finally { await unmount(); }
 });
 test('rendered assembly and export requests satisfy the published shared envelope', async () => {

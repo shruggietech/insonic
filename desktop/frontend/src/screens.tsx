@@ -145,6 +145,11 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
   const onImportSettled = useCallback(() => setRefreshKey(value => value + 1), []);
   const origin = useRef<LibraryView>('recordings');
   const focusReturn = useRef('');
+  const restoreRecordingFocus = useCallback(() => {
+    if (!focusReturn.current) return;
+    document.getElementById('open-recording-' + focusReturn.current)?.querySelector('button')?.focus();
+    focusReturn.current = '';
+  }, []);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const [entry, setEntry] = useState<Obj>();
   const [metadata, setMetadata] = useState<Obj>();
@@ -212,6 +217,7 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
   });
   const entryID = entry?.id ?? entry?.media_id ?? '';
   const navigate = (next: LibraryView) => {
+    focusReturn.current = '';
     if (next !== 'import') setBrowseView(next);
     setView(next);
     writeDesktopPreference(preference, next);
@@ -223,10 +229,6 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
   useEffect(() => {
     if (!active) playback.clear();
     else if (view === 'detail' && entryID) detailHeading.current?.focus();
-    else if (focusReturn.current) {
-      document.getElementById('open-recording-' + focusReturn.current)?.querySelector('button')?.focus();
-      focusReturn.current = '';
-    }
   }, [active, view, entryID]);
   const select = async (id: string) => {
     const generation = ++selected.current;
@@ -281,8 +283,8 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
   };
   const returnFromRecording = () => {
     selected.current++;
-    focusReturn.current = entryID;
     navigate(origin.current);
+    if (origin.current === 'recordings') focusReturn.current = entryID;
   };
   const refresh = async () => {
     if (entryID) await select(entryID);
@@ -343,7 +345,7 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
       </nav>
       <div hidden={view === 'import' || view === 'detail'}>
         <LibraryBrowse client={client} view={browseView} enabled={active && view !== 'import' && view !== 'detail'}
-          navigate={navigate} openRecording={openRecording} refreshKey={refreshKey} />
+          navigate={navigate} openRecording={openRecording} refreshKey={refreshKey} restoreRecordingFocus={restoreRecordingFocus} />
       </div>
       <div hidden={view !== 'import'}>
       <Card heading="Add audio or video">

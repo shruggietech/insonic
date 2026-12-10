@@ -65,9 +65,9 @@ function itemDate(item: Item) {
     item.earliest ? 'From ' + item.earliest : 'Through ' + item.latest;
 }
 
-export function LibraryBrowse({ client, view, enabled, navigate, openRecording, refreshKey }: {
+export function LibraryBrowse({ client, view, enabled, navigate, openRecording, refreshKey, restoreRecordingFocus }: {
   client: Client; view: BrowseView; enabled: boolean; navigate: (view: LibraryView) => void;
-  openRecording: (id: string) => void; refreshKey: number;
+  openRecording: (id: string) => void; refreshKey: number; restoreRecordingFocus: () => void;
 }) {
   const [scope, setScope] = useState<Scope>({});
   const [recordingOrigin, setRecordingOrigin] = useState<BrowseView>();
@@ -92,10 +92,15 @@ export function LibraryBrowse({ client, view, enabled, navigate, openRecording, 
   const result = current?.key === key ? current.data : undefined;
 
   useEffect(() => {
-    if (!enabled || !result || view === 'recordings' || !returnControl.current) return;
+    if (!enabled || !result) return;
+    if (view === 'recordings') {
+      restoreRecordingFocus();
+      return;
+    }
+    if (!returnControl.current) return;
     document.getElementById(returnControl.current)?.focus();
     returnControl.current = '';
-  }, [enabled, view, result]);
+  }, [enabled, view, result, restoreRecordingFocus]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -133,6 +138,7 @@ export function LibraryBrowse({ client, view, enabled, navigate, openRecording, 
   };
   const drill = (filter: Scope, control: string) => {
     if (!result) return;
+    delete cache.current.recordings;
     setScope(filter);
     setRecordingOrigin(view);
     setEpoch(result.catalog_revision);
@@ -228,8 +234,11 @@ export function LibraryBrowse({ client, view, enabled, navigate, openRecording, 
             <meter aria-hidden="true" aria-label="Recordings" min={0} max={maximum} value={bucket.count} />
           </li>)}
         </ul>
-        <details open={showTimelineTable} onToggle={event => setShowTimelineTable(event.currentTarget.open)}>
-          <summary>Timeline table</summary>
+        <details open={showTimelineTable}>
+          <summary onClick={event => {
+            event.preventDefault();
+            setShowTimelineTable(open => !open);
+          }}>Timeline table</summary>
           <Table caption="Recording counts by period" heads={['Period', 'Recordings', 'Actions']}>
             {result.buckets.map(bucket => <tr key={bucket.from}>
               <td>{bucketLabel(bucket)}</td><td>{bucket.count}</td>

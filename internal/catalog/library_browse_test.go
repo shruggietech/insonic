@@ -4,6 +4,7 @@ package catalog
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/shruggietech/insonic/internal/contracts"
 )
@@ -39,4 +40,29 @@ func libraryBrowseSnapshotSuite(t *testing.T, store *Store) {
 
 func TestSQLiteLibraryBrowseSnapshot(t *testing.T) {
 	libraryBrowseSnapshotSuite(t, localStore(t, contracts.ID()))
+}
+
+func TestSQLiteLibraryBrowseWhileWriterHoldsTransaction(t *testing.T) {
+	ctx := context.Background()
+	store := localStore(t, contracts.ID())
+	_, entry, _ := recordingFixture(t, store)
+	writer, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err = store.exec(ctx, writer, "UPDATE library_entry SET title=? WHERE workspace_id=? AND id=?",
+		"Uncommitted update", store.workspace, entry.ID); err != nil {
+		t.Fatal(err)
+	}
+	bounded, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	var titles []string
+	_, err = store.VisitLibrary(bounded, nil, func(row LibraryBrowseEntry) error {
+		titles = append(titles, row.Title)
+		return nil
+	})
+	if err != nil || len(titles) != 1 || titles[0] != entry.Title {
+		t.Fatalf("browse did not coexist with the WAL writer: %v, %v", titles, err)
+	}
 }

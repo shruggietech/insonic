@@ -3,7 +3,6 @@ package catalog
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 
 	"github.com/shruggietech/insonic/internal/contracts"
@@ -17,15 +16,11 @@ type LibraryBrowseEntry struct {
 }
 
 func (s *Store) VisitLibrary(ctx context.Context, expected *int64, visit func(LibraryBrowseEntry) error) (int64, error) {
-	options := &sql.TxOptions{ReadOnly: true}
-	if s.backend == "postgresql" {
-		options.Isolation = sql.LevelRepeatableRead
-	}
-	tx, err := s.db.BeginTx(ctx, options)
+	tx, done, err := s.beginReadSnapshot(ctx)
 	if err != nil {
-		return 0, sanitize(err)
+		return 0, err
 	}
-	defer tx.Rollback()
+	defer done()
 
 	var revision int64
 	if err = s.row(ctx, tx, "SELECT revision FROM workspace WHERE id=?", s.workspace).Scan(&revision); err != nil {
