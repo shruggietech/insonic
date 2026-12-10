@@ -154,7 +154,11 @@ async function qualifyJourney(
   ) => {
     await qualificationWait(condition, message, timeout);
   };
-  const idle = async () => {
+  const isLibraryConflict = (alert: Element) => !!alert.closest('[aria-label="Library controls"]') &&
+    alert.textContent?.trim() === 'The library changed. Refresh to recalculate these results.';
+  const libraryConflict = () => [...document.querySelectorAll('[role=alert]')]
+    .some(alert => !!alert.getClientRects().length && isLibraryConflict(alert));
+  const idle = async (allowLibraryConflict = false) => {
     await qualificationTurn();
     await wait(
       () =>
@@ -163,7 +167,8 @@ async function qualifyJourney(
           ?.textContent?.includes('Working'),
       'UI operation did not finish.',
     );
-    const error = [...document.querySelectorAll('[role=alert]')].find(d => d.getClientRects().length);
+    const error = [...document.querySelectorAll('[role=alert]')].find(d =>
+      d.getClientRects().length && !(allowLibraryConflict && isLibraryConflict(d)));
     if (error) throw new Error(error.textContent ?? 'UI failure.');
   };
   const button = (text: string) => {
@@ -173,7 +178,7 @@ async function qualifyJourney(
     if (!b) throw new Error(`Missing control: ${text}`);
     return b;
   };
-  const click = async (text: string) => {
+  const click = async (text: string, allowLibraryConflict = false) => {
     stage(`Click ${text}`);
     await wait(() => {
       const control = [...document.querySelectorAll('button')].find(
@@ -185,7 +190,7 @@ async function qualifyJourney(
       return style.visibility !== 'hidden' && style.visibility !== 'collapse';
     }, `Control did not become visible and enabled: ${text}`);
     qualificationAction(() => button(text).click());
-    await idle();
+    await idle(allowLibraryConflict);
   };
   const fill = async (label: string, value: string) => {
     stage(`Fill ${label}`);
@@ -202,6 +207,13 @@ async function qualifyJourney(
     await qualificationValue(control, value);
   };
   const flags: Obj = {};
+  const requireLibraryMatches = async (condition: () => boolean, message: string) => {
+    await wait(() => condition() || libraryConflict(), message);
+    if (libraryConflict()) {
+      await click('Refresh library');
+      await wait(condition, message);
+    }
+  };
   desktopDensityGeometry();
   stage('Wait for mounted Library initialization');
   await idle();
@@ -743,8 +755,8 @@ async function qualifyJourney(
     }
   }, 'The Library could not finish two pages at a single catalog revision.');
   await click('Refresh library');
-  await click(`All recordings (${recordingCount})`);
-  await wait(() => document.body.textContent?.includes(`${recordingCount} of ${recordingCount} matching recordings loaded.`) === true,
+  await click(`All recordings (${recordingCount})`, true);
+  await requireLibraryMatches(() => document.body.textContent?.includes(`${recordingCount} of ${recordingCount} matching recordings loaded.`) === true,
     'The Overview count did not open its expected recording list.');
   await click('Back to overview');
   await click('Browse timeline');
@@ -755,10 +767,10 @@ async function qualifyJourney(
   });
   const expectedDay = jan20.buckets.find((bucket: Obj) => bucket.from === '1961-01-20');
   if (!expectedDay?.count) throw new Error('The saved origination date is missing from the fixture catalog.');
-  await click(`1961-01-20 (${expectedDay.count})`);
+  await click(`1961-01-20 (${expectedDay.count})`, true);
   const list = () => document.querySelector('table[aria-label="Library recordings"]') ??
     [...document.querySelectorAll('table')].find(table => table.caption?.textContent === 'Library recordings');
-  await wait(() => list()?.textContent?.includes('Desktop qualification audio') === true &&
+  await requireLibraryMatches(() => list()?.textContent?.includes('Desktop qualification audio') === true &&
     list()?.textContent?.includes('Desktop qualification video') === false,
     'The selected day did not match the saved recording.');
   await click('Open Desktop qualification audio');
@@ -781,8 +793,9 @@ async function qualifyJourney(
   const tableToggle = timelineTable();
   if (!tableToggle) throw new Error('The timeline table has no accessible disclosure.');
   qualificationAction(() => tableToggle.click());
-  await click('Browse 1961-01-20');
-  await wait(() => list()?.textContent?.includes('Desktop qualification audio') === true,
+  await click('Browse 1961-01-20', true);
+  await requireLibraryMatches(() => list()?.textContent?.includes('Desktop qualification audio') === true &&
+    list()?.textContent?.includes('Desktop qualification video') === false,
     'The timeline table action did not open the expected recording.');
   await click('Back to timeline');
   flags.ui_visual_library = 'passed';
