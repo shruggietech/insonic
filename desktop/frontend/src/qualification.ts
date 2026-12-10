@@ -446,9 +446,18 @@ async function qualifyJourney(
   flags.ui_library_import = 'passed';
   await qualificationProgress(bridge, 'visual-library');
   await click('Overview');
-  await wait(() => [...document.querySelectorAll('button')].some(b =>
-    b.getClientRects().length > 0 && /^All recordings \([1-9]\d*\)$/.test(b.textContent ?? '')),
-    'The populated library did not show its recording count.');
+  const overview = await call('timeline.library', '', { view: 'overview' });
+  const pageOptions = { view: 'recordings', limit: 1, expected_revision: overview.catalog_revision };
+  const firstPage = await call('timeline.library', '', pageOptions);
+  if (firstPage.items.length !== 1 || !firstPage.next_id || firstPage.total !== overview.total)
+    throw new Error('The catalog summary and first recording page disagree.');
+  const nextPage = await call('timeline.library', '', { ...pageOptions, after_id: firstPage.next_id });
+  if (nextPage.items.length !== 1 || nextPage.items[0].id === firstPage.items[0].id || nextPage.total !== overview.total)
+    throw new Error('The catalog continuation did not retain its expected recording count and cursor.');
+  await click(`All recordings (${overview.total})`);
+  await wait(() => document.body.textContent?.includes(`${overview.total} of ${overview.total} matching recordings loaded.`) === true,
+    'The Overview count did not open its expected recording list.');
+  await click('Back to overview');
   await click('Browse timeline');
   await fill('Timeline scale', 'day');
   await fill('Timeline date', '1961-01-20');
@@ -475,6 +484,13 @@ async function qualifyJourney(
   if (!(document.querySelector('input[type=date]') instanceof HTMLInputElement) ||
     (document.querySelector('input[type=date]') as HTMLInputElement).value !== '1961-01-20')
     throw new Error('The timeline lost its date on return.');
+  const dateTable = document.querySelector<HTMLDetailsElement>('[aria-label="Library controls"] .library-browse-chart + details');
+  const tableToggle = dateTable?.querySelector('summary');
+  if (!tableToggle) throw new Error('The timeline table has no accessible disclosure.');
+  qualificationAction(() => tableToggle.click());
+  await click('Browse 1961-01-20');
+  await wait(() => list()?.textContent?.includes('Desktop qualification audio') === true,
+    'The timeline table action did not open the expected recording.');
   await click('Import recordings');
   flags.ui_visual_library = 'passed';
   const importJobs = await call('work.list', '', {limit: 100});
@@ -722,10 +738,12 @@ async function qualifyJourney(
   const observeCompact = async () => {
     desktopDensityGeometry();
     const main=document.querySelector('.desktop-content');
-    const action=main?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    const action=[...(main?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
+      .find(node => node.getClientRects().length > 0);
     if(!action)throw new Error('Workflow focus target missing.');
     action.focus();if(document.activeElement!==action)throw new Error('Workflow action could not receive keyboard focus.');
-    const input=main?.querySelector<HTMLInputElement>('.desktop-selection input[type="checkbox"]:not(:disabled)');
+    const input=[...(main?.querySelectorAll<HTMLInputElement>('.desktop-selection input[type="checkbox"]:not(:disabled)') ?? [])]
+      .find(node => node.getClientRects().length > 0);
     if(input){
       const label=input.closest('label'),before=input.checked;
       if(!label||label.control!==input)throw new Error('Workflow selection label missing.');

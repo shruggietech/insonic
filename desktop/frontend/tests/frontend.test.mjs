@@ -667,6 +667,31 @@ test('Library timeline drills into a revisioned page and restores focus after pl
     assert.match(document.body.textContent, /1961-01-20 to 1961-02-01/);
     await click('Back to timeline');
     assert.equal(button('Timeline').getAttribute('aria-current'), 'page');
+    assert.equal(document.activeElement, button('1961 (2)'));
+  } finally { await unmount(); }
+});
+test('Opening a restored copy discards the prior catalog view even when its workspace ID matches', async () => {
+  const bridge = mock();
+  const operate = bridge.Operate;
+  let restored = false;
+  bridge.SelectWorkspace = async path => {
+    restored = true;
+    return { workspace_id: wid, result: { workspace_id: wid, display_name: 'Restored copy', path } };
+  };
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    if (restored && request.operation === 'timeline.library') response.result = emptyLibrary();
+    return response;
+  };
+  await mount(bridge);
+  try {
+    assert.ok(button('All recordings (1)'));
+    await click('Change library');
+    await fill('Workspace path', 'C:/restored-fixture');
+    await click('Open workspace');
+    assert.match(document.body.textContent, /Selected: Restored copy/);
+    assert.match(document.body.textContent, /Your library is empty/);
+    assert.equal(document.body.textContent.includes('All recordings (1)'), false);
   } finally { await unmount(); }
 });
 test('rendered import includes the published manifest discriminator and schema version', async () => {

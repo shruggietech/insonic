@@ -25,6 +25,7 @@ const lastWorkspacePreference = 'insonic.library.last-location';
 export function App({ bridge }: { bridge: NativeBridge }) {
   const client = useMemo(() => new Client(bridge), [bridge]);
   const [workspace, setWorkspace] = useState<Obj>(),
+    [workspaceSelection, setWorkspaceSelection] = useState(0),
     [path, setPath] = useState(''),
     [name, setName] = useState('My voice archive'),
     [create, setCreate] = useState(false),
@@ -77,6 +78,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     ++generation.current;
     client.select(value.workspace_id);
     setWorkspace(value);
+    setWorkspaceSelection(n => n + 1);
     setLibraryRequest(undefined);
     setJobSelection('');
     setWorkspaceChooser(false);
@@ -124,11 +126,16 @@ export function App({ bridge }: { bridge: NativeBridge }) {
       if (response.error?.code === 'not_found') {
         const previous = readDesktopPreference(lastWorkspacePreference);
         if (previous) {
-          const restored = await bridge.SelectWorkspace(previous, '', false);
-          if (token !== generation.current) return;
-          if (!restored.error && restored.workspace_id) {
-            adoptWorkspace({ ...result(restored), workspace_id: restored.workspace_id });
-            return;
+          selectingWorkspace.current = true;
+          try {
+            const restored = await bridge.SelectWorkspace(previous, '', false);
+            if (token !== generation.current) return;
+            if (!restored.error && restored.workspace_id) {
+              adoptWorkspace({ ...result(restored), workspace_id: restored.workspace_id });
+              return;
+            }
+          } finally {
+            selectingWorkspace.current = false;
           }
           writeDesktopPreference(lastWorkspacePreference, '');
           setError('The previous library could not be reopened. Choose its current folder to continue.');
@@ -169,7 +176,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
             'Saved appearance could not be read. Open Settings to save a valid preference.',
           );
       });
-  }, [workspace?.workspace_id]);
+  }, [workspaceSelection]);
   useEffect(() => {
     const stop = window.runtime?.EventsOn('library-view', view => {
       const selection = libraryViews.find(candidate => candidate.value === view);
@@ -253,6 +260,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (selectingWorkspace.current) return;
               ++generation.current;
               client.invalidate();
               if(!create||!bridge.BackendSetup)run(selectWorkspace);
@@ -297,7 +305,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
             </p>
           </div>
         )}
-        {workspace && <section key={workspace.workspace_id} aria-label="Library controls" hidden={screen !== 'Library'}>
+        {workspace && <section key={workspaceSelection} aria-label="Library controls" hidden={screen !== 'Library'}>
           <Library client={client} run={run} active={screen === 'Library'} request={libraryRequest}
             openPresets={() => setScreen('Import presets')} openJob={id => {
               ++generation.current;
@@ -310,7 +318,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
         </section>}
         {screen==='Setup'&&bridge.SetupDraft ? <Setup client={client} onWorkspace={adoptWorkspace} onNavigate={(view, libraryView)=>{++generation.current;client.invalidate();if(libraryView)setLibraryRequest({view:libraryView});setScreen(view);setError('');setNotice('')}} onClose={()=>{setScreen('Library');setError('');setNotice('Setup can be reopened through Settings.')}}/> : workspace ? (screen === 'Library' ? null : (
           <section
-            key={`${workspace.workspace_id}:${screen}`}
+            key={`${workspaceSelection}:${screen}`}
             aria-label={`${screen} controls`}
           >
             {screen === 'Explore' ? (<Explore client={client} run={run}/>) : screen === 'Jobs' ? (

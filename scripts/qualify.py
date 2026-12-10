@@ -280,6 +280,7 @@ def assets():
         shutil.copyfile(ROOT / 'brand/kit/fonts/woff2' / font, target / 'fonts' / font)
 
 QUALIFICATION_STAGES = frozenset(('module fixtures mounted ready library-import audio-playback video-playback metadata-date assembly cue-seek terms speakers pipelines jobs settings keyboard-help explore-calendar explore-query explore-graph query-assistance rosters audio-replacement model-references import-presets complete journey-entered journey-fixtures-request journey-fixtures-returned help-open-request help-open-returned help-control-ready help-frame-ready help-fonts-ready help-network-blocked help-reference-dispatched help-navigation-complete help-closed help-journey-complete complete-smoke-request watchdog-timeout terminal').split())
+QUALIFICATION_STAGES |= frozenset(('daily-find', 'daily-answer', 'daily-originals', 'daily-import-outcome', 'visual-library'))
 
 
 def record_progress(observation, stderr):
@@ -401,7 +402,8 @@ def desktop():
     write_receipt(BUILD / 'webview-receipt.json', output,
                   {'frontend_bridge_ipc': 'passed', 'native_webview': 'passed', 'ui_model_references': 'passed', 'ui_compact_density': 'passed',
                    'ui_daily_find': 'passed', 'ui_daily_answer': 'passed', 'ui_daily_originals': 'passed',
-                   'ui_daily_import_outcome': 'passed', 'answer_synthesis': 'deterministic-fixture', 'schema_version': VERSION})
+                   'ui_daily_import_outcome': 'passed', 'ui_visual_library': 'passed',
+                   'answer_synthesis': 'deterministic-fixture', 'schema_version': VERSION})
     exit_args = [executable, '--exit-qualification']
     if platform.system() == 'Linux':
         exit_args = xvfb_command(exit_args)

@@ -51,6 +51,7 @@ export function CatalogChoice({
   client,
   run,
   empty = 'Any',
+  enabled = true,
 }: {
   label: string;
   operation: string;
@@ -59,6 +60,7 @@ export function CatalogChoice({
   client: Client;
   run: Run;
   empty?: string;
+  enabled?: boolean;
 }) {
   const [options, setOptions] = useState<Obj[]>([]),
     [next, setNext] = useState('');
@@ -79,8 +81,8 @@ export function CatalogChoice({
     setNext(page.next_id);
   };
   useEffect(() => {
-    run(() => load());
-  }, [client.workspace]);
+    if (enabled) run(() => load());
+  }, [client.workspace, enabled]);
   return (
     <>
       <Select
@@ -268,6 +270,11 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
   };
   const openRecording = (id: string) => {
     if (view !== 'detail') origin.current = view;
+    setDate('');
+    setPrecision('date');
+    setZone('');
+    setFold('');
+    setGap('');
     setDetailView(recordingSections[0]);
     setView('detail');
     run(() => select(id));
@@ -341,7 +348,7 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
       <div hidden={view !== 'import'}>
       <Card heading="Add audio or video">
       <Button variant="secondary" onClick={openPresets}>Manage import presets</Button>
- <CatalogChoice label="Saved import preset" operation="import-presets.list" value={importPreset} onChange={setImportPreset} client={client} run={run} empty="Explicit import choices"/>
+ <CatalogChoice label="Saved import preset" operation="import-presets.list" value={importPreset} onChange={setImportPreset} client={client} run={run} empty="Explicit import choices" enabled={active && view === 'import'}/>
  {importFeedback?.kind==='admission' && importFeedback.result.work_id ? <ImportProgress key={importFeedback.result.work_id} client={client} workID={importFeedback.result.work_id}
    openRecording={openRecording} openJob={openJob} onSettled={onImportSettled} /> : importFeedback && <Facts value={importFeedback.result}/>}
         <form
@@ -360,7 +367,7 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
               const admitted=await client.call('media.import', '', {
                 kind: 'import-manifest',
                 schema_version: '1.8.0',
-                defaults: { ...(importPreset?{preset:importPreset}:{}), ...dateOptions(),...(admissionAttribution?{attribution:admissionAttribution}:{}),
+                defaults: { ...(importPreset?{preset:importPreset}:{}),...(admissionAttribution?{attribution:admissionAttribution}:{}),
  ...(replaceTranscript?{replace_transcript:true}:{}),
  ...(targetAudio?{replace_audio:replaceAudio,...(existingTranscript?{existing_transcript:existingTranscript}:{}),...(existingTranscript==='keep'?{transcript_applies:transcriptApplies}:{}),...(existingRoster?{existing_roster:existingRoster}:{})}:{}),
  ...(!targetAudio&&!transcriptOnly&&declareRoster?{known_speakers:lines(knownSpeakers)}:{}),

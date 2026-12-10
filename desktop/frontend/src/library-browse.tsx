@@ -71,11 +71,13 @@ export function LibraryBrowse({ client, view, enabled, navigate, openRecording, 
 }) {
   const [scope, setScope] = useState<Scope>({});
   const [recordingOrigin, setRecordingOrigin] = useState<BrowseView>();
+  const returnControl = useRef('');
   const [epoch, setEpoch] = useState<number>();
   const [group, setGroup] = useState<Group>('year');
   const [anchor, setAnchor] = useState('');
   const [customFrom, setCustomFrom] = useState('');
   const [customThrough, setCustomThrough] = useState('');
+  const [showTimelineTable, setShowTimelineTable] = useState(false);
   const [current, setCurrent] = useState<{ key: string; data: Result }>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -88,6 +90,12 @@ export function LibraryBrowse({ client, view, enabled, navigate, openRecording, 
     view === 'timeline' ? { view, ...range, group_by: group } : { view };
   const key = JSON.stringify([refreshKey, reload, request]);
   const result = current?.key === key ? current.data : undefined;
+
+  useEffect(() => {
+    if (!enabled || !result || view === 'recordings' || !returnControl.current) return;
+    document.getElementById(returnControl.current)?.focus();
+    returnControl.current = '';
+  }, [enabled, view, result]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -123,11 +131,12 @@ export function LibraryBrowse({ client, view, enabled, navigate, openRecording, 
     setEpoch(undefined);
     setReload(n => n + 1);
   };
-  const drill = (filter: Scope) => {
+  const drill = (filter: Scope, control: string) => {
     if (!result) return;
     setScope(filter);
     setRecordingOrigin(view);
     setEpoch(result.catalog_revision);
+    returnControl.current = control;
     navigate('recordings');
   };
   const more = async () => {
@@ -160,7 +169,7 @@ export function LibraryBrowse({ client, view, enabled, navigate, openRecording, 
       m - 1 + (group === 'day' ? direction : 0), 1);
     if (date.getUTCFullYear() >= 1 && date.getUTCFullYear() <= 9999) setAnchor(date.toISOString().slice(0, 10));
   };
-  const openBucket = (bucket: Bucket) => drill({ from: bucket.from, through: bucket.through });
+  const openBucket = (bucket: Bucket, control: string) => drill({ from: bucket.from, through: bucket.through }, control);
   const bucketLabel = ({ from }: Bucket) => from.slice(0, group === 'year' ? 4 : group === 'month' ? 7 : 10);
   const nextGroup = group === 'year' ? 'month' : 'day';
   const maximum = Math.max(1, ...(result?.buckets.map(bucket => bucket.count) ?? []));
@@ -176,19 +185,21 @@ export function LibraryBrowse({ client, view, enabled, navigate, openRecording, 
       <><p>Your library is empty.</p><Button onClick={() => navigate('import')}>Import a recording</Button></> :
       <>
         <div className="library-browse-counts">
-          <Button onClick={() => drill({})}>All recordings ({result.total})</Button>
-          <Button variant="secondary" onClick={() => drill({ date_status: 'dated' })}>Dated ({result.dated})</Button>
-          <Button variant="secondary" onClick={() => drill({ date_status: 'undated' })}>Undated ({result.undated})</Button>
+          <Button id="library-all" onClick={event => drill({}, event.currentTarget.id)}>All recordings ({result.total})</Button>
+          <Button id="library-dated" variant="secondary" onClick={event => drill({ date_status: 'dated' }, event.currentTarget.id)}>Dated ({result.dated})</Button>
+          <Button id="library-undated" variant="secondary" onClick={event => drill({ date_status: 'undated' }, event.currentTarget.id)}>Undated ({result.undated})</Button>
         </div>
         <p>Recording dates (UTC): {result.earliest && result.latest ? result.earliest + ' to ' + result.latest :
           result.earliest ? 'From ' + result.earliest : result.latest ? 'Through ' + result.latest : 'No dated recordings'}.</p>
         <Button variant="secondary" onClick={() => navigate('timeline')}>Browse timeline</Button>
         <h3>Media types</h3>
         <Actions>{Object.entries(result.by_media_type).map(([type, count]) =>
-          <Button key={type} variant="secondary" onClick={() => drill({ media_type: type })}>{types[type] ?? type} ({count})</Button>)}</Actions>
+          <Button key={type} id={'library-type-' + type} variant="secondary"
+            onClick={event => drill({ media_type: type }, event.currentTarget.id)}>{types[type] ?? type} ({count})</Button>)}</Actions>
         <h3>Transcript availability</h3>
         <Actions>{Object.entries(result.by_transcript).map(([state, count]) =>
-          <Button key={state} variant="secondary" onClick={() => drill({ transcript: state })}>{transcripts[state] ?? state} ({count})</Button>)}</Actions>
+          <Button key={state} id={'library-transcript-' + state} variant="secondary"
+            onClick={event => drill({ transcript: state }, event.currentTarget.id)}>{transcripts[state] ?? state} ({count})</Button>)}</Actions>
       </>)}
     {view === 'timeline' && <>
       <Actions>
@@ -205,23 +216,26 @@ export function LibraryBrowse({ client, view, enabled, navigate, openRecording, 
         <Actions>
           <Input label="From date" type="date" value={customFrom} onChange={setCustomFrom} />
           <Input label="Through date" type="date" value={customThrough} onChange={setCustomThrough} />
-          <Button variant="secondary" disabled={!validDay(customFrom) || !validDay(customThrough) || customFrom > customThrough}
-            onClick={() => drill({ from: customFrom, through: customThrough })}>Browse date range</Button>
+          <Button id="library-custom-range" variant="secondary" disabled={!validDay(customFrom) || !validDay(customThrough) || customFrom > customThrough}
+            onClick={event => drill({ from: customFrom, through: customThrough }, event.currentTarget.id)}>Browse date range</Button>
         </Actions>
-        <Button variant="secondary" onClick={() => drill({ date_status: 'undated' })}>Undated ({result.undated})</Button>
+        <Button id="timeline-undated" variant="secondary"
+          onClick={event => drill({ date_status: 'undated' }, event.currentTarget.id)}>Undated ({result.undated})</Button>
         <ul className="library-browse-chart" aria-label="Recording counts by period">
           {result.buckets.map(bucket => <li key={bucket.from}>
-            <Button variant="secondary" onClick={() => openBucket(bucket)}>{bucketLabel(bucket)} ({bucket.count})</Button>
+            <Button id={'timeline-period-' + bucket.from} variant="secondary"
+              onClick={event => openBucket(bucket, event.currentTarget.id)}>{bucketLabel(bucket)} ({bucket.count})</Button>
             <meter aria-hidden="true" aria-label="Recordings" min={0} max={maximum} value={bucket.count} />
           </li>)}
         </ul>
-        <details>
+        <details open={showTimelineTable} onToggle={event => setShowTimelineTable(event.currentTarget.open)}>
           <summary>Timeline table</summary>
           <Table caption="Recording counts by period" heads={['Period', 'Recordings', 'Actions']}>
             {result.buckets.map(bucket => <tr key={bucket.from}>
               <td>{bucketLabel(bucket)}</td><td>{bucket.count}</td>
               <td><Actions>
-                <Button variant="ghost" onClick={() => openBucket(bucket)}>Browse {bucketLabel(bucket)}</Button>
+                <Button id={'timeline-row-' + bucket.from} variant="ghost"
+                  onClick={event => openBucket(bucket, event.currentTarget.id)}>Browse {bucketLabel(bucket)}</Button>
                 {group !== 'day' && <Button variant="ghost" onClick={() => { setAnchor(bucket.from); setGroup(nextGroup); }}>Zoom into {bucketLabel(bucket)}</Button>}
               </Actions></td>
             </tr>)}
