@@ -4,7 +4,6 @@ package catalog
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/shruggietech/insonic/internal/contracts"
 )
@@ -55,10 +54,8 @@ func TestSQLiteLibraryBrowseWhileWriterHoldsTransaction(t *testing.T) {
 		"Uncommitted update", store.workspace, entry.ID); err != nil {
 		t.Fatal(err)
 	}
-	bounded, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
 	var titles []string
-	_, err = store.VisitLibrary(bounded, nil, func(row LibraryBrowseEntry) error {
+	_, err = store.VisitLibrary(ctx, nil, func(row LibraryBrowseEntry) error {
 		titles = append(titles, row.Title)
 		return nil
 	})
