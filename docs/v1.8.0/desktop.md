@@ -22,10 +22,19 @@ CLI groups include `setup`, `workspace`, `media`, `import-presets`, `transcript`
 
 The desktop exposes Library, Import presets, Jobs, Pipelines, Speakers, Terms, Models, Explore and Settings screens. The native bridge uses the same workspace/runtime requests and protected credential channel as the CLI. Library details support captured metadata, date corrections, reference relocation, explicit audio replacement and transcript policies, initial/current declared rosters, current recording assembly/processing, inspection, rerun, native export and known-speaker mappings. See [subtitles](subtitles.md), [pipelines](pipelines.md), [credential commands](secrets.md), [downloaded models](models.md) and [import](ingestion.md) for shared validation and executable operations.
 
+## Browse your library
+
+**Library → Overview** shows recording counts, accepted date coverage, media types, and transcript availability. Select a count to see its matching recordings. Use **Import recordings** to add media, choose a saved preset, and follow admission outcomes. The native **View** menu opens Library Overview, Timeline, or Recordings.
+
+In **Timeline**, choose Years, Months, or Days, move the visible period, or enter a date. Select a bar's labeled button or use **Timeline table** to open its recordings. You can also enter a start and end date to browse a custom range. Date windows use UTC and include both endpoints. An approximate date can intersect multiple periods. Select **Undated** to find recordings without accepted dates.
+
+**Recordings** shows the active filter and the number loaded. Use **Load more recordings** to continue and **Refresh library** when the catalog changes. Open a recording to see **Overview & playback**, **Transcript**, **People**, **Metadata & originals**, and **Processing history**. Use the detail's Back button to return to the filtered list and the recording you opened. Select **Change library** when you want to open a different workspace.
+
 | Capability | CLI | Desktop |
 | --- | --- | --- |
 | Optional first-run location/draft, saved setup progress and task readiness | Shared setup commands and versioned state | Five-stage Setup, skip/defer/resume and Settings reopening |
 | Create/open workspace, import/list/inspect media, metadata/date correction and relocation | Implemented | Dedicated Library controls and native dialogs |
+| Library counts, date buckets, and revision-consistent filtered lists | `timeline library` | Library Overview, Timeline, and Recordings |
 | List original filenames and export exact input bytes | `media originals` and `media export-original` | Library original files and native Save As |
 | Current Cueson assembly, configured processing, rerun, export and speaker mappings | Implemented | Library detail controls and current cues |
 | Automatic long-recording windows and verified resume | Shared `recordings process` and `work retry` operations | Library processing and Jobs retry use the same automatic window policy |

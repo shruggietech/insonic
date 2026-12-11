@@ -273,3 +273,34 @@ html[data-reduced-motion='true'] *::after {
 [data-bb-host="wails"] .desktop-selection > span {
   min-inline-size: 0;
 }
+[data-bb-host="wails"] .library-browse-nav,
+[data-bb-host="wails"] .library-browse-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--bb-space-2, 0.5rem);
+  margin-block: 0.75rem;
+}
+
+.library-browse-chart {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  gap: var(--bb-space-2, 0.5rem);
+  padding: 0;
+  list-style: none;
+}
+
+.library-browse-chart li {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  min-inline-size: 0;
+}
+
+.library-browse-chart meter {
+  inline-size: 100%;
+  accent-color: var(--bb-focus-ring);
+}
+
+[data-bb-host="wails"] section[aria-label="Library controls"] :is(td, h2) {
+  overflow-wrap: anywhere;
+}

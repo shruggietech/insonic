@@ -127,6 +127,7 @@
         "query.save",
         "query.validate",
         "timeline.calendar",
+        "timeline.library",
         "timeline.recording",
         "views.show",
         "views.save",
@@ -4585,6 +4586,70 @@
               }
             ],
             "description": "Definition or saved-query selection."
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "timeline.library",
+            "description": "Read visual library counts, calendar buckets, or a recording page."
+          }
+        },
+        "required": ["operation"]
+      },
+      "then": {
+        "required": ["data"],
+        "not": {
+          "anyOf": [
+            {"required": ["job_id"]},
+            {"required": ["duration_ms"]},
+            {"required": ["after_generation"]},
+            {"required": ["publication_id"]},
+            {"required": ["source_path"]},
+            {"required": ["artifact_kind"]},
+            {"required": ["lease_id"]},
+            {"required": ["reference_id"]},
+            {"required": ["max_bytes"]},
+            {"required": ["item_id"]}
+          ]
+        },
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Catalog view and its selected recording filters.",
+            "additionalProperties": false,
+            "required": ["view"],
+            "properties": {
+              "view": {"enum": ["overview", "timeline", "recordings"], "description": "Result shape to display."},
+              "media_type": {"enum": ["audio", "video", "unknown"], "description": "Filter to this media class."},
+              "transcript": {"enum": ["ready", "no-speech", "no-timed-subtitles", "untranscribed", "missing"], "description": "Filter to this current transcript status."},
+              "date_status": {"enum": ["dated", "undated"], "description": "Filter by accepted date availability."},
+              "from": {"$ref": "common.schema.json#/$defs/calendarDate", "description": "Inclusive first date."},
+              "through": {"$ref": "common.schema.json#/$defs/calendarDate", "description": "Inclusive last date."},
+              "timezone": {"type": "string", "minLength": 1, "maxLength": 128, "description": "Timezone for interpreting recording instants, defaulting to UTC."},
+              "group_by": {"enum": ["year", "month", "day"], "description": "Size of calendar buckets."},
+              "expected_revision": {"type": "integer", "minimum": 0, "description": "Catalog revision of the visible summary or previous page."},
+              "after_id": {"$ref": "common.schema.json#/$defs/uuid", "description": "Start the next recording page after this ID."},
+              "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Maximum page size, defaulting to 25."}
+            },
+            "allOf": [
+              {
+                "if": {"properties": {"view": {"const": "timeline", "description": "Timeline bucket view."}}},
+                "then": {"required": ["from", "through", "group_by"]},
+                "else": {"not": {"required": ["group_by"]}}
+              },
+              {
+                "if": {"properties": {"view": {"const": "recordings", "description": "Recording list view."}}},
+                "else": {"not": {"anyOf": [{"required": ["after_id"]}, {"required": ["limit"]}]}}
+              },
+              {
+                "if": {"required": ["after_id"]},
+                "then": {"required": ["expected_revision"]}
+              }
+            ]
           }
         }
       }

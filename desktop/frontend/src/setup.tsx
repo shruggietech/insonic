@@ -20,7 +20,7 @@ type Pending = {
 export function Setup({ client, onWorkspace, onNavigate, onClose }: {
     client: Client;
     onWorkspace: (value: Obj) => void;
-    onNavigate: (view: string) => void;
+    onNavigate: (view: string, libraryView?: 'import') => void;
     onClose: () => void;
 }) {
     const [draft, setDraft] = useState<Obj>(), [journey, setJourney] = useState<Obj>(), [path, setPath] = useState(''), [name, setName] = useState('My voice archive'), [location, setLocation] = useState<Obj>(), [stage, setStage] = useState<Stage>('workspace');
@@ -194,7 +194,7 @@ export function Setup({ client, onWorkspace, onNavigate, onClose }: {
     <p>The saved setup pipeline is used for readiness inspection. Open import uses the ordinary import choices; select your intended import preset there.</p>
     <Button variant="secondary" disabled={busy > 0} onClick={inspect}>Inspect setup readiness</Button>{readiness && <Facts value={readiness.tasks ?? readiness}/>}
     <Facts value={journey?.actions}/>
-    <Actions><Button onClick={() => onNavigate('Library')}>Open import</Button><Button variant="secondary" onClick={() => onNavigate('Settings')}>Open Settings</Button><Button variant="secondary" onClick={() => onNavigate('Jobs')}>Open Jobs</Button><Button disabled={blocked} onClick={() => run(async () => { await saveJourney('import', 'completed', 'completed', await observedJourney()); onClose(); })}>Finish setup</Button></Actions>
+    <Actions><Button onClick={() => onNavigate('Library', 'import')}>Open import</Button><Button variant="secondary" onClick={() => onNavigate('Settings')}>Open Settings</Button><Button variant="secondary" onClick={() => onNavigate('Jobs')}>Open Jobs</Button><Button disabled={blocked} onClick={() => run(async () => { await saveJourney('import', 'completed', 'completed', await observedJourney()); onClose(); })}>Finish setup</Button></Actions>
    </Card>}
    <Actions><Button variant="secondary" disabled={blocked || stage === 'workspace'} onClick={back}>Back</Button>{selected && ['processing', 'services'].includes(stage) && <Button disabled={blocked} onClick={() => advance('completed')}>Save stage and continue</Button>}{selected && ['processing', 'services', 'import'].includes(stage) && <Button variant="secondary" disabled={blocked} onClick={() => advance('skipped')}>Skip this stage</Button>}<Button variant="secondary" disabled={blocked} onClick={later}>Set up later</Button></Actions>
   </>}

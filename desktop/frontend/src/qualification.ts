@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { result, type NativeBridge, type Obj } from './client';
+import { result, RuntimeError, type NativeBridge, type Obj } from './client';
 import { flushSync } from 'react-dom';
 import {desktopDensityGeometry} from './density';
 import timing from '../../../internal/qualificationtiming/policy.json';
@@ -142,7 +142,7 @@ async function qualifyJourney(
       ...(data === undefined ? {} : { data }),
     });
     if (response.error)
-      throw new Error(
+      throw new RuntimeError(response.error.code,
         `${operation}: ${response.error.code}: ${response.error.message}`,
       );
     return result(response);
@@ -154,7 +154,11 @@ async function qualifyJourney(
   ) => {
     await qualificationWait(condition, message, timeout);
   };
-  const idle = async () => {
+  const isLibraryConflict = (alert: Element) => !!alert.closest('[aria-label="Library controls"]') &&
+    alert.textContent?.trim() === 'The library changed. Refresh to recalculate these results.';
+  const libraryConflict = () => [...document.querySelectorAll('[role=alert]')]
+    .some(alert => !!alert.getClientRects().length && isLibraryConflict(alert));
+  const idle = async (allowLibraryConflict = false) => {
     await qualificationTurn();
     await wait(
       () =>
@@ -163,21 +167,22 @@ async function qualifyJourney(
           ?.textContent?.includes('Working'),
       'UI operation did not finish.',
     );
-    const error = document.querySelector('[role=alert]');
+    const error = [...document.querySelectorAll('[role=alert]')].find(d =>
+      d.getClientRects().length && !(allowLibraryConflict && isLibraryConflict(d)));
     if (error) throw new Error(error.textContent ?? 'UI failure.');
   };
   const button = (text: string) => {
     const b = [...document.querySelectorAll('button')].find(
-      (b) => b.textContent === text,
+      (b) => b.textContent === text && b.getClientRects().length > 0,
     );
     if (!b) throw new Error(`Missing control: ${text}`);
     return b;
   };
-  const click = async (text: string) => {
+  const click = async (text: string, allowLibraryConflict = false) => {
     stage(`Click ${text}`);
     await wait(() => {
       const control = [...document.querySelectorAll('button')].find(
-        (candidate) => candidate.textContent === text,
+        (candidate) => candidate.textContent === text && candidate.getClientRects().length > 0,
       );
       if (!control || control.disabled || !control.getClientRects().length)
         return false;
@@ -185,12 +190,12 @@ async function qualifyJourney(
       return style.visibility !== 'hidden' && style.visibility !== 'collapse';
     }, `Control did not become visible and enabled: ${text}`);
     qualificationAction(() => button(text).click());
-    await idle();
+    await idle(allowLibraryConflict);
   };
   const fill = async (label: string, value: string) => {
     stage(`Fill ${label}`);
     const l = [...document.querySelectorAll('label')].find(
-      (l) => l.textContent === label,
+      (l) => l.textContent === label && l.getClientRects().length > 0,
     );
     const control = l && document.getElementById(l.htmlFor);
     if (!(
@@ -202,6 +207,13 @@ async function qualifyJourney(
     await qualificationValue(control, value);
   };
   const flags: Obj = {};
+  const requireLibraryMatches = async (condition: () => boolean, message: string) => {
+    await wait(() => condition() || libraryConflict(), message);
+    if (libraryConflict()) {
+      await click('Refresh library');
+      await wait(condition, message);
+    }
+  };
   desktopDensityGeometry();
   stage('Wait for mounted Library initialization');
   await idle();
@@ -275,14 +287,18 @@ async function qualifyJourney(
 
   await qualificationProgress(bridge, 'daily-originals');
   await click('Library');
+  await click('Recordings');
   await click('Open Qualification audio');
+  await click('Metadata & originals');
   await click('Show original files');
   await wait(() => document.body.textContent?.includes('speech.flac') === true &&
     document.body.textContent?.includes('qualification-renamed.flac') === true, 'The restored original and its renamed occurrence did not render.');
   await click('Save qualification-renamed.flac as');
   await wait(async () => result(await bridge.NativeQualificationData!()).exported_original_verified === true,
     'The desktop save did not produce the expected original bytes.');
+  await click('Back to recordings');
   await click('Open Qualification legacy');
+  await click('Metadata & originals');
   await click('Show original files');
   await wait(() => document.body.textContent?.includes('No exact original is available for this recording.') === true,
     'The legacy recording did not disclose that its exact original is unavailable.');
@@ -297,7 +313,7 @@ async function qualifyJourney(
   const editedPreset=await call('import-presets.show','',{selection:savedPreset.id});
   if(editedPreset.revision<=savedPreset.revision||editedPreset.options.timezone!=='Europe/London')throw new Error('Mounted preset update did not persist.');
   flags.ui_import_presets='passed';
-  await click('Library');await fill('Saved import preset',savedPreset.id);
+  await click('Library');await click('Import recordings');await fill('Saved import preset',savedPreset.id);
   const distinctLabel = [...document.querySelectorAll('label')].find(
     (l) => l.textContent === 'Create a distinct library entry for this source',
   );
@@ -383,6 +399,7 @@ async function qualifyJourney(
     flags[`ui_${kind==='video'?'video_source_audio':kind}_playback`] = 'passed';
     if (kind === 'audio') {
       await qualificationProgress(bridge, 'metadata-date');
+      await click('Metadata & originals');
       await click('Inspect raw metadata and dates');
       if (!document.querySelector('details[open]'))
         throw new Error('Metadata details did not render.');
@@ -391,6 +408,7 @@ async function qualifyJourney(
       if(document.body.textContent?.includes('Verify identity and reconnect')) throw new Error('Canonical audio exposed reference relocation.');
       flags.ui_metadata_date = 'passed';
       await qualificationProgress(bridge, 'assembly');
+      await click('Transcript');
       await fill('Turn label', 'Qualification voice');
       await fill('Turn start milliseconds', '2500');
       await fill('Turn end milliseconds', '2600');
@@ -435,6 +453,7 @@ async function qualifyJourney(
       });
       flags.ui_cue_seek = 'passed';
     }
+    await click('Back to import');
   }
   flags.ui_library_import = 'passed';
   const importJobs = await call('work.list', '', {limit: 100});
@@ -468,6 +487,7 @@ async function qualifyJourney(
   await fill('Import processing pipeline', fixtures.processing_pipeline_id);
   await click('Save preset');
   await click('Library');
+  await click('Import recordings');
   await fill('Saved import preset', savedPreset.id);
   const createDistinct = document.getElementById(distinctLabel?.htmlFor ?? '') ?? [...document.querySelectorAll('label')]
     .find(label => label.textContent === 'Create a distinct library entry for this source')?.control;
@@ -498,7 +518,7 @@ async function qualifyJourney(
   await click('Save term');
   if (
     !document
-      .querySelector('table')
+      .querySelector('[aria-label="Terms controls"] table')
       ?.textContent?.includes('Qualification terminology')
   )
     throw new Error('Term did not persist.');
@@ -510,7 +530,7 @@ async function qualifyJourney(
   await click('Save speaker and aliases');
   if (
     !document
-      .querySelector('table')
+      .querySelector('[aria-label="Speakers controls"] table')
       ?.textContent?.includes('Qualification person')
   )
     throw new Error('Speaker did not persist.');
@@ -559,7 +579,11 @@ async function qualifyJourney(
     throw new Error('Restored speaker biography or its literal source did not render.');
   flags.ui_speakers = 'passed';
   await qualificationProgress(bridge, 'rosters');
-  await click('Library');await click('Refresh library');await click('Open Desktop qualification video');
+  await click('Library');
+  await click('Recordings');
+  await click('Refresh library');
+  await click('Open Desktop qualification video');
+  await click('People');
   await fill('Roster speaker references',person.speaker.id);await click('Apply roster edit');
   if(!document.body.textContent?.includes('Qualification person'))throw new Error('Declared roster identity missing.');
   const libraries=await call('media.list','',{limit:100});const target=libraries.items.find((item:Obj)=>item.title==='Desktop qualification video');
@@ -571,6 +595,10 @@ async function qualifyJourney(
   flags.ui_rosters='passed';
   const clearedRoster=await call('recordings.roster.show',target.id);
   await qualificationProgress(bridge, 'audio-replacement');
+  await click('Import recordings');
+  await fill('Saved import preset', '');
+  await fill('Title', '');
+  await fill('Transcript path or URL', '');
   const targetLabel=[...document.querySelectorAll('label')].find(l=>l.textContent==='Target existing recording audio');
   const targetControl=targetLabel&&document.getElementById(targetLabel.htmlFor);if(!(targetControl instanceof HTMLInputElement))throw new Error('Target audio control missing.');targetControl.click();await idle();
   await fill('Existing recording ID or exact title',target.id);await fill('Media path or URL',fixtures.video_path);
@@ -679,10 +707,12 @@ async function qualifyJourney(
   const observeCompact = async () => {
     desktopDensityGeometry();
     const main=document.querySelector('.desktop-content');
-    const action=main?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    const action=[...(main?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
+      .find(node => node.getClientRects().length > 0);
     if(!action)throw new Error('Workflow focus target missing.');
     action.focus();if(document.activeElement!==action)throw new Error('Workflow action could not receive keyboard focus.');
-    const input=main?.querySelector<HTMLInputElement>('.desktop-selection input[type="checkbox"]:not(:disabled)');
+    const input=[...(main?.querySelectorAll<HTMLInputElement>('.desktop-selection input[type="checkbox"]:not(:disabled)') ?? [])]
+      .find(node => node.getClientRects().length > 0);
     if(input){
       const label=input.closest('label'),before=input.checked;
       if(!label||label.control!==input)throw new Error('Workflow selection label missing.');
@@ -701,6 +731,75 @@ async function qualifyJourney(
   await observeCompact();
   await click('Set up later');
   flags.ui_compact_density='passed';
+  await qualificationProgress(bridge, 'visual-library');
+  await click('Overview');
+  stage('Read two pages from one Library revision');
+  let recordingCount = 0;
+  await wait(async () => {
+    try {
+      const overview = await call('timeline.library', '', { view: 'overview' });
+      const pageOptions = { view: 'recordings', limit: 1, expected_revision: overview.catalog_revision };
+      const firstPage = await call('timeline.library', '', pageOptions);
+      if (firstPage.items.length !== 1 || !firstPage.next_id || firstPage.total !== overview.total)
+        throw new Error('The catalog summary and first recording page disagree.');
+      const nextPage = await call('timeline.library', '', { ...pageOptions, after_id: firstPage.next_id });
+      if (nextPage.items.length !== 1 || nextPage.items[0].id === firstPage.items[0].id || nextPage.total !== overview.total)
+        throw new Error('The catalog continuation did not retain its expected recording count and cursor.');
+      recordingCount = overview.total;
+      return true;
+    } catch (error) {
+      // Finish acknowledgments from the preceding imports can advance the
+      // revision. Repeat a whole read on conflict, retaining each page check.
+      if (error instanceof RuntimeError && error.code === 'conflict') return false;
+      throw error;
+    }
+  }, 'The Library could not finish two pages at a single catalog revision.');
+  await click('Refresh library');
+  await click(`All recordings (${recordingCount})`, true);
+  await requireLibraryMatches(() => document.body.textContent?.includes(`${recordingCount} of ${recordingCount} matching recordings loaded.`) === true,
+    'The Overview count did not open its expected recording list.');
+  await click('Back to overview');
+  await click('Browse timeline');
+  await fill('Timeline scale', 'day');
+  await fill('Timeline date', '1961-01-20');
+  const jan20 = await call('timeline.library', '', {
+    view: 'timeline', from: '1961-01-01', through: '1961-01-31', group_by: 'day',
+  });
+  const expectedDay = jan20.buckets.find((bucket: Obj) => bucket.from === '1961-01-20');
+  if (!expectedDay?.count) throw new Error('The saved origination date is missing from the fixture catalog.');
+  await click(`1961-01-20 (${expectedDay.count})`, true);
+  const list = () => document.querySelector('table[aria-label="Library recordings"]') ??
+    [...document.querySelectorAll('table')].find(table => table.caption?.textContent === 'Library recordings');
+  await requireLibraryMatches(() => list()?.textContent?.includes('Desktop qualification audio') === true &&
+    list()?.textContent?.includes('Desktop qualification video') === false,
+    'The selected day did not match the saved recording.');
+  await click('Open Desktop qualification audio');
+  await click('Transcript');
+  await click('Seek speaker span');
+  await decodeAt('[aria-label="Recording details"] audio', 2.5);
+  await click('Back to recordings');
+  if (document.activeElement?.textContent !== 'Open Desktop qualification audio' ||
+    list()?.textContent?.includes('Desktop qualification video') !== false)
+    throw new Error('Playback return did not restore the filtered row and focus.');
+  await click('Back to timeline');
+  if (!(document.querySelector('input[type=date]') instanceof HTMLInputElement) ||
+    (document.querySelector('input[type=date]') as HTMLInputElement).value !== '1961-01-20')
+    throw new Error('The timeline lost its date on return.');
+  // Playback can advance catalog authority. Request current counts before
+  // starting a second drill-down, as a user can after returning to the chart.
+  await click('Refresh library');
+  const timelineTable = () => document.querySelector<HTMLElement>('[aria-label="Library controls"] .library-browse-chart + details summary');
+  await wait(() => !!timelineTable()?.getClientRects().length, 'The refreshed timeline table did not appear.');
+  const tableToggle = timelineTable();
+  if (!tableToggle) throw new Error('The timeline table has no accessible disclosure.');
+  qualificationAction(() => tableToggle.click());
+  await click('Browse 1961-01-20', true);
+  await requireLibraryMatches(() => list()?.textContent?.includes('Desktop qualification audio') === true &&
+    list()?.textContent?.includes('Desktop qualification video') === false,
+    'The timeline table action did not open the expected recording.');
+  await click('Back to timeline');
+  flags.ui_visual_library = 'passed';
+
   await qualificationProgress(bridge, 'keyboard-help');
   for (const field of document.querySelectorAll('input,select,textarea'))
     if (

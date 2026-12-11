@@ -40,19 +40,26 @@ func exactWire(v any) any {
 	return v
 }
 func dateSpan(raw json.RawMessage, zone string) (string, string, bool, error) {
-	var ds library.Dates
-	if json.Unmarshal(raw, &ds) != nil || ds.Selected == nil {
-		return "", "", false, nil
-	}
 	loc, e := library.CalendarLocation(zone)
 	if e != nil {
 		return "", "", false, contracts.Fail("invalid_request")
+	}
+	lo, hi, _ := dateSpanIn(raw, loc)
+	return lo, hi, lo != "" || hi != "", nil
+}
+
+func dateSpanIn(raw json.RawMessage, loc *time.Location) (lo, hi string, approximate bool) {
+	var ds struct {
+		Selected *library.Date `json:"selected"`
+	}
+	if json.Unmarshal(raw, &ds) != nil || ds.Selected == nil {
+		return "", "", false
 	}
 	d := ds.Selected
 	if d.Precision == "day" && len(d.Literal) >= 10 {
 		day := d.Literal[:10]
 		if _, e := time.Parse("2006-01-02", day); e == nil {
-			return day, day, true, nil
+			return day, day, false
 		}
 	}
 	day := func(iso string) string {
@@ -64,16 +71,15 @@ func dateSpan(raw json.RawMessage, zone string) (string, string, bool, error) {
 	}
 	if d.Resolved != nil {
 		v := day(d.Resolved.ISO)
-		return v, v, v != "", nil
+		return v, v, false
 	}
-	lo, hi := "", ""
 	if d.Lower != nil {
 		lo = day(d.Lower.ISO)
 	}
 	if d.Upper != nil {
 		hi = day(d.Upper.ISO)
 	}
-	return lo, hi, lo != "" || hi != "", nil
+	return lo, hi, lo != "" || hi != ""
 }
 func Calendar(c Corpus, f contracts.CalendarFilter, p *contracts.QueryPagination) (Result, error) {
 	q := contracts.QueryInput{Definition: contracts.QueryDefinition{Mode: "normalized", Operation: "media-list", Filters: contracts.QueryFilter{RecordingDates: &f}, OrderBy: []contracts.QueryOrder{{Field: "recording_date", Direction: "asc"}}, Pagination: p}}

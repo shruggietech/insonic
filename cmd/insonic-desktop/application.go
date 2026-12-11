@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"sync"
 
 	"github.com/shruggietech/insonic/desktop"
 	"github.com/shruggietech/insonic/internal/contracts"
@@ -21,6 +22,16 @@ import (
 // Production and native qualification use one menu, startup and shutdown path.
 func applicationOptions(bridge *desktop.Bridge, startup, domReady func(context.Context), hidden bool, profile string) *options.App {
 	quit := desktop.NewQuitLifecycle(wailsruntime.Quit)
+	var viewContext context.Context
+	var viewMu sync.Mutex
+	navigate := func(view string) {
+		viewMu.Lock()
+		ctx := viewContext
+		viewMu.Unlock()
+		if ctx != nil {
+			wailsruntime.EventsEmit(ctx, "library-view", view)
+		}
+	}
 	requestQuit := quit.Request
 	if profile != "" {
 		requestQuit = func() { fmt.Fprintln(os.Stderr, "native-exit-stage=menu-request"); quit.Request() }
@@ -31,7 +42,7 @@ func applicationOptions(bridge *desktop.Bridge, startup, domReady func(context.C
 	}
 	app := &options.App{
 		Title: "insonic", Width: 1200, Height: 800, MinWidth: 720, MinHeight: 600, StartHidden: hidden,
-		Menu: desktop.ApplicationMenu(runtime.GOOS, requestQuit),
+		Menu: desktop.ApplicationMenu(runtime.GOOS, requestQuit, navigate),
 		OnStartup: func(ctx context.Context) {
 			desktop.SetPicker(bridge, func(kind string) (string, error) {
 				switch kind {
@@ -53,7 +64,14 @@ func applicationOptions(bridge *desktop.Bridge, startup, domReady func(context.C
 			}
 			quit.Ready(ctx)
 		},
-		OnDomReady:  domReady,
+		OnDomReady: func(ctx context.Context) {
+			viewMu.Lock()
+			viewContext = ctx
+			viewMu.Unlock()
+			if domReady != nil {
+				domReady(ctx)
+			}
+		},
 		OnShutdown:  func(context.Context) { desktop.ClosePlaybackHandles(bridge) },
 		AssetServer: &assetserver.Options{Assets: desktop.Assets, Middleware: middleware, Handler: desktop.PlaybackServer{Bridge: bridge}},
 		Bind:        []any{bridge},

@@ -344,6 +344,7 @@ var commandDefinitions = func() []commandDefinition {
 	add("query native", "", 0, 0, "--dialect --file --parameters", "--dialect --file")
 	add("search", "TEXT", 1, 1, "--speaker --media --limit --after", "")
 	add("timeline calendar", "", 0, 0, "--input", "")
+	add("timeline library", "", 0, 0, "--input", "")
 	add("timeline recording", "MEDIA_UUID", 1, 1, "--input", "")
 	add("views show", "VIEW_UUID", 1, 1, "", "")
 	add("views save", "VIEW_UUID", 1, 1, "--input", "--input")

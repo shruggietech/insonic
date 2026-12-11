@@ -44,6 +44,9 @@ func TestCaptureExcludesOwnerPathsSecretsAndExternalBackends(t *testing.T) {
 	local := `{"kind":"backend-plan","schema_version":"1.8.0","display_name":"My voice archive"}`
 	good := []call{fixtureCall("Show"), fixtureCall("SetupDraft", "show", "{}", id), fixtureCall("SetupDraft", "location", `{"path":"`+library+`"}`, id), fixtureCall("BackendSetup", "plan", library, local, "{}", "native", id)}
 	good = append(good, fixtureCall("SetupDraft", "save", `{"expected_revision":0,"path":"`+library+`","plan":`+local+`,"stage":"backends","status":"active","credential_backend":"native"}`, id))
+	good = append(good, fixtureCall("Operate", map[string]any{
+		"request_id": id, "operation": "timeline.library", "data": map[string]any{"view": "overview"},
+	}))
 	for _, c := range good {
 		if e := authorize(c, library); e != nil {
 			t.Fatal(c.Method, e)

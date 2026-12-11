@@ -89,11 +89,11 @@ export async function runDensityMatrix(page, context, {checkpoint, image}) {
           try { geometry = await page.evaluate(desktopDensityGeometry); }
           catch (error) { console.error(JSON.stringify({phase:'density-observation',view,width,height,scale,text,reason:error.message.split('\n')[0]}));await page.screenshot({path:path.join(ROOT,'build/density-failure.png')});throw error; }
           // Exercise shared controls while each real workflow is mounted.
-          const action=page.locator('.desktop-content button:not(:disabled)').first();
+          const action=page.locator('.desktop-content button:not(:disabled):visible').first();
           await page.keyboard.press('Tab'); await action.focus();
           assert.equal(await action.evaluate(node=>document.activeElement===node&&node.matches(':focus-visible')),true);
           assert.ok(await action.evaluate(node=>parseFloat(getComputedStyle(node).outlineWidth)>=2));
-          const input=page.locator('.desktop-content .desktop-selection input[type="checkbox"]:not(:disabled)').first();
+          const input=page.locator('.desktop-content .desktop-selection input[type="checkbox"]:not(:disabled):visible').first();
           let selection='not-present';
           if(await input.count()){
             const before=await input.isChecked();const label=input.locator('..');assert.equal(await label.evaluate(node=>node instanceof HTMLLabelElement&&node.control===node.querySelector('input')),true);const area=await label.boundingBox();

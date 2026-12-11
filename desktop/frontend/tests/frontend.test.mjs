@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
-import { validateNativeRequest } from './contracts.mjs';
+import { emptyLibrary, validateNativeRequest } from './contracts.mjs';
 const testTiming = JSON.parse(readFileSync(new URL("../../../internal/qualificationtiming/policy.json", import.meta.url), "utf8"));
 const dom = new JSDOM(
   '<!doctype html><html><body><div id="root"></div></body></html>',
@@ -89,6 +89,13 @@ function mock() {
       calls.push(request);
       let result = { items: [], next_id: '' };
       if (request.operation === 'media.list') result.items = [entry];
+      if (request.operation === 'timeline.library') result = {
+        ...emptyLibrary(), total: 1, dated: 1, earliest: '1961-01-20', latest: '1961-01-20',
+        by_media_type: { audio: 1 }, by_transcript: { ready: 1 },
+        items: request.data.view === 'recordings' ? [{
+          id: mid, title: entry.title, media_type: entry.class, transcript: 'ready',
+        }] : [],
+      };
       if (request.operation === 'media.show') result = entry;
       if(request.operation==='recordings.roster.show')result={recording_id:mid,declared:false,revision:0,members:[]};
       if (request.operation === 'media.metadata')
@@ -200,6 +207,7 @@ function mock() {
   return bridge;
 }
 async function mount(bridge) {
+  window.localStorage.clear();
   document.body.innerHTML = '<div id="root"></div>';
   root = createRoot(document.getElementById('root'));
   await act(async () => root.render(createElement(App, { bridge })));
@@ -540,7 +548,7 @@ test('speaker name edits preserve heterogeneous alias metadata and provenance', 
 test('rendered library detail/date/relocation/seek actions use original current authority', async () => {
   const bridge = mock();
   await mount(bridge);
-  await click('Open Committed speech');
+  await click('Recordings');await click('Open Committed speech');
   assert.match(document.body.textContent, /Historical speech/);
   await click('Seek 1250 ms');
   const call = bridge.calls.find((c) => c.operation === 'Playback');
@@ -599,7 +607,7 @@ test('original playback for a fresh native entry passes no current-recording fen
     return response;
   };
   await mount(bridge);
-  await click('Open Committed speech');
+  await click('Recordings');await click('Open Committed speech');
   assert.equal(document.querySelector('[role=alert]'), null);
   await click('Play recording audio');
   assert.deepEqual(bridge.calls.find((c) => c.operation === 'Playback').args, [
@@ -610,6 +618,87 @@ test('original playback for a fresh native entry passes no current-recording fen
   ]);
   assert.ok(document.querySelector('audio'));
   await unmount();
+});
+test('Library timeline drills into a revisioned page and restores focus after playback', async () => {
+  const bridge = mock();
+  const operate = bridge.Operate;
+  const laterID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  let revised = false;
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation !== 'timeline.library') return response;
+    const { view, after_id } = request.data;
+    const base = {
+      ...emptyLibrary(), total: 2, dated: 2, earliest: '1961-01-20', latest: '1961-02-01',
+      by_media_type: { audio: 2 }, by_transcript: { ready: 1, untranscribed: 1 },
+    };
+    if (view === 'timeline') response.result = {
+      ...base, buckets: [{ from: '1961-01-01', through: '1961-12-31', count: 2 }],
+    };
+    if (view === 'recordings') {
+      assert.equal(request.data.expected_revision, 1);
+      if (revised) return { error: { code: 'conflict', message: 'The catalog revision changed.' } };
+      assert.equal(request.data.from, '1961-01-01');
+      assert.equal(request.data.through, '1961-12-31');
+      response.result = {
+        ...base, next_id: after_id ? undefined : mid,
+        items: [{
+          id: after_id ? laterID : mid, title: after_id ? 'Approximate speech' : 'Committed speech',
+          media_type: 'audio', transcript: after_id ? 'untranscribed' : 'ready',
+          earliest: '1961-01-20', latest: after_id ? '1961-02-01' : '1961-01-20', approximate: !!after_id,
+        }],
+      };
+    }
+    return response;
+  };
+  await mount(bridge);
+  try {
+    assert.equal(button('Overview').getAttribute('aria-current'), 'page');
+    await click('Browse timeline');
+    await click('1961 (2)');
+    await click('Load more recordings');
+    const row = button('Open Committed speech');
+    await click('Open Committed speech');
+    assert.equal(document.activeElement.textContent, 'Committed speech');
+    await click('Transcript');
+    await click('Seek 1250 ms');
+    assert.equal(bridge.calls.find(value => value.operation === 'Playback').args[0], mid);
+    await click('Back to recordings');
+    assert.equal(document.activeElement, row);
+    assert.match(document.body.textContent, /2 of 2 matching recordings loaded/);
+    assert.match(document.body.textContent, /1961-01-20 to 1961-02-01/);
+    await click('Back to timeline');
+    assert.equal(button('Timeline').getAttribute('aria-current'), 'page');
+    assert.equal(document.activeElement, button('1961 (2)'));
+    revised = true;
+    await click('1961 (2)');
+    assert.match(document.querySelector('[role=alert]').textContent, /The library changed/);
+    assert.equal(document.body.textContent.includes('Approximate speech'), false);
+  } finally { await unmount(); }
+});
+test('Opening a restored copy discards the prior catalog view even when its workspace ID matches', async () => {
+  const bridge = mock();
+  const operate = bridge.Operate;
+  let restored = false;
+  bridge.SelectWorkspace = async path => {
+    restored = true;
+    return { workspace_id: wid, result: { workspace_id: wid, display_name: 'Restored copy', path } };
+  };
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    if (restored && request.operation === 'timeline.library') response.result = emptyLibrary();
+    return response;
+  };
+  await mount(bridge);
+  try {
+    assert.ok(button('All recordings (1)'));
+    await click('Change library');
+    await fill('Workspace path', 'C:/restored-fixture');
+    await click('Open workspace');
+    assert.match(document.body.textContent, /Selected: Restored copy/);
+    assert.match(document.body.textContent, /Your library is empty/);
+    assert.equal(document.body.textContent.includes('All recordings (1)'), false);
+  } finally { await unmount(); }
 });
 test('rendered import includes the published manifest discriminator and schema version', async () => {
   const bridge = mock();
@@ -651,20 +740,61 @@ test('import outcomes open the accepted recording and the durable processing job
   };
   await mount(bridge);
   try {
+    await click('Import recordings');
     await fill('Media path or URL', '/new-recording.wav');
     await click('Import');
     assert.match(document.body.textContent, /Added to the library.*Original verified.*interrupted.*recognition/);
     await click('Open recording');
     assert.ok(bridge.calls.some(call => call.operation === 'media.show' && call.item_id === mid));
-    await click('Open processing job');
+    await click('Back to import');await click('Open processing job');
     assert.ok(button('Retry this job'));
     assert.ok(bridge.calls.some(call => call.operation === 'work.results' && call.item_id === processingID));
+  } finally { await unmount(); }
+});
+test('Library refreshes its cached transcript summary when import processing settles', async () => {
+  const bridge = mock();
+  const operate = bridge.Operate;
+  const importID = '55555555-5555-4555-8555-555555555555';
+  const processingID = '66666666-6666-4666-8666-666666666666';
+  let finished = false;
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    switch (request.operation) {
+      case 'media.import':
+        response.result = { work_id: importID };
+        break;
+      case 'work.show':
+        response.result = request.item_id === importID
+          ? { id: importID, state: 'succeeded' }
+          : { id: processingID, state: finished ? 'succeeded' : 'running' };
+        break;
+      case 'work.results':
+        response.result = { items: [{ media_id: mid, state: 'admitted', queued_job_ids: [processingID] }] };
+        break;
+      case 'timeline.library':
+        response.result.by_transcript = finished ? { ready: 1 } : { untranscribed: 1 };
+        break;
+    }
+    return response;
+  };
+  await mount(bridge);
+  try {
+    await click('Import recordings');
+    await fill('Media path or URL', '/new-recording.wav');
+    await click('Import');
+    await click('Overview');
+    assert.ok(button('Untranscribed (1)'));
+    finished = true;
+    await click('Import recordings');
+    await click('Refresh import status');
+    await click('Overview');
+    assert.ok(button('Current transcript (1)'));
   } finally { await unmount(); }
 });
 test('rendered assembly and export requests satisfy the published shared envelope', async () => {
   const bridge = mock();
   await mount(bridge);
-  await click('Open Committed speech');
+  await click('Recordings');await click('Open Committed speech');
   await fill('Turn start milliseconds', '2500');
   await fill('Turn end milliseconds', '2600');
   await click('Add turn');
@@ -719,7 +849,7 @@ test('rendered direct processing carries named model choices and only published 
     return original(request);
   };
   await mount(bridge);
-  await click('Open Committed speech');
+  await click('Recordings');await click('Open Committed speech');
   const control = (label) => {
     const field = [...document.querySelectorAll('label')].find(
       (l) => l.textContent === label,
@@ -874,7 +1004,7 @@ test('shared selectors accept missing aliases and show compatibility without hid
     if(request.operation==='models.resolve'){assert.equal(validateNativeRequest(request).valid,true);bridge.calls.push(request);return {result:{reference:request.data.reference,target:{kind:'base',id:mid,operation:'transcription'},state:'registered',compatible:false,diagnostics:['unsupported-runtime'],manifest_digest:'a'.repeat(64),upstream_revision:'immutable'}};}
     return original(request);
   };
-  await mount(bridge);await click('Open Committed speech');await fill('Transcription input','generate');
+  await mount(bridge);await click('Recordings');await click('Open Committed speech');await fill('Transcription input','generate');
   assert.match(field('Local recognition model').textContent,/queued-speech/);
   assert.match(field('Local recognition model').textContent,/queued-speech.*incompatible with default adapter/);
   assert.match(field('Local recognition model').textContent,/declared-speech.*v1, transcription, registered.*incompatible with default adapter/);
@@ -900,7 +1030,7 @@ test('local import, processing and pipeline choices offer base aliases while ret
   };
   await mount(bridge);
   await fill('Import speaker attribution','diarize');choices('Import diarization model','diarization');
-  await click('Open Committed speech');await fill('Transcription input','generate');
+  await click('Recordings');await click('Open Committed speech');await fill('Transcription input','generate');
   choices('Local recognition model','transcription');choices('Local diarization model','diarization');
   await fill('Local recognition model reference','hosted-transcription');
   assert.equal([...field('Local recognition model').options].find(option=>option.value==='hosted-transcription').disabled,true);
@@ -947,7 +1077,7 @@ test('buffered playback is paused and current evidence removed after authority r
     error: { code: 'conflict', message: 'Current recording replaced.' },
   });
   await mount(bridge);
-  await click('Open Committed speech');
+  await click('Recordings');await click('Open Committed speech');
   await click('Play recording audio');
   const audio = document.querySelector('audio');
   let paused = false;
@@ -1030,7 +1160,7 @@ test('Library selectors page beyond the first 100 entities and map the chosen la
     return original(request);
   };
   await mount(bridge);
-  await click('Open Committed speech');
+  await click('Recordings');await click('Open Committed speech');
   await click('Load more saved pipelines');
   await click('Load more known speakers');
   await fill('Saved pipeline', late);
@@ -1212,7 +1342,7 @@ test('mapping pagination retains previously observed revisions for selected voic
     return response;
   };
   await mount(bridge);
-  await click('Open Committed speech');
+  await click('Recordings');await click('Open Committed speech');
   await fill('Local voice', mid);
   await fill('Known person', wid);
   await click('Next page');
@@ -1692,9 +1822,10 @@ test('core fields have associated labels, navigation is native keyboard focusabl
   assert.match(document.body.textContent,/Use installer Repair/);
   button('Jobs').focus();
   assert.equal(document.activeElement, button('Jobs'));
+  await click('Recordings');
   assert.equal(
     document.querySelector('table caption').textContent,
-    'Current audio and video',
+    'Library recordings',
   );
   await unmount();
 });
@@ -1728,6 +1859,7 @@ test('workspace-open failure remains visible after request ownership changes', a
     error: { code: 'not_found', message: 'Workspace unavailable.' },
   });
   await mount(bridge);
+  await click('Change library');
   await fill('Workspace path', '/missing');
   await click('Open workspace');
   assert.match(
@@ -1822,7 +1954,7 @@ test('library seeks reuse the current ticket and a changed track resets media re
   bridge.VerifyPlayback = async url => { verified.push(url); return {result:{valid:true}}; };
   await mount(bridge);
   try {
-    await click('Open Committed speech');
+    await click('Recordings');await click('Open Committed speech');
     await click('Seek 1250 ms');
     const old = document.querySelector('audio');
     Object.defineProperty(old, 'readyState', {value:1});
@@ -1852,7 +1984,7 @@ test('library seeks reuse the current ticket and a changed track resets media re
 test('library source seek survives an early metadata seek lost before playable data', async () => {
   const bridge = mock();
   await mount(bridge);
-  await click('Open Committed speech');
+  await click('Recordings');await click('Open Committed speech');
   await click('Seek 1250 ms');
   const audio = document.querySelector('audio');
   let ready = 1, time = 0;
@@ -1927,7 +2059,7 @@ test('audio-only roster distinguishes absent and empty and rereads conflicts',as
   if(req.operation==='recordings.cues')return {error:{code:'not_found',message:'No document'}};
   return original(req);
  };
- await mount(bridge);await click('Open Committed speech');assert.match(document.body.textContent,/Roster not declared/);
+ await mount(bridge);await click('Recordings');await click('Open Committed speech');assert.match(document.body.textContent,/Roster not declared/);
  await click('Apply roster edit');assert.match(document.body.textContent,/Enter at least one speaker reference/);assert.equal(bridge.calls.filter(c=>c.operation==='recordings.roster.add'||c.operation==='recordings.roster.remove').length,0);
  await click('Clear roster');assert.match(document.body.textContent,/Explicitly empty roster/);assert.match(document.body.textContent,/Revision 7/);
  conflict=true;await fill('Roster speaker references',mid);await click('Apply roster edit');assert.match(document.body.textContent,/Roster changed/);assert.match(document.body.textContent,/Revision 8/);await unmount();
@@ -2092,7 +2224,7 @@ test('Originals pages through named copies, saves the chosen occurrence, and rep
   };
   bridge.Operate = async request => {
     const response = await original(request);
-    if (request.operation === 'media.list') response.result.items.push({id: legacy, title: 'Legacy source'});
+    if (request.operation === 'timeline.library' && request.data.view === 'recordings') response.result.items.push({id: legacy, title: 'Legacy source', media_type: 'audio', transcript: 'missing'});
     if (request.operation === 'media.show' && request.item_id === legacy) response.result = {id: legacy, title: 'Legacy source'};
     if (request.operation === 'recordings.cues' && request.item_id === legacy) return {error: {code: 'not_found', message: 'No transcript'}};
     if (request.operation === 'media.originals') {
@@ -2109,7 +2241,7 @@ test('Originals pages through named copies, saves the chosen occurrence, and rep
   };
   await mount(bridge);
   try {
-    await click('Open Committed speech');
+    await click('Recordings');await click('Open Committed speech');
     await click('Show original files');
     assert.match(document.body.textContent, /first\.mp3.*1999-05-06/s);
     await click('More original files');
@@ -2120,7 +2252,7 @@ test('Originals pages through named copies, saves the chosen occurrence, and rep
     assert.equal(saved.item_id, second);
     assert.deepEqual(saved.data, {destination: 'C:/fixture/saved.mp3'});
     assert.match(document.body.textContent, /Saved renamed\.mp3 to C:\/fixture\/saved\.mp3/);
-    await click('Open Legacy source');
+    await click('Back to recordings');await click('Open Legacy source');
     await click('Show original files');
     assert.match(document.body.textContent, /No exact original is available/);
   } finally {

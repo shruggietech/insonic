@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StaleResponse, type Client, type Obj } from './client';
 import { Actions, Button, Table } from './components';
 
@@ -10,12 +10,14 @@ const importStates: Record<string, string> = {
   replaced: 'Recording updated', failed: 'Import failed',
 };
 
-export function ImportProgress({ client, workID, openRecording, openJob }: {
+export function ImportProgress({ client, workID, openRecording, openJob, onSettled }: {
   client: Client; workID: string; openRecording: (id: string) => void; openJob?: (id: string) => void;
+  onSettled?: () => void;
 }) {
   const [state, setState] = useState<{ work: Obj; items?: Obj[]; jobs?: Obj[]; biographyWork?: string; biographyState?: string }>();
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const reported = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     const owned = new AbortController();
@@ -34,6 +36,11 @@ export function ImportProgress({ client, workID, openRecording, openJob }: {
           const jobs = await Promise.all(ids.map(id => client.call('work.show', id, undefined, owned.signal)));
           if (owned.signal.aborted) return;
           setState({ work, items, jobs, biographyWork: page.biography_work_id, biographyState: page.biography_state });
+          const settled = jobs.flatMap((job, index) => complete(job.state) ? [ids[index] + ':' + job.state] : []).sort().join('|');
+          if (reported.current !== settled) {
+            reported.current = settled;
+            onSettled?.();
+          }
           pending = jobs.some(job => !complete(job.state));
         }
         setError('');
@@ -49,7 +56,7 @@ export function ImportProgress({ client, workID, openRecording, openJob }: {
     };
     void poll();
     return () => { owned.abort(); clearTimeout(timer); };
-  }, [client, workID, refresh]);
+  }, [client, workID, refresh, onSettled]);
 
   return <section aria-label="Import progress">
     <h3>Import progress</h3>

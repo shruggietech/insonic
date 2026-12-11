@@ -188,13 +188,15 @@ class DesktopStartupDiagnosticTests(unittest.TestCase):
             diagnostic.observe_cold_start(root/'gui.exe',root,root,{},root/'evidence',{},observe_resources=True)
 
     def test_css_size_control_preserves_prefix_and_restores_after_success_or_failure(self):
-        original=(ROOT/'desktop/frontend/src/app.css').read_bytes()
+        # The historical size control expects a fixed byte length.
+        original=b'/*'+b'x'*6780+b'*/'
         script=b'x'*(len(original)+100)
         for failed in [False,True]:
             with self.subTest(failed=failed),tempfile.TemporaryDirectory() as temporary:
                 root=Path(temporary);bundle=root/'desktop/assets/bundle';bundle.mkdir(parents=True)
                 css=bundle/'product.css';css.write_bytes(original);(bundle/'app.js').write_bytes(script)
                 with patch.object(diagnostic,'ROOT',root), \
+                     patch.object(diagnostic,'CSS_CONTROL_SHA256',hashlib.sha256(original).hexdigest()), \
                      patch.object(diagnostic,'SCRIPT_CONTROL_SHA256',hashlib.sha256(script).hexdigest()), \
                      patch.object(diagnostic,'CSS_CONTROL_BYTES',len(script)):
                     def compile_control():
@@ -214,7 +216,7 @@ class DesktopStartupDiagnosticTests(unittest.TestCase):
                 self.assertEqual((bundle/'app.js').read_bytes(),script)
 
     def test_css_size_control_rejects_changed_assets_without_writing(self):
-        original=(ROOT/'desktop/frontend/src/app.css').read_bytes()
+        original=b'/*'+b'x'*6780+b'*/'
         for changed in ['css','script']:
             with self.subTest(changed=changed),tempfile.TemporaryDirectory() as temporary:
                 root=Path(temporary);bundle=root/'desktop/assets/bundle';bundle.mkdir(parents=True)
@@ -222,6 +224,7 @@ class DesktopStartupDiagnosticTests(unittest.TestCase):
                 script=b'x'*diagnostic.CSS_CONTROL_BYTES;(bundle/'app.js').write_bytes(script)
                 before=css.read_bytes()
                 with patch.object(diagnostic,'ROOT',root), \
+                     patch.object(diagnostic,'CSS_CONTROL_SHA256',hashlib.sha256(original).hexdigest()), \
                      patch.object(diagnostic,'SCRIPT_CONTROL_SHA256',hashlib.sha256(script).hexdigest() if changed=='css' else '0'*64):
                     with self.assertRaisesRegex(ValueError,'exact E007'):
                         with diagnostic.css_size_control_assets():self.fail('changed assets accepted')
