@@ -276,6 +276,29 @@ test('editing a query discards delayed results and native incompatibility leaves
  b.Operate=async r=>{if(r.operation==='query.run')return {error:{code:'unsupported_capability',message:'The selected backend does not support this dialect.'}};return operate(r)};
  await fill('Query mode','native');await fill('Native query dialect','arcade-sql');await fill('Native read query','SELECT entity_id FROM Entity LIMIT :limit');await fill('Typed parameters JSON','{"limit":{"type":"integer","value":10}}');await click('Save query version');await click('Run current query');assert.match(document.querySelector('[role=alert]').textContent,/does not support this dialect/);assert.ok(button('Save query version'));await unmount();
 });
+
+test('Saved Queries reloads an abandoned inventory without losing the active editor',async()=>{
+ const b=mock(),operate=b.Operate;
+ let finish,reads=0;
+ b.Operate=async request=>{
+  if(request.operation!=='query.list')return operate(request);
+  if(++reads===1)return new Promise(resolve=>{finish=resolve});
+  return {workspace_id:wid,result:{items:[{query_id:qid,title:'Existing saved query'}]}};
+ };
+ await mount(b);
+ try {
+  await click('Saved Queries');
+  await fill('Words or terms','draft text');
+  await click('Jobs');
+  await act(async()=>finish({workspace_id:wid,result:{items:[]}}));
+  await click('Return to Explore');
+  assert.equal(reads,2);
+  const query=[...document.querySelectorAll('label')].find(label=>label.textContent==='Saved query');
+  const editor=[...document.querySelectorAll('label')].find(label=>label.textContent==='Words or terms');
+  assert.match(document.getElementById(query.htmlFor).textContent,/Existing saved query/);
+  assert.equal(document.getElementById(editor.htmlFor).value,'draft text');
+ } finally {await unmount();}
+});
 test('force layout remains finite and deterministic for isolated, linked and coincident nodes',()=>{
  const ids=['a','b','c'],edges=[{from:'a',to:'b'}],initial={a:{x:400,y:240},b:{x:400,y:240}};
  assert.deepEqual(forceStep(ids,edges,initial,0),forceStep(ids,edges,initial,0));let p=initial;for(let i=0;i<180;i++)p=forceStep(ids,edges,p,i);for(const value of Object.values(p)){assert.ok(Number.isFinite(value.x)&&Number.isFinite(value.y));assert.ok(value.x>=30&&value.x<=770)}

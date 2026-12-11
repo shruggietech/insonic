@@ -84,6 +84,7 @@ function SavedQueries({client,run,active}:{client:Client;run:Run;active:boolean}
  const [selected,setSelected]=useState<Obj>(),[recording,setRecording]=useState<Obj>({items:[]}),[saved,setSaved]=useState<Obj[]>([]),[versions,setVersions]=useState<Obj[]>([]),[queryID,setQueryID]=useState(''),[queryRevision,setQueryRevision]=useState(0),[title,setTitle]=useState('Current source search'),[layoutID,setLayoutID]=useState(uuid()),[layoutRevision,setLayoutRevision]=useState(0),[positions,setPositions]=useState<Positions>({}),[paused,setPaused]=useState(false);
  const [graphFilter,setGraphFilter]=useState('');
  const queryRequest=useRef(0),sourceRequest=useRef(0),savedRequest=useRef(0),alive=useRef(true);
+ const inventoryRead=useRef(0);
  const playback=usePlayback(client,()=>{
   sourceRequest.current++;
   setSelected(undefined);
@@ -121,10 +122,20 @@ function SavedQueries({client,run,active}:{client:Client;run:Run;active:boolean}
   if(cursor){out.definition.pagination??={limit:200};out.definition.pagination.cursor=cursor}
   return out;
  };
- const refreshSaved=async()=>{const response=await client.call('query.list');if(alive.current)setSaved(response.items)};
- useEffect(()=>{alive.current=true;run(refreshSaved);return()=>{alive.current=false;queryRequest.current++;sourceRequest.current++}},[]);
+ const refreshSaved=async(signal?:AbortSignal)=>{
+  const request=++inventoryRead.current;
+  const response=await client.call('query.list','',undefined,signal);
+  if(alive.current&&request===inventoryRead.current)setSaved(response.items);
+ };
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false;queryRequest.current++;sourceRequest.current++}},[]);
+ useEffect(()=>{
+  if(!active)return;
+  const controller=new AbortController();
+  run(()=>refreshSaved(controller.signal));
+  return()=>controller.abort();
+ },[active]);
  useLayoutEffect(()=>{
-  if(!active){assistanceFence.current++;queryRequest.current++;sourceRequest.current++;savedRequest.current++;playback.clear()}
+  if(!active){assistanceFence.current++;queryRequest.current++;sourceRequest.current++;savedRequest.current++;inventoryRead.current++;playback.clear()}
  },[active]);
  useEffect(()=>{queryRequest.current++},[mode,operation,text,mediaID,speakerID,start,end,modelKind,depth,relationships,dialect,native,params]);
  const execute=async(cursor='',definition?:Obj)=>{
