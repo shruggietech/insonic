@@ -208,11 +208,12 @@ async function qualifyJourney(
   };
   const flags: Obj = {};
   const requireLibraryMatches = async (condition: () => boolean, message: string) => {
-    await wait(() => condition() || libraryConflict(), message);
-    if (libraryConflict()) {
-      await click('Refresh library');
-      await wait(condition, message);
-    }
+    await wait(async () => {
+      if (!libraryConflict()) return condition();
+      // A second catalog write can race the refresh itself.
+      await click('Refresh library', true);
+      return false;
+    }, message);
   };
   desktopDensityGeometry();
   stage('Wait for mounted Library initialization');
@@ -732,7 +733,7 @@ async function qualifyJourney(
   await click('Set up later');
   flags.ui_compact_density='passed';
   await qualificationProgress(bridge, 'visual-library');
-  await click('Overview');
+  await click('Overview', true);
   stage('Read two pages from one Library revision');
   let recordingCount = 0;
   await wait(async () => {
@@ -754,8 +755,12 @@ async function qualifyJourney(
       throw error;
     }
   }, 'The Library could not finish two pages at a single catalog revision.');
-  await click('Refresh library');
-  await click(`All recordings (${recordingCount})`, true);
+  const allRecordings = `All recordings (${recordingCount})`;
+  await click('Refresh library', true);
+  await requireLibraryMatches(() => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Library controls"] button')]
+    .some(control => control.textContent === allRecordings && !!control.getClientRects().length),
+    'The refreshed Overview count did not appear.');
+  await click(allRecordings, true);
   await requireLibraryMatches(() => document.body.textContent?.includes(`${recordingCount} of ${recordingCount} matching recordings loaded.`) === true,
     'The Overview count did not open its expected recording list.');
   await click('Back to overview');
@@ -787,9 +792,9 @@ async function qualifyJourney(
     throw new Error('The timeline lost its date on return.');
   // Playback can advance catalog authority. Request current counts before
   // starting a second drill-down, as a user can after returning to the chart.
-  await click('Refresh library');
+  await click('Refresh library', true);
   const timelineTable = () => document.querySelector<HTMLElement>('[aria-label="Library controls"] .library-browse-chart + details summary');
-  await wait(() => !!timelineTable()?.getClientRects().length, 'The refreshed timeline table did not appear.');
+  await requireLibraryMatches(() => !!timelineTable()?.getClientRects().length, 'The refreshed timeline table did not appear.');
   const tableToggle = timelineTable();
   if (!tableToggle) throw new Error('The timeline table has no accessible disclosure.');
   qualificationAction(() => tableToggle.click());
