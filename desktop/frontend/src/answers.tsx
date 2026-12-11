@@ -286,7 +286,7 @@ export function Answers({ client, run, passages, onClear, active, scope, onScope
     });
   }
 
-  function play(citation: Citation, seconds: number, inLibrary = false) {
+  function play(citation: Citation, seconds: number, returnFocus?: HTMLElement) {
     const intent = ++citationRequest.current;
     void run(async () => {
       const reference = citation.reference;
@@ -309,7 +309,7 @@ export function Answers({ client, run, passages, onClear, active, scope, onScope
         seconds,
         text: citation.quote,
       };
-      if (inLibrary) openSource(source);
+      if (returnFocus) openSource(source, returnFocus);
       else await player.play(source, seconds);
     });
   }
@@ -376,7 +376,7 @@ export function Answers({ client, run, passages, onClear, active, scope, onScope
             <footer>{name}{seconds === undefined ? ' · Source time unavailable' : ` · ${clockLabel(seconds)}`}</footer>
             {canPlay && seconds !== undefined && <Actions>
               <Button onClick={() => play(citation, seconds)}>Play {name} at {clockLabel(seconds)}</Button>
-              <Button variant="secondary" onClick={() => play(citation, seconds, true)}>Open source in Library</Button>
+              <Button variant="secondary" onClick={event => play(citation, seconds, event.currentTarget)}>Open source in Library</Button>
             </Actions>}
           </blockquote>;
         })}

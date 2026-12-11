@@ -239,13 +239,13 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
         {selected.citation?.quote && <blockquote>{selected.citation.quote}</blockquote>}
         {selected.citation && start !== undefined && end !== undefined && end > start && !problem
           ? <><p>{clockLabel(start)} to {clockLabel(end)} in the original recording</p>
-            <Button id="play-relationship-source" onClick={() => {
+            <Button id="play-relationship-source" onClick={event => {
               const cite = selected.citation!;
               openSource({
                 mediaID: cite.media_id, mediaRevision: cite.media_revision, recordingRevision: cite.recording_revision,
                 documentDigest: cite.document_digest, sourceDigest: cite.source_digest, streamIndex: cite.stream_index,
                 seconds: start, text: cite.quote,
-              });
+              }, event.currentTarget);
             }}>Play cited source</Button></>
           : <p>{problem ? 'Refresh the neighborhood before playing its evidence.' : 'There is no playable source interval for this connection.'}</p>}
       </section>}

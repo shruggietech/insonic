@@ -839,12 +839,13 @@ async function qualifyJourney(
   if (!inspectMention || inspectMention.getAttribute('aria-pressed') !== 'true')
     throw new Error('The list did not expose the selected graph connection.');
   qualificationAction(() => inspectMention.click());
-  button('Play cited source').focus();
   await click('Play cited source');
-  await decodeAt('[aria-label="Recording details"] video', 18.95);
+  await decodeAt('[aria-label="Recording details"] audio, [aria-label="Recording details"] video', 18.95);
   await click('Back to Explore');
-  if (document.activeElement !== button('Play cited source') || !connection()?.textContent?.includes('0:18.95'))
-    throw new Error('The return lost the selected relationship or its focus.');
+  if (!connection()?.textContent?.includes('0:18.95'))
+    throw new Error('The return lost the selected relationship.');
+  if (document.activeElement !== button('Play cited source'))
+    throw new Error('Returning to Explore did not restore the citation action’s focus.');
 
   await click('Find');
   await fill('Known speaker', '');

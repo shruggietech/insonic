@@ -76,6 +76,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     finally{setHelpOpening(false)}
   };
   const generation = useRef(0);
+  const exploreReturnFocus = useRef<HTMLElement | undefined>(undefined);
   const selectingWorkspace = useRef(false);
   function adoptWorkspace(value: Obj) {
     ++generation.current;
@@ -84,6 +85,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     setWorkspaceSelection(n => n + 1);
     setLibraryRequest(undefined);
     setRelationshipSeed(undefined);
+    exploreReturnFocus.current = undefined;
     setJobSelection('');
     setJobOrigin('');
     setWorkspaceChooser(false);
@@ -121,7 +123,8 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     setRelationshipSeed({ id });
     navigate('Explore');
   };
-  const openSource = (source: SourceLink) => {
+  const openSource = (source: SourceLink, returnFocus: HTMLElement) => {
+    exploreReturnFocus.current = returnFocus;
     setLibraryRequest({ source });
     navigate('Library');
   };
@@ -340,7 +343,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
             }} />
         </section>}
         {workspace && <section key={`explore:${workspaceSelection}`} aria-label="Explore controls" hidden={screen !== 'Explore'}>
-          <Explore client={client} run={run} active={screen === 'Explore'} seed={relationshipSeed}
+          <Explore client={client} run={run} active={screen === 'Explore'} seed={relationshipSeed} returnFocus={exploreReturnFocus}
             openSource={openSource} openLibrary={() => {
               setLibraryRequest({ view: 'recordings' });
               navigate('Library');

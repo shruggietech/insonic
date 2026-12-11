@@ -7,7 +7,7 @@ export type SourceLink = PlaybackIdentity & {
   text?: string;
 };
 
-export type OpenSource = (source: SourceLink) => void;
+export type OpenSource = (source: SourceLink, returnFocus: HTMLElement) => void;
 export type OpenRelationships = (entityID: string) => void;
 
 export function clockSeconds(value?: string) {

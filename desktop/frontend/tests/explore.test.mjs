@@ -197,7 +197,6 @@ test('Relationships expands and inspects a late citation, then restores list sta
   assert.equal(b.calls.filter(x=>x.operation==='graph.neighborhood').at(-1).data.basis,'basis');
   await click('Inspect connection');
   assert.match(document.body.textContent,/0:18.95 to 0:20/);
-  button('Play cited source').focus();
   await click('Play cited source');
   const player=document.querySelector('audio[aria-label="Original audio"]');
   await act(async()=>player.dispatchEvent(new Event('loadedmetadata')));

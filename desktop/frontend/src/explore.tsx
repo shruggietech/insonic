@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type ReactNode,type RefObject} from 'react';
 import {Actions,Area,Button,Card,Input,Select,Table} from './components';
 import {Client,type Obj} from './client';
 import {uuid} from './forms';
@@ -16,9 +16,10 @@ function playbackIdentity(row:Obj){return {mediaID:row.media_id,mediaRevision:ro
 const exploreViews = ['Find', 'Relationships', 'Ask', 'Saved Queries'] as const;
 type ExploreView = typeof exploreViews[number];
 
-export function Explore({client, run, active, seed, openSource, openLibrary}: {
+export function Explore({client, run, active, seed, openSource, openLibrary, returnFocus}: {
  client: Client; run: Run; active: boolean; seed?: { id: string };
  openSource: OpenSource; openLibrary: () => void;
+ returnFocus: RefObject<HTMLElement | undefined>;
 }) {
  const [view, setView] = useState<ExploreView>('Find');
  const [visited, setVisited] = useState<ExploreView[]>([]);
@@ -32,7 +33,7 @@ export function Explore({client, run, active, seed, openSource, openLibrary}: {
   setView(next);
   setVisited(previous => previous.includes(next) ? previous : [...previous, next]);
  };
- useEffect(() => {
+ useLayoutEffect(() => {
   if (!active) return;
   if (seed && lastSeed.current !== seed) {
    lastSeed.current = seed;
@@ -40,7 +41,8 @@ export function Explore({client, run, active, seed, openSource, openLibrary}: {
    return;
   }
   selectView(view);
-  const focus = lastFocus.current[view];
+  const focus = returnFocus.current ?? lastFocus.current[view];
+  returnFocus.current = undefined;
   if (focus?.isConnected && !focus.closest('[hidden]')) focus.focus();
   else if (view !== 'Find') nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
  }, [active, view, seed]);
