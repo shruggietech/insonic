@@ -22,7 +22,6 @@ function mock(){
    switch(request.operation){
     case 'timeline.library':value=emptyLibrary();break;
     case 'settings.show':value={sections:{appearance:{value:{theme:'system',reduced_motion:true}}}};break;
-    case 'timeline.calendar':value={items:request.data.pagination.cursor?[{...row,id:'media:undated',label:'Undated recording',recording_date:''}]:[{...row,id:'media:one',label:'First period',recording_date:'2026-10-01'},{...row,id:'media:two',label:'Another period',recording_date:'2026-10-02'}],total:3,next_cursor:request.data.pagination.cursor?'':'later'};break;
     case 'timeline.recording':value={items:[row],total:1};break;
     case 'query.run':value={items:[row,{id:'speaker:'+qid,kind:'speaker',label:'Mapped person'}],edges:[{id:'edge',from:row.id,to:'speaker:'+qid,kind:'maps-to'}],total:2};break;
     case 'query.list':value={items:[...new Map(queries.map(q=>[q.query_id,q])).values()]};break;
@@ -95,6 +94,13 @@ test('Find passes selected current cues across searches to Ask and can clear the
     await click('Select for Ask');
     assert.match(document.body.textContent, /2 passages selected/);
     await click('Ask from selected passages');
+    await fill('Question', 'What do both recordings say?');
+    await click('Jobs');
+    await click('Return to Explore');
+    assert.equal(document.querySelector('[aria-label="Ask"] textarea').value,'What do both recordings say?');
+    await click('Find');
+    assert.equal(document.querySelector('[aria-label="Find"] input').value,'Follow-up excerpt');
+    await click('Ask');
     assert.match(document.body.textContent, /Using 2 selected passages/);
     await fill('Question', 'What do both recordings say?');
     await click('Ask question');
@@ -110,22 +116,78 @@ test('Find passes selected current cues across searches to Ask and can clear the
     await click('Ask question');
     const unscoped = b.calls.filter(call => call.operation === 'answers.request').at(-1).data.request;
     assert.deepEqual(unscoped, {version: '1.8.0', question: 'What do both recordings say?'});
+    b.SelectWorkspace=async()=>({workspace_id:wid,result:{workspace_id:wid,display_name:'Restored library'}});
+    await click('Change library');
+    await fill('Workspace path','C:/fixture/restored');
+    await click('Open workspace');
+    await click('Explore');
+    assert.equal(document.querySelector('[aria-label="Find"] input').value,'');
+    await click('Ask');
+    assert.equal(document.querySelector('[aria-label="Ask"] textarea').value,'');
+    assert.doesNotMatch(document.body.textContent,/Previous answer job|Answer job failed/);
   } finally {
     await unmount();
   }
 });
-test('Explore reaches later calendar rows with keyboard viewport navigation and source-bound timeline playback',async()=>{
- const b=mock();await mount(b);await click('Load more calendar recordings');assert.match(document.body.textContent,/Undated recording/);
- const group=document.querySelector('[aria-label^="Recording calendar"]');await act(async()=>group.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true})));await tick();const cal=b.calls.filter(r=>r.operation==='timeline.calendar');assert.notEqual(cal.at(-1).data.filter.from,cal[0].data.filter.from);
- const entry=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('First period'));await act(async()=>entry.click());await tick();assert.match(document.body.textContent,/Source-clock recording timeline/);await click('Play from source');assert.deepEqual(b.calls.find(r=>r.operation==='Playback').args,[mid,4,9,'5'.repeat(64)]);assert.equal(document.querySelector('audio').getAttribute('src'),'/media/source');await unmount();assert.ok(b.calls.some(r=>r.operation==='ClosePlayback'));assert.ok(!b.calls.some(r=>r.operation==='recordings.process'));
+test('Relationships expands and inspects a late citation, then restores list state and focus', async () => {
+ const b=mock(), operate=b.Operate;
+ const speaker='speaker:'+qid, cue='cue:'+mid+':'+row.document_digest+':later';
+ const citation={media_id:mid,media_revision:4,recording_revision:9,document_digest:row.document_digest,
+  source_digest:'4'.repeat(64),cue_id:'later',quote:'Later passage',start_us:'18950000',end_us:'20000000'};
+ const seed={id:speaker,kind:'speaker',label:'Alex'};
+ const evidence={id:cue,kind:'cue',label:'Later passage'};
+ let state='current', changed=false;
+ b.Operate=async request=>{
+  const response=await operate(request);
+  if(request.operation==='speakers.list')return {...response,result:{items:[{speaker:{id:qid,name:'Alex'}}]}};
+  if(request.operation==='graph.neighborhood'){
+   const atRoot=request.data.node===speaker;
+   return {...response,result:{root:atRoot?seed:evidence,nodes:[atRoot?evidence:seed],adapter:'ladybugdb',
+    graph_state:state,basis:'basis',edges:state==='current'?[{id:'edge-one',kind:'mentions-term',from:cue,to:speaker,citation}]:[]}};
+  }
+  if(request.operation==='media.show')return {...response,result:{id:mid,title:'Late source',class:'audio',revision:4,digest:citation.source_digest}};
+  if(request.operation==='recordings.cues')return {...response,result:{revision:changed?10:9,document_digest:row.document_digest,cues:[]}};
+  return response;
+ };
+ await mount(b);
+ try {
+  assert.equal(document.querySelector('[aria-label="Explore views"] [aria-current]').textContent,'Find');
+  await click('Relationships');
+  await fill('Start with','speaker');
+  await fill('Speaker',qid);
+  await click('Show connections');
+  await click('List view');
+  await click('Expand Later passage');
+  assert.equal(b.calls.filter(x=>x.operation==='graph.neighborhood').at(-1).data.basis,'basis');
+  await click('Inspect connection');
+  assert.match(document.body.textContent,/0:18.95 to 0:20/);
+  button('Play cited source').focus();
+  await click('Play cited source');
+  const player=document.querySelector('audio[aria-label="Original audio"]');
+  await act(async()=>player.dispatchEvent(new Event('loadedmetadata')));
+  assert.equal(player.currentTime,18.95);
+  await click('Back to Explore');
+  assert.equal(document.activeElement,button('Play cited source'));
+  changed=true;
+  await click('Play cited source');
+  assert.match(document.body.textContent,/earlier version of the recording/);
+  assert.equal(b.calls.filter(x=>x.operation==='Playback').length,1);
+  await click('Back to Explore');
+  state='unavailable';
+  await click('Refresh neighborhood');
+  assert.match(document.body.textContent,/graph is unavailable/);
+  await click('Browse Library');
+  assert.equal(document.querySelector('h1').textContent,'Library');
+ } finally {await unmount();}
 });
+
 test('Explore graph and accessible table share nodes, save immutable definitions and separate layout with CAS',async()=>{
- const b=mock();await mount(b);await click('Graph');await click('Run current query');assert.ok(document.querySelector('svg[aria-label^="Evidence graph"]'));assert.match(document.body.textContent,/Accessible graph nodes/);await click('Save query version');const first=b.calls.find(r=>r.operation==='query.save');assert.equal(first.data.expected_revision,0);assert.equal(first.data.query.definition.operation,'graph-view');
+ const b=mock();await mount(b);await click('Saved Queries');await fill('Search operation','graph-view');await click('Run current query');assert.ok(document.querySelector('svg[aria-label^="Evidence graph"]'));assert.match(document.body.textContent,/Accessible graph nodes/);await click('Save query version');const first=b.calls.find(r=>r.operation==='query.save');assert.equal(first.data.expected_revision,0);assert.equal(first.data.query.definition.operation,'graph-view');
  await click('Save query version');assert.equal(b.calls.filter(r=>r.operation==='query.save').at(-1).data.expected_revision,1);await click('Save graph layout');const layout=b.calls.find(r=>r.operation==='views.save');assert.equal(layout.data.query_id,first.item_id);assert.equal(layout.data.expected_revision,0);assert.ok(Object.keys(layout.data.layout.positions).length>0);assert.ok(!JSON.stringify(layout.data).includes('Source statement'));await click('Expand relationships');assert.deepEqual(b.calls.filter(r=>r.operation==='query.run').at(-1).data.definition.filters.entity_ids,[row.id]);await unmount();
 });
 test('editing a query discards delayed results and native incompatibility leaves saved definitions available',async()=>{
  const b=mock(),operate=b.Operate;let finish; b.Operate=async r=>{if(r.operation==='query.run')return new Promise(resolve=>{finish=resolve});return operate(r)};
- await mount(b);await click('Query');await click('Run current query');await fill('Words or terms','changed');await act(async()=>finish({workspace_id:wid,result:{items:[{id:'late',label:'Obsolete response'}],total:1}}));await tick();assert.doesNotMatch(document.body.textContent,/Obsolete response/);
+ await mount(b);await click('Saved Queries');await click('Run current query');await fill('Words or terms','changed');await act(async()=>finish({workspace_id:wid,result:{items:[{id:'late',label:'Obsolete response'}],total:1}}));await tick();assert.doesNotMatch(document.body.textContent,/Obsolete response/);
  b.Operate=async r=>{if(r.operation==='query.run')return {error:{code:'unsupported_capability',message:'The selected backend does not support this dialect.'}};return operate(r)};
  await fill('Query mode','native');await fill('Native query dialect','arcade-sql');await fill('Native read query','SELECT entity_id FROM Entity LIMIT :limit');await fill('Typed parameters JSON','{"limit":{"type":"integer","value":10}}');await click('Save query version');await click('Run current query');assert.match(document.querySelector('[role=alert]').textContent,/does not support this dialect/);assert.ok(button('Save query version'));await unmount();
 });
@@ -136,11 +198,11 @@ test('force layout remains finite and deterministic for isolated, linked and coi
 
 test('late source ticket is closed after selection changes',async()=>{
  const b=mock(),operate=b.Operate;let resolve;b.Playback=async()=>new Promise(r=>{resolve=r});
- b.Operate=async request=>{const response=await operate(request);if(request.operation==='timeline.calendar')response.result.items[1].media_id=qid;return response};
+ b.Operate=async request=>{const response=await operate(request);if(request.operation==='query.run')response.result.items[1].media_id=qid;return response};
  await mount(b);
- const first=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('First period'));await act(async()=>first.click());await tick();
+ await click('Saved Queries');await click('Run current query');await click('Inspect source');
  await act(async()=>button('Play from source').click());await tick();
- const second=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('Another period'));await act(async()=>second.click());await tick();
+ const second=[...document.querySelectorAll('button')].filter(x=>x.textContent==='Inspect source')[1];await act(async()=>second.click());await tick();
  await act(async()=>resolve({result:{url:'/media/stale',mime_type:'audio/wav'}}));await tick();
  assert.equal(document.querySelector('audio'),null);assert.ok(b.calls.some(c=>c.operation==='ClosePlayback'&&c.url==='/media/stale'));await unmount();
 });
@@ -154,8 +216,7 @@ test('concurrent same-source Explore seeks share a preparation and apply the lat
  b.VerifyPlayback=async url=>{verify.push(url);return {result:{valid:true}}};
  await mount(b);
  try {
-  const entry=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('First period'));
-  await act(async()=>entry.click());await tick();
+  await click('Saved Queries');await click('Run current query');await click('Inspect source');
   const play=[...document.querySelectorAll('button')].filter(x=>x.textContent==='Play from source');
   await act(async()=>{play[0].click();play[1].click()});
   assert.equal(b.calls.filter(x=>x.operation==='Playback').length,1);
@@ -190,7 +251,7 @@ test('CLI saved definitions keep all advanced fields when run, saved or edited i
   if(r.operation==='query.show')return {workspace_id:wid,result:{items:[{...advanced,query_id:qid,revision:1}]}};
   return operate(r);
  };
- await mount(b);await click('Query');await fill('Saved query',qid);
+ await mount(b);await click('Saved Queries');await fill('Saved query',qid);
  await click('Run current query');assert.deepEqual(b.calls.filter(r=>r.operation==='query.run').at(-1).data,advanced);
  await click('Save query version');assert.deepEqual(b.calls.filter(r=>r.operation==='query.save').at(-1).data.query,advanced);
  await fill('Words or terms','edited');await fill('Relationship depth','6');await click('Run current query');
@@ -203,6 +264,6 @@ test('CLI saved definitions keep all advanced fields when run, saved or edited i
  test('query continuation retains edge-only pages and accumulated relationship counts',async()=>{
  const b=mock(),operate=b.Operate;let page=0;
  b.Operate=async r=>{if(r.operation!=='query.run')return operate(r);b.calls.push(r);page++;return {workspace_id:wid,result:page===1?{items:[row],edges:[],total:2,total_edges:1,next_cursor:'second'}:page===2?{items:[{id:'speaker:'+qid,kind:'speaker',label:'Later endpoint'}],edges:[],total:2,total_edges:1,next_cursor:'edges'}:{items:[],edges:[{id:'cross-page',from:row.id,to:'speaker:'+qid,kind:'maps-to'}],total:2,total_edges:1}}};
- await mount(b);await click('Graph');await click('Run current query');await click('Load more query results');await click('Load more query results');
+ await mount(b);await click('Saved Queries');await fill('Search operation','graph-view');await click('Run current query');await click('Load more query results');await click('Load more query results');
  assert.match(document.body.textContent,/2 of 2 matching rows loaded/);assert.match(document.body.textContent,/0 of 1 relationships not yet loaded/);assert.equal(b.calls.filter(c=>c.operation==='query.run').at(-1).data.definition.pagination.cursor,'edges');assert.ok(![...document.querySelectorAll('button')].some(b=>b.textContent==='Load more query results'));await unmount();
  });

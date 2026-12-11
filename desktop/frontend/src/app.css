@@ -177,6 +177,26 @@ html[data-reduced-motion='true'] *::after {
 .evidence-graph .edge-label {
  fill: var(--bb-text-muted);
 }
+.evidence-graph .relationship-link {
+  cursor: pointer;
+}
+.evidence-graph .relationship-hit-area {
+  stroke: transparent;
+  stroke-width: 16;
+}
+.evidence-graph .relationship-arrow {
+  fill: currentColor;
+}
+.evidence-graph .relationship-link:focus-visible line:first-of-type,
+.evidence-graph .relationship-link[aria-pressed='true'] line:first-of-type {
+  stroke: currentColor;
+  stroke-width: 3;
+}
+.relationship-evidence {
+  margin-block-start: 1rem;
+  border-block-start: 1px solid currentColor;
+  overflow-wrap: anywhere;
+}
 .evidence-graph:focus-visible,
 .evidence-graph [role='button']:focus-visible,
 .calendar-entries:focus-visible {

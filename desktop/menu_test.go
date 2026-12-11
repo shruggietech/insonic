@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestDesktopViewMenuRoutesToLibrary(t *testing.T) {
+func TestDesktopViewMenuRoutesToLibraryAndExplore(t *testing.T) {
 	for host, label := range map[string]string{"windows": "&View", "linux": "View"} {
 		t.Run(host, func(t *testing.T) {
 			var routes []string
@@ -20,7 +20,7 @@ func TestDesktopViewMenuRoutesToLibrary(t *testing.T) {
 			for _, item := range m.Items[1].SubMenu.Items {
 				item.Click(nil)
 			}
-			if !slices.Equal(routes, []string{"overview", "timeline", "recordings"}) {
+			if !slices.Equal(routes, []string{"overview", "timeline", "recordings", "explore", "relationships"}) {
 				t.Fatalf("unexpected menu routes: %v", routes)
 			}
 		})

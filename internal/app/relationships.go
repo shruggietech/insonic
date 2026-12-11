@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: Apache-2.0
+package app
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"strconv"
+	"strings"
+
+	"github.com/shruggietech/insonic/internal/answers"
+	"github.com/shruggietech/insonic/internal/catalog"
+	"github.com/shruggietech/insonic/internal/contracts"
+	"github.com/shruggietech/insonic/internal/evidence"
+	"github.com/shruggietech/insonic/internal/graph"
+)
+
+type relationshipNode struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	Label string `json:"label"`
+}
+
+type relationshipCitation struct {
+	MediaID           string `json:"media_id"`
+	MediaRevision     int64  `json:"media_revision"`
+	RecordingRevision int64  `json:"recording_revision"`
+	DocumentDigest    string `json:"document_digest"`
+	SourceDigest      string `json:"source_digest"`
+	StreamIndex       *int   `json:"stream_index,omitempty"`
+	CueID             string `json:"cue_id"`
+	Quote             string `json:"quote"`
+	StartUS           string `json:"start_us,omitempty"`
+	EndUS             string `json:"end_us,omitempty"`
+}
+
+type relationshipEdge struct {
+	graph.Edge
+	Citation *relationshipCitation `json:"citation,omitempty"`
+}
+
+type relationshipPage struct {
+	GraphState string             `json:"graph_state"`
+	Adapter    string             `json:"adapter"`
+	Basis      string             `json:"basis,omitempty"`
+	Root       relationshipNode   `json:"root"`
+	Nodes      []relationshipNode `json:"nodes"`
+	Edges      []relationshipEdge `json:"edges"`
+	Next       string             `json:"next_cursor,omitempty"`
+}
+
+type relationshipCursor struct {
+	Basis, Node, After string
+}
+
+func relationshipGraphCurrent(status map[string]int64, cp graph.Checkpoint) bool {
+	return cp.Sequence > 0 && status["pending_events"] == 0 &&
+		status["checkpoint"] == cp.Sequence && status["generation"] == cp.Generation &&
+		status["projection_ready"] == 1
+}
+
+func (a *App) relationshipNeighborhood(req contracts.Request) (any, error) {
+	var input struct {
+		Node   string `json:"node"`
+		Cursor string `json:"cursor,omitempty"`
+		Basis  string `json:"basis,omitempty"`
+	}
+	if strictPayload(req.Data, &input) != nil || !contracts.ValidTextLength(input.Node, 3, 1024) ||
+		!strings.Contains(input.Node, ":") || len(input.Cursor) > 3072 || len(input.Basis) > 256 {
+		return nil, contracts.Fail("invalid_request")
+	}
+	var cursor relationshipCursor
+	if input.Cursor != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(input.Cursor)
+		if err != nil || strictPayload(raw, &cursor) != nil || input.Node != cursor.Node || cursor.Basis == "" ||
+			!contracts.ValidTextLength(cursor.After, 1, 1024) || input.Basis != cursor.Basis {
+			return nil, contracts.Fail("invalid_request")
+		}
+	}
+
+	a.graphMu.Lock()
+	defer a.graphMu.Unlock()
+	ctx := a.ctx
+	reader := relationshipReader{ctx: ctx, catalog: a.Catalog, cues: map[string]*answers.Item{}}
+	out := relationshipPage{
+		GraphState: "unavailable", Adapter: a.Workspace.Config.Profiles.Graph.Adapter,
+		Root: reader.node(input.Node), Nodes: []relationshipNode{}, Edges: []relationshipEdge{},
+	}
+	g, err := a.openGraph(ctx)
+	if err != nil {
+		return out, nil
+	}
+	cp, err := g.ReadCheckpoint(ctx, req.WorkspaceID, a.Catalog.GraphTarget())
+	if err != nil {
+		return out, nil
+	}
+	status, err := a.Catalog.GraphStatus(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !relationshipGraphCurrent(status, cp) {
+		if status["next_sequence"] == 0 && cp.Sequence == 0 {
+			out.GraphState = "current"
+			return out, nil
+		}
+		out.GraphState = "lagging"
+		return out, nil
+	}
+	basis := req.WorkspaceID + "/" + strconv.FormatInt(cp.Generation, 10) + "/" +
+		strconv.FormatInt(cp.Sequence, 10) + "/" + strconv.FormatInt(cp.CatalogRevision, 10)
+	if input.Basis != "" && input.Basis != basis {
+		return nil, contracts.Condition("conflict", "graph_checkpoint_changed")
+	}
+	const pageSize = 12
+	page, err := g.Neighborhood(ctx, graph.NeighborhoodRequest{
+		Workspace: req.WorkspaceID, Target: a.Catalog.GraphTarget(), Checkpoint: cp,
+		Node: input.Node, Direction: "both", After: cursor.After, Limit: pageSize + 1, MaxBytes: 384 << 10,
+	})
+	if err != nil {
+		return nil, err
+	}
+	after := ""
+	if len(page.Edges) > pageSize {
+		after = page.Edges[pageSize-1].ID
+		page.Edges = page.Edges[:pageSize]
+	}
+	seen := map[string]bool{input.Node: true}
+	for _, edge := range page.Edges {
+		for _, id := range []string{edge.From, edge.To} {
+			if !seen[id] {
+				out.Nodes = append(out.Nodes, reader.node(id))
+				seen[id] = true
+			}
+		}
+		out.Edges = append(out.Edges, relationshipEdge{Edge: edge, Citation: reader.citation(edge)})
+	}
+	status, err = a.Catalog.GraphStatus(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !relationshipGraphCurrent(status, cp) {
+		return nil, contracts.Condition("conflict", "graph_checkpoint_changed")
+	}
+	out.GraphState = "current"
+	out.Basis = basis
+	if after != "" {
+		raw, _ := json.Marshal(relationshipCursor{Basis: basis, Node: input.Node, After: after})
+		out.Next = base64.RawURLEncoding.EncodeToString(raw)
+	}
+	return out, nil
+}
+
+type relationshipReader struct {
+	ctx     context.Context
+	catalog catalog.Catalog
+	cues    map[string]*answers.Item
+}
+
+func (r relationshipReader) cue(id string) *answers.Item {
+	if item, exists := r.cues[id]; exists {
+		return item
+	}
+	r.cues[id] = nil
+	parts := strings.SplitN(id, ":", 4)
+	if len(parts) != 4 || parts[0] != "cue" || !contracts.ValidID(parts[1]) || !answers.ValidDigest(parts[2]) {
+		return nil
+	}
+	page, err := r.catalog.AnswerCandidates(r.ctx, catalog.AnswerPageRequest{
+		RecordingID: parts[1], CueID: parts[3], Limit: 1, MaxBytes: 512 << 10,
+	})
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != id {
+		return nil
+	}
+	item := &page.Items[0]
+	r.cues[id] = item
+	return item
+}
+
+func (r relationshipReader) node(id string) relationshipNode {
+	kind, value, _ := strings.Cut(id, ":")
+	out := relationshipNode{ID: id, Kind: kind}
+	switch kind {
+	case "media":
+		if entry, err := r.catalog.Library(r.ctx, value); err == nil {
+			out.Label = entry.Title
+		}
+	case "speaker":
+		if speaker, err := r.catalog.Speaker(r.ctx, value); err == nil {
+			out.Label = speaker.Speaker.Name
+		}
+	case "term":
+		if term, err := r.catalog.Term(r.ctx, value); err == nil {
+			out.Label = term.Canonical
+		}
+	case "cue":
+		if cue := r.cue(id); cue != nil {
+			out.Label = cue.Text
+		}
+	case "document":
+		media, _, _ := strings.Cut(value, ":")
+		if entry, err := r.catalog.Library(r.ctx, media); err == nil {
+			out.Label = entry.Title + " transcript"
+		}
+	case "assertion":
+		if statement, ok := r.assertion(id); ok {
+			out.Label = statement.Label()
+		}
+	}
+	out.Label = excerpt(out.Label, 160)
+	return out
+}
+
+func (r relationshipReader) assertion(id string) (evidence.Assertion, bool) {
+	parts := strings.SplitN(id, ":", 4)
+	if len(parts) != 4 || parts[0] != "assertion" {
+		return evidence.Assertion{}, false
+	}
+	extraction, err := r.catalog.Extraction(r.ctx, parts[1])
+	if err != nil || extraction.DocumentDigest != parts[2] {
+		return evidence.Assertion{}, false
+	}
+	var statements []evidence.Assertion
+	if json.Unmarshal(extraction.Assertions, &statements) == nil {
+		for _, statement := range statements {
+			if statement.ID == parts[3] {
+				return statement, true
+			}
+		}
+	}
+	return evidence.Assertion{}, false
+}
+
+func (r relationshipReader) citation(edge graph.Edge) *relationshipCitation {
+	var cueID string
+	switch edge.Kind {
+	case "contains-cue", "supported-by":
+		cueID = edge.To
+	case "mentions-term", "attributes-to":
+		cueID = edge.From
+	default:
+		return nil
+	}
+	cue := r.cue(cueID)
+	if cue == nil {
+		return nil
+	}
+	ref := cue.Reference
+	entry, err := r.catalog.Library(r.ctx, ref.RecordingID)
+	revision, valid := answers.Decimal(ref.RecordingRevision, 1)
+	if err != nil || !valid || entry.Digest != ref.SourceDigest {
+		return nil
+	}
+	result := &relationshipCitation{
+		MediaID: entry.ID, MediaRevision: entry.Revision, RecordingRevision: revision,
+		DocumentDigest: ref.DocumentDigest, SourceDigest: ref.SourceDigest, CueID: ref.CueID,
+		Quote: excerpt(cue.Text, 1024), StreamIndex: ref.StreamIndex,
+	}
+	if ref.Source != nil {
+		result.StartUS = ref.Source.StartUS
+		result.EndUS = ref.Source.EndUS
+	}
+	return result
+}
+
+func excerpt(s string, maxRunes int) string {
+	for index := range s {
+		if maxRunes == 0 {
+			return s[:index] + "…"
+		}
+		maxRunes--
+	}
+	return s
+}

@@ -156,6 +156,7 @@
     "models profile set": "Select a compatible speaker-model version using the current profile revision.",
     "graph capabilities": "Read the selected graph backend query capabilities.",
     "graph status": "Read graph publication revisions and pending state.",
+    "graph neighborhood": "Read one bounded page of connections and their current catalog evidence.",
     "graph publish": "Publish current catalog evidence to the selected graph backend.",
     "graph rebuild": "Rebuild derived graph evidence from retained catalog authority.",
     "evidence extract": "Extract retained evidence for one recording using elected limits.",

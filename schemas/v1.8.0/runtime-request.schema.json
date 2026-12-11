@@ -128,6 +128,7 @@
         "query.validate",
         "timeline.calendar",
         "timeline.library",
+        "graph.neighborhood",
         "timeline.recording",
         "views.show",
         "views.save",
@@ -4586,6 +4587,45 @@
               }
             ],
             "description": "Definition or saved-query selection."
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {"const": "graph.neighborhood", "description": "Read a bounded neighborhood of an evidence graph entity."}
+        },
+        "required": ["operation"]
+      },
+      "then": {
+        "required": ["data"],
+        "not": {
+          "anyOf": [
+            {"required": ["job_id"]},
+            {"required": ["duration_ms"]},
+            {"required": ["after_generation"]},
+            {"required": ["publication_id"]},
+            {"required": ["source_path"]},
+            {"required": ["artifact_kind"]},
+            {"required": ["lease_id"]},
+            {"required": ["reference_id"]},
+            {"required": ["max_bytes"]},
+            {"required": ["item_id"]}
+          ]
+        },
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Entity and optional continuation anchored to one graph projection.",
+            "additionalProperties": false,
+            "required": ["node"],
+            "dependentRequired": {"cursor": ["basis"]},
+            "properties": {
+              "node": {"type": "string", "minLength": 3, "maxLength": 1024, "pattern": ":", "description": "Typed entity ID."},
+              "basis": {"type": "string", "minLength": 1, "maxLength": 256, "description": "Basis returned by the initial read."},
+              "cursor": {"type": "string", "minLength": 1, "maxLength": 3072, "description": "Opaque continuation returned by the preceding page."}
+            }
           }
         }
       }

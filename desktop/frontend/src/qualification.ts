@@ -634,14 +634,14 @@ async function qualifyJourney(
   await idle();
   flags.ui_jobs = 'passed';
   await qualificationProgress(bridge, 'explore-calendar');
-  await click('Explore');
-  await fill('Calendar from','1900-01-01');
-  await fill('Calendar through','2100-12-31');
-  await click('Apply calendar viewport');
-  if(!document.querySelector('[aria-label^="Recording calendar"]'))throw new Error('Whole-library calendar missing.');
+  await click('Library');
+  await click('Timeline');
+  await wait(() => !![...document.querySelectorAll('label')].find(label =>
+    label.textContent === 'Timeline date' && label.getClientRects().length), 'Library Timeline missing.');
   flags.ui_explore_calendar='passed';
   await qualificationProgress(bridge, 'explore-query');
-  await click('Query');
+  await click('Explore');
+  await click('Saved Queries');
   await fill('Search operation','text-search');
   await click('Run current query');
   if(!document.body.textContent?.includes('Current query results'))throw new Error('Current query result table missing.');
@@ -660,7 +660,7 @@ async function qualifyJourney(
   await click('Save query version');
   flags.ui_query_assistance='passed';
   await qualificationProgress(bridge, 'explore-graph');
-  await click('Graph');
+  await fill('Search operation','graph-view');
   await click('Run current query');
   if(!document.querySelector('[aria-label^="Evidence graph"]')||!document.body.textContent?.includes('Accessible graph nodes'))throw new Error('Graph and accessible table missing.');
   await click('Save graph layout');
@@ -799,6 +799,92 @@ async function qualifyJourney(
     'The timeline table action did not open the expected recording.');
   await click('Back to timeline');
   flags.ui_visual_library = 'passed';
+
+  await qualificationProgress(bridge, 'relationships');
+  await click('Terms');
+  await fill('Canonical term', 'as long as I can remember');
+  await click('Save term');
+  const terms = await call('terms.list', '', { limit: 100 });
+  const term = terms.items.find((item: Obj) => item.canonical === 'as long as I can remember');
+  if (!term) throw new Error('The late-citation term was not saved.');
+  await call('graph.publish');
+  const seed = await call('graph.neighborhood', '', { node: 'term:' + term.id });
+  if (seed.graph_state !== 'current' || !seed.edges.some((edge: Obj) => edge.kind === 'mentions-term' &&
+      edge.citation?.media_id === fixtures.video_id && edge.citation?.start_us === '18950000'))
+    throw new Error('The term has no verified late connection to its source.');
+  const termRow = [...document.querySelectorAll<HTMLTableRowElement>('[aria-label="Terms controls"] tr')]
+    .find(row => row.cells[0]?.textContent === term.canonical);
+  const startRelationships = termRow?.querySelector<HTMLButtonElement>('button:last-child');
+  if (startRelationships?.textContent !== 'Explore relationships') throw new Error('The term has no relationship entry point.');
+  qualificationAction(() => startRelationships.click());
+  const graph = () => document.querySelector<SVGSVGElement>('[aria-label="Relationships"] .evidence-graph');
+  const chooseGraphControl = async (prefix: string) => {
+    const control = () => [...(graph()?.querySelectorAll<SVGElement>('[role="button"]') ?? [])]
+      .find(node => node.getAttribute('aria-label')?.startsWith(prefix));
+    await wait(() => !!control()?.getClientRects().length, `Missing graph control ${prefix}`);
+    const target = control()!;
+    target.focus();
+    if (document.activeElement !== target) throw new Error('Graph control did not take keyboard focus.');
+    qualificationAction(() => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    await idle();
+  };
+  await chooseGraphControl('cue:');
+  await chooseGraphControl('Inspect connection: Mentions term');
+  const connection = () => document.querySelector<HTMLElement>('[aria-label="Connection evidence"]');
+  await wait(() => connection()?.textContent?.includes('0:18.95') === true, 'The graph did not expose its exact citation.');
+  await click('List view');
+  const relationTable = [...document.querySelectorAll('table')].find(table => table.caption?.textContent === 'Relationship connections');
+  const mention = [...(relationTable?.rows ?? [])].find(row => row.cells[1]?.textContent === 'Mentions term');
+  const inspectMention = mention?.querySelector<HTMLButtonElement>('button');
+  if (!inspectMention || inspectMention.getAttribute('aria-pressed') !== 'true')
+    throw new Error('The list did not expose the selected graph connection.');
+  qualificationAction(() => inspectMention.click());
+  button('Play cited source').focus();
+  await click('Play cited source');
+  await decodeAt('[aria-label="Recording details"] video', 18.95);
+  await click('Back to Explore');
+  if (document.activeElement !== button('Play cited source') || !connection()?.textContent?.includes('0:18.95'))
+    throw new Error('The return lost the selected relationship or its focus.');
+
+  await click('Find');
+  await fill('Known speaker', '');
+  await fill('Search phrase', 'birch canoe');
+  await click('Search passages');
+  const selectPassage = (title: string) => {
+    const table = [...document.querySelectorAll('table')].find(node => node.caption?.textContent === 'Matching passages');
+    const row = [...(table?.rows ?? [])].find(item => item.cells[0]?.textContent === title);
+    const action = [...(row?.querySelectorAll('button') ?? [])].find(element => element.textContent === 'Select for Ask');
+    if (!action) throw new Error(`Missing matching passage from ${title}.`);
+    qualificationAction(() => action.click());
+  };
+  selectPassage('Qualification audio');
+  await fill('Search phrase', 'as long as I can remember');
+  await click('Search passages');
+  selectPassage('Qualification video');
+  await click('Ask from selected passages');
+  await fill('Question', 'What do the two selected sources say?');
+  await click('Jobs');
+  await click('Return to Explore');
+  const question = [...document.querySelectorAll('textarea')].find(field => field.value === 'What do the two selected sources say?');
+  if (!question?.getClientRects().length || !document.body.textContent?.includes('Using 2 selected passages'))
+    throw new Error('Ask lost its question or selected scope after visiting Jobs.');
+  await click('Find');
+  const searchField = [...document.querySelectorAll('input')].find(field => field.value === 'as long as I can remember');
+  if (!searchField?.getClientRects().length || !document.body.textContent?.includes('2 passages selected'))
+    throw new Error('Find lost its search or selected evidence.');
+  await click('Ask');
+  await click('Ask question');
+  await click('Play Qualification video at 0:18');
+  await decodeAt('[aria-label="Answer source audio"], [aria-label="Answer source video"]', 18.95);
+  await call('recordings.assemble', fixtures.video_id, { subtitle_format: 'srt',
+    turns: [{ label: 'corrected relationship fixture', start_us: 18_000_000, end_us: 21_900_000 }] });
+  await click('Refresh answer');
+  await wait(() => document.body.textContent?.includes('The sources of this saved answer have changed.') === true &&
+    ![...document.querySelectorAll('button')].some(node => node.textContent === 'Play Qualification video at 0:18'),
+  'The obsolete late answer citation still allowed playback.');
+  if (!question?.getClientRects().length || !document.body.textContent?.includes('Using 2 selected passages'))
+    throw new Error('Obsolete evidence erased the question or selected context.');
+  flags.ui_relationships = 'passed';
 
   await qualificationProgress(bridge, 'keyboard-help');
   for (const field of document.querySelectorAll('input,select,textarea'))

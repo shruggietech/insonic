@@ -968,7 +968,7 @@ def qualify_package_gui(gui, directory, env):
     qualify.write_receipt(ROOT / 'build/native/package-webview-receipt.json', qualification_output,
                           {'frontend_bridge_ipc': 'passed', 'native_webview': 'passed', 'ui_model_references': 'passed', 'ui_compact_density': 'passed',
                            'ui_daily_find': 'passed', 'ui_daily_answer': 'passed', 'ui_daily_originals': 'passed',
-                           'ui_daily_import_outcome': 'passed', 'ui_visual_library': 'passed',
+                           'ui_daily_import_outcome': 'passed', 'ui_visual_library': 'passed', 'ui_relationships': 'passed',
                            'answer_synthesis': 'deterministic-fixture', 'schema_version': VERSION})
     exit_args = [gui, '--exit-qualification']
     if platform.system() == 'Linux':
