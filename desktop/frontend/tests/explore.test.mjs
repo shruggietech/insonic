@@ -311,6 +311,33 @@ test('Saved Queries reloads an abandoned inventory without losing the active edi
   assert.equal(document.getElementById(editor.htmlFor).value,'draft text');
  } finally {await unmount();}
 });
+
+test('returning to Saved Queries revalidates retained recording evidence',async()=>{
+ const b=mock(),operate=b.Operate;
+ let obsolete=false,checks=0;
+ b.Operate=async request=>{
+  const response=await operate(request);
+  if(request.operation==='recordings.cues'){
+   checks++;
+   if(obsolete)return {workspace_id:wid,error:{code:'conflict',message:'Changed recording'}};
+  }
+  return response;
+ };
+ await mount(b);
+ try {
+  await click('Saved Queries');
+  await click('Run current query');
+  await click('Inspect source');
+  assert.match(document.body.textContent,/Current source and recording timeline/);
+  const before=checks;
+  await click('Find');
+  obsolete=true;
+  await click('Saved Queries');
+  assert.ok(checks>before);
+  assert.doesNotMatch(document.body.textContent,/Current source and recording timeline/);
+  assert.match(document.querySelector('[role=alert]').textContent,/recording changed/);
+ } finally {await unmount();}
+});
 test('force layout remains finite and deterministic for isolated, linked and coincident nodes',()=>{
  const ids=['a','b','c'],edges=[{from:'a',to:'b'}],initial={a:{x:400,y:240},b:{x:400,y:240}};
  assert.deepEqual(forceStep(ids,edges,initial,0),forceStep(ids,edges,initial,0));let p=initial;for(let i=0;i<180;i++)p=forceStep(ids,edges,p,i);for(const value of Object.values(p)){assert.ok(Number.isFinite(value.x)&&Number.isFinite(value.y));assert.ok(value.x>=30&&value.x<=770)}

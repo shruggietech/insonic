@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode,type RefObject} from 'react';
 import {Actions,Area,Button,Card,Input,Select,Table} from './components';
-import {Client,type Obj} from './client';
+import {Client,StaleResponse,type Obj} from './client';
 import {uuid} from './forms';
 import type {Run} from './screens';
 import {Assistance} from './assistance';
@@ -149,10 +149,31 @@ function SavedQueries({client,run,active}:{client:Client;run:Run;active:boolean}
  };
  const play=(row:Obj)=>playback.play(playbackIdentity(row),row.seek_seconds??0);
  useEffect(()=>{
-  if(!selected?.media_id||!selected.document_digest)return;let active=true,checking=false;const request=sourceRequest.current;
-  const timer=setInterval(async()=>{if(checking)return;checking=true;try{await client.call('recordings.cues',selected.media_id,{revision:selected.recording_revision,document_digest:selected.document_digest,limit:1})}catch{if(!active||request!==sourceRequest.current)return;sourceRequest.current++;playback.clear();setSelected(undefined);setRecording({items:[]});setQuery({items:[]});run(async()=>{throw new Error('The current recording changed. Refresh the results before inspecting or playing it.')})}finally{checking=false}},5000);
-  return()=>{active=false;clearInterval(timer)};
- },[selected?.media_id,selected?.recording_revision,selected?.document_digest]);
+  if(!active||!selected?.media_id||!selected.document_digest)return;
+  const controller=new AbortController();
+  let checking=false;
+  const check=async()=>{
+   if(checking||controller.signal.aborted)return;
+   checking=true;
+   try {
+    await client.call('recordings.cues',selected.media_id,
+     {revision:selected.recording_revision,document_digest:selected.document_digest,limit:1},controller.signal);
+   } catch(error) {
+    if(controller.signal.aborted||error instanceof StaleResponse)return;
+    sourceRequest.current++;
+    playback.clear();
+    setSelected(undefined);
+    setRecording({items:[]});
+    setQuery({items:[]});
+    run(async()=>{throw new Error('The current recording changed. Refresh the results before inspecting or playing it.')});
+   } finally {
+    checking=false;
+   }
+  };
+  void check();
+  const timer=setInterval(check,5000);
+  return()=>{controller.abort();clearInterval(timer)};
+ },[active,selected?.media_id,selected?.recording_revision,selected?.document_digest]);
  const adoptQuery=(v:Obj,id="",revision=0)=>{assistanceFence.current++;queryRequest.current++;savedRequest.current++;loadedQuery.current=JSON.parse(JSON.stringify({title:v.title,definition:v.definition,...(v.parameters?{parameters:v.parameters}:{})}));queryEdits.current.clear();setQueryID(id);setQueryRevision(revision);setTitle(v.title??'');setMode(v.definition.mode);setOperation(v.definition.operation??'graph-view');setText(v.definition.filters?.text??'');setMediaID((v.definition.filters?.media_ids??[]).join(', '));setSpeakerID((v.definition.filters?.speaker_ids??[]).join(', '));setModelKind(v.definition.filters?.model_kind??'');setStart(String(v.definition.filters?.source_interval?.start_us??''));setEnd(String(v.definition.filters?.source_interval?.end_us??''));setDepth(String(v.definition.traversal?.max_depth??1));setRelationships((v.definition.traversal?.relationship_types??[]).join(','));setDialect(v.definition.dialect??'ladybug-cypher');setNative(v.definition.text??'');setParams(JSON.stringify(v.parameters??{},null,2));setLayoutRevision(0);setLayoutID(uuid());setPositions({});
  };
  const chooseSaved=async(id:string,revision=0)=>{assistanceFence.current++;
