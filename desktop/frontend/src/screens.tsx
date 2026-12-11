@@ -158,6 +158,7 @@ export function Library({ client, run, openJob, active, request, openPresets, op
   const [sourceLink, setSourceLink] = useState<SourceLink>();
   const [fromExplore, setFromExplore] = useState(false);
   const pendingSource = useRef<SourceLink | undefined>(undefined);
+  const loadedRequest = useRef<LibraryRequest | undefined>(undefined);
   const [metadata, setMetadata] = useState<Obj>();
   const [targetAudio,setTargetAudio]=useState(false),[replaceAudio,setReplaceAudio]=useState(false),
     [existingTranscript,setExistingTranscript]=useState(''),[transcriptApplies,setTranscriptApplies]=useState(false),
@@ -224,6 +225,7 @@ export function Library({ client, run, openJob, active, request, openPresets, op
   const entryID = entry?.id ?? entry?.media_id ?? '';
   const navigate = (next: LibraryView) => {
     ++selected.current;
+    loadedRequest.current = request;
     focusReturn.current = '';
     setSourceLink(undefined);
     pendingSource.current = undefined;
@@ -277,7 +279,7 @@ export function Library({ client, run, openJob, active, request, openPresets, op
       if ((error as Obj).code !== 'not_found') throw error;
     }
   };
-  const openRecording = (id: string, source?: SourceLink) => {
+  const openRecording = (id: string, source?: SourceLink, loaded?: () => void) => {
     if (view !== 'detail') origin.current = view;
     setDate('');
     setPrecision('date');
@@ -293,18 +295,28 @@ export function Library({ client, run, openJob, active, request, openPresets, op
       const loading = select(id);
       const intent = selected.current;
       await loading;
-      if (source && intent === selected.current) {
+      if (intent !== selected.current) return;
+      if (source) {
         setPlaybackTrack(source.streamIndex === undefined ? '' : String(source.streamIndex));
         pendingSource.current = source;
         setSourceLink(source);
       }
+      loaded?.();
     });
   };
   useEffect(() => {
-    if (!request || !active) return;
-    if ('view' in request) navigate(request.view);
-    else openRecording(request.source.mediaID, request.source);
-  }, [request]);
+    if (!request || !active || loadedRequest.current === request) return;
+    if ('view' in request) {
+      navigate(request.view);
+      return;
+    }
+    // A detail read invalidated by navigation can be retried without
+    // replaying an already-open citation each time Library comes back.
+    openRecording(request.source.mediaID, request.source, () => { loadedRequest.current = request; });
+    return () => {
+      if (loadedRequest.current !== request) ++selected.current;
+    };
+  }, [request, active]);
   const returnFromRecording = () => {
     selected.current++;
     navigate(origin.current);

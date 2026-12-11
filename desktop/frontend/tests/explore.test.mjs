@@ -193,7 +193,7 @@ test('Relationships expands and inspects a late citation, then restores list sta
   source_digest:'4'.repeat(64),cue_id:'later',quote:'Later passage',start_us:'18950000',end_us:'20000000'};
  const seed={id:speaker,kind:'speaker',label:'Alex'};
  const evidence={id:cue,kind:'cue',label:'Later passage'};
- let state='current', changed=false;
+ let state='current', changed=false, firstLoad, mediaReads=0;
  b.Operate=async request=>{
   const response=await operate(request);
   if(request.operation==='speakers.list')return {...response,result:{items:[{speaker:{id:qid,name:'Alex'}}]}};
@@ -202,7 +202,11 @@ test('Relationships expands and inspects a late citation, then restores list sta
    return {...response,result:{root:atRoot?seed:evidence,nodes:[atRoot?evidence:seed],adapter:'ladybugdb',
     graph_state:state,basis:'basis',edges:state==='current'?[{id:'edge-one',kind:'mentions-term',from:cue,to:speaker,citation}]:[]}};
   }
-  if(request.operation==='media.show')return {...response,result:{id:mid,title:'Late source',class:'audio',revision:4,digest:citation.source_digest}};
+  if(request.operation==='media.show'){
+   const current={...response,result:{id:mid,title:'Late source',class:'audio',revision:4,digest:citation.source_digest}};
+   if(++mediaReads===1)return new Promise(resolve=>{firstLoad=()=>resolve(current)});
+   return current;
+  }
   if(request.operation==='recordings.cues')return {...response,result:{revision:changed?10:9,document_digest:row.document_digest,cues:[]}};
   return response;
  };
@@ -219,9 +223,17 @@ test('Relationships expands and inspects a late citation, then restores list sta
   await click('Inspect connection');
   assert.match(document.body.textContent,/0:18.95 to 0:20/);
   await click('Play cited source');
+  await click('Jobs');
+  await act(async()=>firstLoad());
+  await click('Library');
+  assert.equal(mediaReads,2);
   const player=document.querySelector('audio[aria-label="Original audio"]');
   await act(async()=>player.dispatchEvent(new Event('loadedmetadata')));
   assert.equal(player.currentTime,18.95);
+  await click('Jobs');
+  await click('Library');
+  assert.equal(mediaReads,2);
+  assert.equal(b.calls.filter(x=>x.operation==='Playback').length,1);
   await click('Back to Explore');
   assert.equal(document.activeElement,button('Play cited source'));
   changed=true;
