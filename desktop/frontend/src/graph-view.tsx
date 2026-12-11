@@ -16,9 +16,10 @@ export function forceStep(ids:string[],edges:Obj[],positions:Positions,iteration
  }return out;
 }
 export function GraphView({rows,edges,select,expand,positions,setPositions,paused,setPaused,filter,setFilter,
- selectEdge,selectedEdge,edgeLabel,animate=true}:{
+ selectEdge,selectedEdge,edgeLabel,focusNode,animate=true}:{
  filter:string;setFilter:(v:string)=>void;rows:Obj[];edges:Obj[];select:(r:Obj)=>void;expand:(r:Obj)=>void;positions:Positions;setPositions:(p:Positions)=>void;paused:boolean;setPaused:(v:boolean)=>void;
  selectEdge?:(edge:Obj)=>void;selectedEdge?:string;edgeLabel?:(edge:Obj)=>string;animate?:boolean;
+ focusNode?:string;
 }){
  const [zoom,setZoom]=useState(1),[pan,setPan]=useState({x:0,y:0});
  const marker=useId();
@@ -62,7 +63,18 @@ export function GraphView({rows,edges,select,expand,positions,setPositions,pause
       <text x={(a.x+b.x)/2} y={(a.y+b.y)/2} className="edge-label">{label}</text>
      </g>;
     })}
-    {visible.map(r=>{const p=positions[r.id];if(!p)return null;return <g key={r.id} transform={`translate(${p.x} ${p.y})`} tabIndex={0} role="button" aria-label={`${r.kind}: ${r.label}`} onClick={()=>select(r)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(r)}}} onPointerDown={e=>{e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);drag.current={id:r.id,x:e.clientX,y:e.clientY};setPaused(true)}}><title>{r.label}</title><circle r="9"/><text x="13" y="4">{String(r.label).slice(0,55)}</text></g>})}
+    {visible.map(r=>{
+     const p=positions[r.id];if(!p)return null;
+     const isRoot=focusNode===r.id;
+     const name=selectEdge?`Expand ${r.label}`:`${r.kind}: ${r.label}`;
+     return <g key={r.id} transform={`translate(${p.x} ${p.y})`} tabIndex={isRoot?undefined:0}
+      role={isRoot?undefined:'button'} aria-label={isRoot?undefined:name} data-neighborhood-root={isRoot||undefined}
+      onClick={isRoot?undefined:()=>select(r)}
+      onKeyDown={isRoot?undefined:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(r)}}}
+      onPointerDown={e=>{e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);drag.current={id:r.id,x:e.clientX,y:e.clientY};setPaused(true)}}>
+      <title>{r.label}</title><circle r={isRoot?12:9}/><text x={isRoot?16:13} y="4">{String(r.label).slice(0,55)}</text>
+     </g>;
+    })}
    </g>
   </svg>
   {!selectEdge && <Table caption="Accessible graph nodes" heads={['Kind','Source label','Actions']}>{rows.map(r=><tr key={r.id}><td>{r.kind}</td><td>{r.label}</td><td><Button onClick={()=>select(r)}>Inspect source</Button><Button onClick={()=>expand(r)}>Expand relationships</Button></td></tr>)}</Table>}

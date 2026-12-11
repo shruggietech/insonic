@@ -89,6 +89,7 @@ export function Answers({ client, run, passages, onClear, active, scope, onScope
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const operation = useRef<AbortController | null>(null);
+  const visited = useRef(false);
   const admittedRequest = useRef<{ key: string; id: string } | null>(null);
   const citationRequest = useRef(0);
   const player = usePlayback(client, () => {
@@ -103,26 +104,44 @@ export function Answers({ client, run, passages, onClear, active, scope, onScope
   }
 
   useEffect(() => {
-    if (!active) clearPlayback();
+    if (!active) {
+      clearPlayback();
+      return;
+    }
+    // Workspace work may have been accepted while a navigation invalidated
+    // the admission response. Recover the same durable request on return.
+    if (visited.current && client.answerWorkID && client.answerWorkID !== workID)
+      setWorkID(client.answerWorkID);
+    visited.current = true;
   }, [active]);
 
-  async function loadPipelines(signal?: AbortSignal, afterID = '') {
+  async function loadPipelines(signal?: AbortSignal, afterID = '', retainID = '') {
     const page = await client.call('pipelines.list', '', { limit: 100, ...(afterID ? { after_id: afterID } : {}) }, signal);
-    setPipelines(current => afterID ? [...current, ...page.items] : page.items);
+    const items: AnswerPipeline[] = page.items;
+    if (retainID && !items.some(item => item.id === retainID)) {
+      try {
+        const retained = await client.call('pipelines.show', retainID, undefined, signal);
+        items.push(retained);
+      } catch (error) {
+        if (!(error instanceof RuntimeError) || error.code !== 'not_found') throw error;
+      }
+    }
+    setPipelines(current => afterID ? [...current, ...items.filter(item => !current.some(prior => prior.id === item.id))] : items);
     setNextPipeline(page.next_id ?? '');
   }
 
   useEffect(() => {
-    if (!active || providersLoaded) return;
+    if (!active) return;
     const controller = new AbortController();
+    setProvidersLoaded(false);
     void run(async () => {
       const saved = await client.call('query.assistance-show', '', undefined, controller.signal);
       setSavedProvider(saved.configuration);
-      await loadPipelines(controller.signal);
+      await loadPipelines(controller.signal, '', pipelineID);
       setProvidersLoaded(true);
     });
     return () => controller.abort();
-  }, [client, active, providersLoaded]);
+  }, [client, active]);
 
   useEffect(() => () => {
     operation.current?.abort();
@@ -140,6 +159,12 @@ export function Answers({ client, run, passages, onClear, active, scope, onScope
         const current: Work = await client.call('work.show', workID, undefined, signal);
         if (operation.current) return;
         foundWork = true;
+        if (admittedRequest.current?.id === current.work_id) admittedRequest.current = null;
+        if (inspection && inspection.answer.work_id !== current.work_id) {
+          clearPlayback();
+          setInspection(undefined);
+          setTitles({});
+        }
         setWork(current);
         setReadError('');
         if (running(current.state)) {
@@ -237,7 +262,9 @@ export function Answers({ client, run, passages, onClear, active, scope, onScope
 
   const pipelineOptions = pipelines.filter(pipeline => configured(pipeline.configuration?.answer_synthesis?.provider));
   const selectedPipeline = pipelineOptions.find(pipeline => pipeline.id === pipelineID);
-  const provider = pipelineID ? selectedPipeline?.configuration?.answer_synthesis?.provider : savedProvider;
+  const provider = providersLoaded
+    ? pipelineID ? selectedPipeline?.configuration?.answer_synthesis?.provider : savedProvider
+    : undefined;
   const workActive = Boolean(workID && (!work || running(work.state)));
   const selectedPassages = scope === 'selected' ? passages : [];
   function ask() {
@@ -308,6 +335,7 @@ export function Answers({ client, run, passages, onClear, active, scope, onScope
         <Check label="Use saved speaker biographies in this answer" value={includeBiography} onChange={setIncludeBiography} disabled={busy || workActive} />
         <Select label="Answer provider" value={pipelineID} onChange={setPipelineID} disabled={busy} options={[
           { value: '', label: configured(savedProvider) ? `Saved provider (${providerLabel(savedProvider)})` : 'No saved provider configured' },
+          ...(pipelineID && !selectedPipeline ? [{ value: pipelineID, label: 'Selected pipeline unavailable' }] : []),
           ...pipelineOptions.map(pipeline => ({ value: pipeline.id, label: `${pipeline.name} (${providerLabel(pipeline.configuration!.answer_synthesis!.provider!)})` })),
         ]} />
         {nextPipeline && <Button variant="secondary" onClick={() => run(() => loadPipelines(undefined, nextPipeline))}>More answer providers</Button>}

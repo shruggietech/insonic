@@ -828,7 +828,7 @@ async function qualifyJourney(
     qualificationAction(() => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
     await idle();
   };
-  await chooseGraphControl('cue:');
+  await chooseGraphControl("Expand I've been alone");
   await chooseGraphControl('Inspect connection: Mentions term');
   const connection = () => document.querySelector<HTMLElement>('[aria-label="Connection evidence"]');
   await wait(() => connection()?.textContent?.includes('0:18.95') === true, 'The graph did not expose its exact citation.');

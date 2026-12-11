@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {Actions,Area,Button,Card,Input,Select,Table} from './components';
 import {Client,type Obj} from './client';
 import {uuid} from './forms';
@@ -121,7 +121,9 @@ function SavedQueries({client,run,active}:{client:Client;run:Run;active:boolean}
  };
  const refreshSaved=async()=>{const response=await client.call('query.list');if(alive.current)setSaved(response.items)};
  useEffect(()=>{alive.current=true;run(refreshSaved);return()=>{alive.current=false;queryRequest.current++;sourceRequest.current++}},[]);
- useEffect(()=>{if(!active)playback.clear()},[active]);
+ useLayoutEffect(()=>{
+  if(!active){assistanceFence.current++;queryRequest.current++;sourceRequest.current++;savedRequest.current++;playback.clear()}
+ },[active]);
  useEffect(()=>{queryRequest.current++},[mode,operation,text,mediaID,speakerID,start,end,modelKind,depth,relationships,dialect,native,params]);
  const execute=async(cursor='',definition?:Obj)=>{
   assistanceFence.current++;
@@ -145,7 +147,7 @@ function SavedQueries({client,run,active}:{client:Client;run:Run;active:boolean}
  };
  return <>
   <Card heading="Advanced query tools">
-   <Assistance client={client} run={run} fence={assistanceFence} currentQuery={queryDefinition} adopt={q=>{setVersions([]);adoptQuery(q)}} executed={out=>{setVersions([]);adoptQuery(out.proposal);setQuery(out.execution)}}/>
+   <Assistance client={client} run={run} active={active} fence={assistanceFence} currentQuery={queryDefinition} adopt={q=>{setVersions([]);adoptQuery(q)}} executed={out=>{setVersions([]);adoptQuery(out.proposal);setQuery(out.execution)}}/>
    <Actions><Select label="Query mode" value={mode} onChange={editField('mode',setMode)} options={['normalized','native']}/>{mode==='normalized'?<Select label="Search operation" value={operation} onChange={editField('operation',setOperation)} options={portable}/>:<Select label="Native query dialect" value={dialect} onChange={editField('dialect',setDialect)} options={['ladybug-cypher','arcade-opencypher','arcade-sql']}/>}</Actions>
    {mode==='normalized'?<>
     <Input label="Words or terms" value={text} onChange={editField('text',setText)}/><Actions><Input label="Media ID filter" value={mediaID} onChange={editField('media_ids',setMediaID)}/><Input label="Speaker ID filter" value={speakerID} onChange={editField('speaker_ids',setSpeakerID)}/><Input label="Model kind filter" value={modelKind} onChange={editField('model_kind',setModelKind)}/></Actions>

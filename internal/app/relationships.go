@@ -12,6 +12,7 @@ import (
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"github.com/shruggietech/insonic/internal/evidence"
+	"github.com/shruggietech/insonic/internal/explore"
 	"github.com/shruggietech/insonic/internal/graph"
 )
 
@@ -81,7 +82,8 @@ func (a *App) relationshipNeighborhood(req contracts.Request) (any, error) {
 	a.graphMu.Lock()
 	defer a.graphMu.Unlock()
 	ctx := a.ctx
-	reader := relationshipReader{ctx: ctx, catalog: a.Catalog, cues: map[string]*answers.Item{}}
+	reader := relationshipReader{ctx: ctx, catalog: a.Catalog, cues: map[string]*answers.Item{},
+		terms: map[string]catalog.Term{}, references: map[string]graph.Node{}}
 	out := relationshipPage{
 		GraphState: "unavailable", Adapter: a.Workspace.Config.Profiles.Graph.Adapter,
 		Root: reader.node(input.Node), Nodes: []relationshipNode{}, Edges: []relationshipEdge{},
@@ -114,7 +116,8 @@ func (a *App) relationshipNeighborhood(req contracts.Request) (any, error) {
 	const pageSize = 12
 	page, err := g.Neighborhood(ctx, graph.NeighborhoodRequest{
 		Workspace: req.WorkspaceID, Target: a.Catalog.GraphTarget(), Checkpoint: cp,
-		Node: input.Node, Direction: "both", After: cursor.After, Limit: pageSize + 1, MaxBytes: 384 << 10,
+		Node: input.Node, Direction: "both", After: cursor.After, Limit: pageSize + 1,
+		MaxBytes: 512 << 10, IncludeNodes: true,
 	})
 	if err != nil {
 		return nil, err
@@ -124,6 +127,10 @@ func (a *App) relationshipNeighborhood(req contracts.Request) (any, error) {
 		after = page.Edges[pageSize-1].ID
 		page.Edges = page.Edges[:pageSize]
 	}
+	for _, node := range page.Nodes {
+		reader.references[node.ID] = node
+	}
+	out.Root = reader.node(input.Node)
 	seen := map[string]bool{input.Node: true}
 	for _, edge := range page.Edges {
 		for _, id := range []string{edge.From, edge.To} {
@@ -151,9 +158,11 @@ func (a *App) relationshipNeighborhood(req contracts.Request) (any, error) {
 }
 
 type relationshipReader struct {
-	ctx     context.Context
-	catalog catalog.Catalog
-	cues    map[string]*answers.Item
+	ctx        context.Context
+	catalog    catalog.Catalog
+	cues       map[string]*answers.Item
+	terms      map[string]catalog.Term
+	references map[string]graph.Node
 }
 
 func (r relationshipReader) cue(id string) *answers.Item {
@@ -189,9 +198,7 @@ func (r relationshipReader) node(id string) relationshipNode {
 			out.Label = speaker.Speaker.Name
 		}
 	case "term":
-		if term, err := r.catalog.Term(r.ctx, value); err == nil {
-			out.Label = term.Canonical
-		}
+		out.Label = r.term(value).Canonical
 	case "cue":
 		if cue := r.cue(id); cue != nil {
 			out.Label = cue.Text
@@ -205,9 +212,35 @@ func (r relationshipReader) node(id string) relationshipNode {
 		if statement, ok := r.assertion(id); ok {
 			out.Label = statement.Label()
 		}
+	case "voice":
+		var voice struct {
+			MediaID        string `json:"media_id"`
+			Document       string `json:"document_digest"`
+			LocalSpeakerID string `json:"local_speaker_id"`
+		}
+		if json.Unmarshal(r.references[id].Reference, &voice) == nil &&
+			explore.LocalVoiceID(voice.MediaID, voice.Document, voice.LocalSpeakerID) == id {
+			out.Kind = "local-voice"
+			out.Label = voice.LocalSpeakerID
+			if entry, err := r.catalog.Library(r.ctx, voice.MediaID); err == nil {
+				out.Label = entry.Title + " · " + voice.LocalSpeakerID
+			}
+		}
 	}
 	out.Label = excerpt(out.Label, 160)
 	return out
+}
+
+func (r relationshipReader) term(id string) catalog.Term {
+	if term, exists := r.terms[id]; exists {
+		return term
+	}
+	term, err := r.catalog.Term(r.ctx, id)
+	if err != nil {
+		term = catalog.Term{}
+	}
+	r.terms[id] = term
+	return term
 }
 
 func (r relationshipReader) assertion(id string) (evidence.Assertion, bool) {
@@ -245,6 +278,9 @@ func (r relationshipReader) citation(edge graph.Edge) *relationshipCitation {
 		return nil
 	}
 	ref := cue.Reference
+	if !r.cueSupports(edge, *cue) {
+		return nil
+	}
 	entry, err := r.catalog.Library(r.ctx, ref.RecordingID)
 	revision, valid := answers.Decimal(ref.RecordingRevision, 1)
 	if err != nil || !valid || entry.Digest != ref.SourceDigest {
@@ -260,6 +296,30 @@ func (r relationshipReader) citation(edge graph.Edge) *relationshipCitation {
 		result.EndUS = ref.Source.EndUS
 	}
 	return result
+}
+
+func (r relationshipReader) cueSupports(edge graph.Edge, item answers.Item) bool {
+	ref := item.Reference
+	switch edge.Kind {
+	case "contains-cue":
+		return edge.From == "document:"+ref.RecordingID+":"+ref.DocumentDigest
+	case "supported-by":
+		for _, assertion := range item.Statements {
+			if edge.From == "assertion:"+ref.RecordingID+":"+ref.DocumentDigest+":"+assertion.ID {
+				return true
+			}
+		}
+	case "mentions-term":
+		termID, ok := strings.CutPrefix(edge.To, "term:")
+		return ok && explore.MentionsTerm(item.Text, r.term(termID))
+	case "attributes-to":
+		for _, voice := range item.LocalSpeakerIDs {
+			if edge.To == explore.LocalVoiceID(ref.RecordingID, ref.DocumentDigest, voice) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func excerpt(s string, maxRunes int) string {

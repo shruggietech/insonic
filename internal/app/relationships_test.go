@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
 	"github.com/shruggietech/insonic/internal/graph"
 )
@@ -35,7 +36,13 @@ func TestRelationshipsPagePinsProjectionAndChecksCurrentCue(t *testing.T) {
 	record := desktopRecording(t, a, entry, 0, document)
 	cue := "cue:" + entry.ID + ":" + record.DocumentDigest + ":cue-000000"
 	obsolete := "cue:" + entry.ID + ":" + strings.Repeat("a", 64) + ":cue-000000"
-	seed := "term:" + contracts.ID()
+	term, err := a.Catalog.PutTerm(a.ctx, contracts.ID(), 0, catalog.Term{
+		ID: contracts.ID(), Canonical: "Research source", State: "active", Variants: json.RawMessage("[]"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := "term:" + term.ID
 	cp := graph.Checkpoint{Generation: 1, Sequence: 2, CatalogRevision: 3}
 	g := &answerFixtureGraph{checkpoint: cp, edges: []graph.Edge{
 		{ID: "01", From: cue, To: seed, Kind: "mentions-term"},

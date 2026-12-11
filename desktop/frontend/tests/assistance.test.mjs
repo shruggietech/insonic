@@ -50,6 +50,25 @@ test('assistance settings use CAS and auto-run election is explicit',async()=>{c
 test('late assistance cannot overwrite editor changes or a changed prompt',async()=>{const b=assisted(),operate=b.Operate;let finish;b.Operate=async r=>r.operation==='query.assist'?new Promise(resolve=>{finish=resolve}):operate(r);await mount(b);await click('Saved Queries');await fill('Assistance prompt','First');await click('Suggest query');await fill('Words or terms','edited');await act(async()=>finish({workspace_id:wid,result:{proposal:advanced,explanation:'Obsolete assistance',validation:{status:'validated'}}}));await tick();assert.doesNotMatch(document.body.textContent,/Obsolete assistance/);await click('Suggest query');await fill('Assistance prompt','Changed');await act(async()=>finish({workspace_id:wid,result:{proposal:advanced,explanation:'Obsolete prompt',validation:{status:'validated'}}}));await tick();assert.doesNotMatch(document.body.textContent,/Obsolete prompt/);await unmount()});
 test('provider failure leaves direct querying available',async()=>{const b=assisted(),operate=b.Operate;b.Operate=async r=>r.operation==='query.assist'?{error:{code:'unavailable',message:'Provider unavailable.'}}:operate(r);await mount(b);await click('Saved Queries');await fill('Assistance prompt','Test');await click('Suggest query');assert.match(document.querySelector('[role=alert]').textContent,/Provider unavailable/);await click('Run current query');assert.ok(b.calls.some(r=>r.operation==='query.run'));await unmount()});
 
+test('a hidden Saved Queries pane discards pending assisted execution and retains its editor',async()=>{
+ const b=assisted(),operate=b.Operate;
+ let finish;
+ b.Operate=async r=>r.operation==='query.assist'?new Promise(resolve=>{finish=resolve}):operate(r);
+ await mount(b);
+ try {
+  await click('Saved Queries');await fill('Words or terms','keep this query');
+  await fill('Assistance prompt','Run a replacement');await click('Assist and run query');
+  await click('Find');
+  await act(async()=>finish({workspace_id:wid,result:{proposal:advanced,
+   explanation:'Obsolete background execution',validation:{status:'validated'},
+   execution:{items:[{id:'background',label:'Replaced query result'}],total:1}}}));
+  await tick();await click('Saved Queries');
+  const caption=[...document.querySelectorAll('label')].find(label=>label.textContent==='Words or terms');
+  assert.equal(document.getElementById(caption.htmlFor).value,'keep this query');
+  assert.doesNotMatch(document.body.textContent,/Obsolete background execution|Replaced query result|Waiting for assistance/);
+ } finally {await unmount();}
+});
+
 test('a direct query owns results over an earlier pending assistant',async()=>{const b=assisted(),operate=b.Operate;let finish;b.Operate=async r=>r.operation==='query.assist'?new Promise(resolve=>{finish=resolve}):operate(r);await mount(b);await click('Saved Queries');await fill('Assistance prompt','First');await click('Assist and run query');await click('Run current query');await act(async()=>finish({workspace_id:wid,result:{proposal:advanced,explanation:'Obsolete auto-run',validation:{status:'validated'},execution:{items:[{id:'obsolete',label:'Obsolete assisted row'}],total:1}}}));await tick();assert.doesNotMatch(document.body.textContent,/Obsolete assisted row|Obsolete auto-run/);assert.match(document.body.textContent,/Source statement/);await unmount()});
 
 test('native integer parameter survives proposal adoption and direct execution as exact decimal text',async()=>{const b=assisted(),operate=b.Operate;const q={title:'Exact native parameter',definition:{mode:'native',dialect:'ladybug-cypher',text:'RETURN $clock AS clock'},parameters:{clock:{type:'integer',value:'9223372036854775807'}}};b.Operate=async r=>r.operation==='query.assist'?{workspace_id:wid,result:{proposal:q,explanation:'Exact parameter',validation:{status:'validated'}}}:operate(r);await mount(b);await click('Saved Queries');await fill('Assistance prompt','Keep clock');await click('Suggest query');await click('Load proposal into editor');await click('Run current query');assert.deepEqual(b.calls.filter(r=>r.operation==='query.run').at(-1).data,q);await unmount()});

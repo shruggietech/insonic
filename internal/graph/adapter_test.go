@@ -53,13 +53,16 @@ func qualifyAdapter(t *testing.T, a Adapter) {
 		t.Fatal(refs, e)
 	}
 	for _, direction := range []string{"out", "both", "in"} {
-		page, err := a.Neighborhood(ctx, NeighborhoodRequest{Workspace: w, Target: target, Checkpoint: cp, Node: "media:one", Direction: direction, Limit: 1, MaxBytes: 65536})
+		page, err := a.Neighborhood(ctx, NeighborhoodRequest{Workspace: w, Target: target, Checkpoint: cp, Node: "media:one", Direction: direction, Limit: 1, MaxBytes: 65536, IncludeNodes: true})
 		want := 1
 		if direction == "in" {
 			want = 0
 		}
-		if err != nil || len(page.Edges) != want || page.Bytes > 65536 {
+		if err != nil || len(page.Edges) != want || len(page.Nodes) != want+1 || page.Bytes > 65536 {
 			t.Fatal("bounded neighborhood", direction, page, err)
+		}
+		if want == 1 && (page.Nodes[0].ID != "cue:one" || string(page.Nodes[0].Reference) != `{"cue_id":"source"}`) {
+			t.Fatal("bounded node reference", page.Nodes)
 		}
 		if page.Next != "" {
 			next, err := a.Neighborhood(ctx, NeighborhoodRequest{Workspace: w, Target: target, Checkpoint: cp, Node: "media:one", Direction: direction, After: page.Next, Limit: 1, MaxBytes: 65536})

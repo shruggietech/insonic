@@ -4622,7 +4622,7 @@
             "required": ["node"],
             "dependentRequired": {"cursor": ["basis"]},
             "properties": {
-              "node": {"type": "string", "minLength": 3, "maxLength": 1024, "pattern": ":", "description": "Typed entity ID."},
+              "node": {"type": "string", "minLength": 3, "maxLength": 1024, "pattern": ":", "examples": ["media:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"], "description": "Typed entity ID."},
               "basis": {"type": "string", "minLength": 1, "maxLength": 256, "description": "Basis returned by the initial read."},
               "cursor": {"type": "string", "minLength": 1, "maxLength": 3072, "description": "Opaque continuation returned by the preceding page."}
             }

@@ -84,7 +84,9 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
   const request = useRef<AbortController | undefined>(undefined);
   const consumedSeed = useRef<typeof seed>(undefined);
   const connectionHeading = useRef<HTMLHeadingElement>(null);
+  const evidenceHeading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRef(false);
+  const focusEvidence = useRef(false);
   const currentType = seedTypes.find(type => type.value === seedType)!;
 
   useEffect(() => {
@@ -138,6 +140,10 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
       focusHeading.current = false;
       connectionHeading.current?.focus();
     }
+    if (active && focusEvidence.current) {
+      focusEvidence.current = false;
+      evidenceHeading.current?.focus();
+    }
   }, [active, frame]);
 
   const page = frame?.page;
@@ -151,7 +157,10 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
   const selected = edges.find(edge => edge.id === frame?.selected);
   const start = clockSeconds(selected?.citation?.start_us);
   const end = clockSeconds(selected?.citation?.end_us);
-  const select = (id: string) => setFrame(current => current && { ...current, selected: id });
+  const select = (id: string) => {
+    focusEvidence.current = true;
+    setFrame(current => current && { ...current, selected: id });
+  };
   const expand = (node: string) => {
     if (!busy && !problem && node !== page?.root.id) void load(node, 'expand');
   };
@@ -183,6 +192,7 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
     {page?.graph_state === 'current' && <Card heading="Connections">
       <h3 tabIndex={-1} ref={connectionHeading}>{nodeLabel(page.root)}</h3>
       <p>Current {page.adapter === 'arcadedb' ? 'ArcadeDB' : 'LadybugDB'} graph · Catalog evidence</p>
+      {!!page.edges.length && <p>Open a connected entity to expand it, or select a connection to inspect its evidence.</p>}
       <Actions>
         <Button aria-pressed={view === 'graph'} variant={view === 'graph' ? 'primary' : 'secondary'} onClick={() => setView('graph')}>Graph view</Button>
         <Button aria-pressed={view === 'list'} variant={view === 'list' ? 'primary' : 'secondary'} onClick={() => setView('list')}>List view</Button>
@@ -200,7 +210,7 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
           edges={edges} select={node => expand(node.id)} expand={node => expand(node.id)}
           filter={filter} setFilter={setFilter} positions={positions} setPositions={setPositions}
           paused={paused} setPaused={setPaused} animate={active && view === 'graph'}
-          selectEdge={edge => select(edge.id)} selectedEdge={selected?.id}
+          selectEdge={edge => select(edge.id)} selectedEdge={selected?.id} focusNode={page.root.id}
           edgeLabel={edge => relationshipName({ kind: edge.kind })} />
       </div>
       {view === 'list' && <>
@@ -217,7 +227,7 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
         </Table>
       </>}
       {selected && <section className="relationship-evidence" aria-label="Connection evidence">
-        <h4>{relationshipName(selected)}</h4>
+        <h4 tabIndex={-1} ref={evidenceHeading}>{relationshipName(selected)}</h4>
         <p>{description(selected)}</p>
         {selected.kind === 'declared-speaker' && <p>The declared roster is recording context. It does not identify who spoke at a particular time.</p>}
         {selected.kind === 'maps-to' && <p>The accepted mapping links a transcript voice to a speaker identity. Expand the voice to find its passages.</p>}

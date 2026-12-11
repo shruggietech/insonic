@@ -129,6 +129,42 @@ test('Find passes selected current cues across searches to Ask and can clear the
     await unmount();
   }
 });
+
+test('Ask reloads the elected provider and recovers an accepted job after navigating away during admission', async () => {
+ const b=mock(), operate=b.Operate;
+ let model='initial-model', admitted, finish;
+ b.Operate=async request=>{
+  const response=await operate(request);
+  if(request.operation==='query.assistance-show')response.result={configuration:{
+   enabled:true,route:'local',model,adapter:'ollama',contract_version:'1',endpoint:'http://127.0.0.1:11434',
+  }};
+  if(request.operation==='answers.request'){
+   admitted={work_id:request.request_id,state:'failed',error:'provider_unavailable'};
+   return new Promise(resolve=>{finish=()=>resolve({...response,result:admitted})});
+  }
+  if(request.operation==='work.show')response.result=admitted;
+  return response;
+ };
+ await mount(b);
+ try {
+  await click('Ask');
+  await fill('Question','Keep this question');
+  await click('Saved Queries');
+  model='current-model';
+  await click('Ask');
+  const provider=[...document.querySelectorAll('label')].find(label=>label.textContent==='Answer provider');
+  assert.match(document.getElementById(provider.htmlFor).textContent,/current-model/);
+  await click('Ask question');
+  assert.equal(b.calls.find(call=>call.operation==='answers.request').data.configuration.provider.model,model);
+  await click('Jobs');
+  await act(async()=>finish());
+  await click('Return to Explore');
+  assert.equal(document.querySelector('[aria-label="Ask"] textarea').value,'Keep this question');
+  assert.match(document.querySelector('[aria-label="Ask"]').textContent,/Answer job failed.*provider unavailable/s);
+  assert.equal(b.calls.filter(call=>call.operation==='answers.request').length,1);
+  assert.ok(b.calls.some(call=>call.operation==='work.show'&&call.item_id===admitted.work_id));
+ } finally {await unmount();}
+});
 test('Relationships expands and inspects a late citation, then restores list state and focus', async () => {
  const b=mock(), operate=b.Operate;
  const speaker='speaker:'+qid, cue='cue:'+mid+':'+row.document_digest+':later';

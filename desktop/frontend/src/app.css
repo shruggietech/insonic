@@ -147,11 +147,6 @@ html[data-reduced-motion='true'] *::after {
   }
 }
 
-.calendar-entries {
- display: flex;
- flex-wrap: wrap;
- gap: var(--bb-spacing-control-block);
-}
 .evidence-graph {
  inline-size: 100%;
  max-block-size: var(--bb-layout-narrow-max);
@@ -187,6 +182,11 @@ html[data-reduced-motion='true'] *::after {
 .evidence-graph .relationship-arrow {
   fill: currentColor;
 }
+.evidence-graph [data-neighborhood-root] circle {
+  fill: var(--bb-surface-card);
+  stroke: var(--bb-focus-ring);
+  stroke-width: var(--bb-border-strong);
+}
 .evidence-graph .relationship-link:focus-visible line:first-of-type,
 .evidence-graph .relationship-link[aria-pressed='true'] line:first-of-type {
   stroke: currentColor;
@@ -198,8 +198,7 @@ html[data-reduced-motion='true'] *::after {
   overflow-wrap: anywhere;
 }
 .evidence-graph:focus-visible,
-.evidence-graph [role='button']:focus-visible,
-.calendar-entries:focus-visible {
+.evidence-graph [role='button']:focus-visible {
  outline: var(--bb-focus-width) solid var(--bb-focus-ring);
  outline-offset: var(--bb-focus-offset);
 }
