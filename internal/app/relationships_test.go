@@ -11,12 +11,56 @@ import (
 
 	"github.com/shruggietech/insonic/internal/catalog"
 	"github.com/shruggietech/insonic/internal/contracts"
+	"github.com/shruggietech/insonic/internal/evidence"
+	"github.com/shruggietech/insonic/internal/explore"
 	"github.com/shruggietech/insonic/internal/graph"
 )
 
 type relationshipFixtureCatalog struct {
 	answerGraphCatalog
 	ready int64
+}
+
+type relationshipLabelCatalog struct {
+	catalog.Catalog
+	person catalog.SpeakerIdentity
+	source catalog.Extraction
+}
+
+func (c relationshipLabelCatalog) Speaker(context.Context, string) (catalog.SpeakerIdentity, error) {
+	return c.person, nil
+}
+
+func (c relationshipLabelCatalog) Extraction(context.Context, string) (catalog.Extraction, error) {
+	return c.source, nil
+}
+
+func TestRelationshipLabelsUseCurrentAliasAndAssertionText(t *testing.T) {
+	speaker, alias, media := contracts.ID(), contracts.ID(), contracts.ID()
+	digest := strings.Repeat("b", 64)
+	statement := evidence.Assertion{ID: "assertion-one", Subject: "Research team", Relation: "selected", Object: "the final design"}
+	raw, _ := json.Marshal([]evidence.Assertion{statement})
+	store := relationshipLabelCatalog{
+		person: catalog.SpeakerIdentity{Speaker: catalog.Speaker{ID: speaker, Name: "Alex"},
+			Aliases: []catalog.SpeakerAlias{{ID: alias, SpeakerID: speaker, Text: "Alexandra"}}},
+		source: catalog.Extraction{ID: media, DocumentDigest: digest, Assertions: raw},
+	}
+	reader := relationshipReader{ctx: context.Background(), catalog: store, labels: map[string]string{},
+		speakers: map[string]catalog.SpeakerIdentity{}, assertions: map[string]evidence.Assertion{}}
+
+	aliasID := "alias:" + alias
+	reader.readConnectedLabel(graph.Edge{From: "speaker:" + speaker, To: aliasID, Kind: "has-alias"})
+	if got := reader.node(aliasID).Label; got != "Alexandra" {
+		t.Fatalf("alias label %q", got)
+	}
+	assertionID := "assertion:" + media + ":" + digest + ":" + statement.ID
+	for kind, text := range map[string]string{"subject": statement.Subject, "relation": statement.Relation, "object": statement.Object} {
+		concept := "concept:" + explore.StableID(kind, text)
+		reader.readConnectedLabel(graph.Edge{From: assertionID, To: concept, Kind: kind})
+		if got := reader.node(concept).Label; got != text {
+			t.Fatalf("%s label %q", kind, got)
+		}
+	}
 }
 
 func (c relationshipFixtureCatalog) GraphStatus(ctx context.Context) (map[string]int64, error) {

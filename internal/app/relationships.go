@@ -83,7 +83,8 @@ func (a *App) relationshipNeighborhood(req contracts.Request) (any, error) {
 	defer a.graphMu.Unlock()
 	ctx := a.ctx
 	reader := relationshipReader{ctx: ctx, catalog: a.Catalog, cues: map[string]*answers.Item{},
-		terms: map[string]catalog.Term{}, references: map[string]graph.Node{}}
+		terms: map[string]catalog.Term{}, references: map[string]graph.Node{}, labels: map[string]string{},
+		speakers: map[string]catalog.SpeakerIdentity{}, assertions: map[string]evidence.Assertion{}}
 	out := relationshipPage{
 		GraphState: "unavailable", Adapter: a.Workspace.Config.Profiles.Graph.Adapter,
 		Root: reader.node(input.Node), Nodes: []relationshipNode{}, Edges: []relationshipEdge{},
@@ -130,6 +131,9 @@ func (a *App) relationshipNeighborhood(req contracts.Request) (any, error) {
 	for _, node := range page.Nodes {
 		reader.references[node.ID] = node
 	}
+	for _, edge := range page.Edges {
+		reader.readConnectedLabel(edge)
+	}
 	out.Root = reader.node(input.Node)
 	seen := map[string]bool{input.Node: true}
 	for _, edge := range page.Edges {
@@ -163,6 +167,9 @@ type relationshipReader struct {
 	cues       map[string]*answers.Item
 	terms      map[string]catalog.Term
 	references map[string]graph.Node
+	labels     map[string]string
+	speakers   map[string]catalog.SpeakerIdentity
+	assertions map[string]evidence.Assertion
 }
 
 func (r relationshipReader) cue(id string) *answers.Item {
@@ -187,16 +194,14 @@ func (r relationshipReader) cue(id string) *answers.Item {
 
 func (r relationshipReader) node(id string) relationshipNode {
 	kind, value, _ := strings.Cut(id, ":")
-	out := relationshipNode{ID: id, Kind: kind}
+	out := relationshipNode{ID: id, Kind: kind, Label: r.labels[id]}
 	switch kind {
 	case "media":
 		if entry, err := r.catalog.Library(r.ctx, value); err == nil {
 			out.Label = entry.Title
 		}
 	case "speaker":
-		if speaker, err := r.catalog.Speaker(r.ctx, value); err == nil {
-			out.Label = speaker.Speaker.Name
-		}
+		out.Label = r.speaker(value).Speaker.Name
 	case "term":
 		out.Label = r.term(value).Canonical
 	case "cue":
@@ -231,6 +236,45 @@ func (r relationshipReader) node(id string) relationshipNode {
 	return out
 }
 
+func (r relationshipReader) readConnectedLabel(edge graph.Edge) {
+	switch edge.Kind {
+	case "has-alias":
+		speakerID, ok := strings.CutPrefix(edge.From, "speaker:")
+		if !ok {
+			return
+		}
+		for _, alias := range r.speaker(speakerID).Aliases {
+			if edge.To == "alias:"+alias.ID {
+				r.labels[edge.To] = alias.Text
+				return
+			}
+		}
+	case "subject", "relation", "object":
+		assertion, ok := r.assertion(edge.From)
+		if !ok {
+			return
+		}
+		text := map[string]string{
+			"subject": assertion.Subject, "relation": assertion.Relation, "object": assertion.Object,
+		}[edge.Kind]
+		if edge.To == "concept:"+explore.StableID(edge.Kind, text) {
+			r.labels[edge.To] = text
+		}
+	}
+}
+
+func (r relationshipReader) speaker(id string) catalog.SpeakerIdentity {
+	if speaker, exists := r.speakers[id]; exists {
+		return speaker
+	}
+	speaker, err := r.catalog.Speaker(r.ctx, id)
+	if err != nil {
+		speaker = catalog.SpeakerIdentity{}
+	}
+	r.speakers[id] = speaker
+	return speaker
+}
+
 func (r relationshipReader) term(id string) catalog.Term {
 	if term, exists := r.terms[id]; exists {
 		return term
@@ -244,6 +288,10 @@ func (r relationshipReader) term(id string) catalog.Term {
 }
 
 func (r relationshipReader) assertion(id string) (evidence.Assertion, bool) {
+	if statement, exists := r.assertions[id]; exists {
+		return statement, statement.ID != ""
+	}
+	r.assertions[id] = evidence.Assertion{}
 	parts := strings.SplitN(id, ":", 4)
 	if len(parts) != 4 || parts[0] != "assertion" {
 		return evidence.Assertion{}, false
@@ -256,6 +304,7 @@ func (r relationshipReader) assertion(id string) (evidence.Assertion, bool) {
 	if json.Unmarshal(extraction.Assertions, &statements) == nil {
 		for _, statement := range statements {
 			if statement.ID == parts[3] {
+				r.assertions[id] = statement
 				return statement, true
 			}
 		}

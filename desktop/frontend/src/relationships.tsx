@@ -108,19 +108,21 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
       const page: Page = await client.call('graph.neighborhood', '', {
         node, ...(basis ? { basis } : {}), ...(cursor ? { cursor } : {}),
       }, controller.signal);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return false;
       if (mode === 'start' || mode === 'refresh' || page.graph_state !== 'current') setHistory([]);
       else if (frame) setHistory(prior => [...prior.slice(-31), frame]);
       if (mode !== 'page') setFilter('');
       focusHeading.current = true;
       setFrame({ page, cursor });
+      return true;
     } catch (error) {
-      if (controller.signal.aborted || error instanceof StaleResponse) return;
+      if (controller.signal.aborted || error instanceof StaleResponse) return false;
       if (error instanceof RuntimeError && error.code === 'conflict') {
         setProblem('The graph changed. Refresh the neighborhood to see its current connections.');
       } else {
         setProblem('This neighborhood could not be loaded. Refresh it or browse the Library.');
       }
+      return true;
     } finally {
       if (request.current === controller && !controller.signal.aborted) setBusy(false);
     }
@@ -128,11 +130,12 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
 
   useEffect(() => {
     if (!active || !seed?.id || consumedSeed.current === seed) return;
-    consumedSeed.current = seed;
     setFrame(undefined);
     setHistory([]);
     setChoice('');
-    void load(seed.id, 'start');
+    void load(seed.id, 'start').then(finished => {
+      if (finished) consumedSeed.current = seed;
+    });
   }, [active, seed]);
 
   useEffect(() => {

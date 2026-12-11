@@ -217,6 +217,35 @@ test('Relationships expands and inspects a late citation, then restores list sta
  } finally {await unmount();}
 });
 
+test('a contextual Relationships seed resumes after navigating away during its first read', async () => {
+ const b=mock(), operate=b.Operate;
+ const seed='speaker:'+qid;
+ let first, reads=0;
+ b.Operate=async request=>{
+  const response=await operate(request);
+  if(request.operation==='speakers.list')return {...response,result:{items:[{speaker:{id:qid,name:'Alex'}}]}};
+  if(request.operation==='graph.neighborhood'){
+   const current={...response,result:{root:{id:seed,kind:'speaker',label:'Alex'},nodes:[],edges:[],adapter:'ladybugdb',
+    graph_state:'current',basis:'basis'}};
+   if(++reads===1)return new Promise(resolve=>{first=()=>resolve(current)});
+   return current;
+  }
+  return response;
+ };
+ await mount(b);
+ try {
+  await click('Speakers');
+  await click('Explore relationships');
+  assert.equal(reads,1);
+  await click('Jobs');
+  await act(async()=>first());
+  await click('Return to Explore');
+  assert.equal(reads,2);
+  assert.match(document.querySelector('[aria-label="Relationships"]').textContent,/Alex.*No connections/s);
+  assert.ok(b.calls.filter(call=>call.operation==='graph.neighborhood').every(call=>call.data.node===seed));
+ } finally {await unmount();}
+});
+
 test('Explore graph and accessible table share nodes, save immutable definitions and separate layout with CAS',async()=>{
  const b=mock();await mount(b);await click('Saved Queries');await fill('Search operation','graph-view');await click('Run current query');assert.ok(document.querySelector('svg[aria-label^="Evidence graph"]'));assert.match(document.body.textContent,/Accessible graph nodes/);await click('Save query version');const first=b.calls.find(r=>r.operation==='query.save');assert.equal(first.data.expected_revision,0);assert.equal(first.data.query.definition.operation,'graph-view');
  await click('Save query version');assert.equal(b.calls.filter(r=>r.operation==='query.save').at(-1).data.expected_revision,1);await click('Save graph layout');const layout=b.calls.find(r=>r.operation==='views.save');assert.equal(layout.data.query_id,first.item_id);assert.equal(layout.data.expected_revision,0);assert.ok(Object.keys(layout.data.layout.positions).length>0);assert.ok(!JSON.stringify(layout.data).includes('Source statement'));await click('Expand relationships');assert.deepEqual(b.calls.filter(r=>r.operation==='query.run').at(-1).data.definition.filters.entity_ids,[row.id]);await unmount();
