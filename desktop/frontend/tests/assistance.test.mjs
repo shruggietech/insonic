@@ -47,6 +47,58 @@ const configuration={enabled:true,adapter:'insonic-http',contract_version:'1',ro
 function assisted(){const b=mock(),operate=b.Operate;b.Operate=async r=>{const check=validateNativeRequest(r);assert.equal(check.valid,true,r.operation+': '+check.errors);if(r.operation==='query.assistance-show')return {workspace_id:wid,result:{configuration,revision:4}};if(r.operation==='query.assistance-set'){b.calls.push(r);return {workspace_id:wid,result:{configuration:r.data.configuration,revision:5}}}if(r.operation==='query.assist'){b.calls.push(r);return {workspace_id:wid,result:{proposal:advanced,explanation:'Fixture suggestion',validation:{status:'validated'},provenance:{mode:r.data.mode},...(r.data.mode==='auto-run'?{execution:{items:[row],total:1}}:{})}}}return operate(r)};return b}
 test('assistance suggests without execution and adopts a complete editable saveable query',async()=>{const b=assisted();await mount(b);await click('Saved Queries');await fill('Assistance prompt','Find source evidence');await click('Suggest query');assert.match(document.body.textContent,/Fixture suggestion/);assert.equal(b.calls.filter(r=>r.operation==='query.run').length,0);await click('Load proposal into editor');await click('Run current query');assert.deepEqual(b.calls.filter(r=>r.operation==='query.run').at(-1).data,advanced);await click('Save query version');assert.deepEqual(b.calls.filter(r=>r.operation==='query.save').at(-1).data.query,advanced);assert.equal(b.calls.filter(r=>r.operation==='query.save').at(-1).data.expected_revision,0);await unmount()});
 test('assistance settings use CAS and auto-run election is explicit',async()=>{const b=assisted();await mount(b);await click('Saved Queries');await fill('Assistance model','changed');await click('Save assistance configuration');assert.equal(b.calls.find(r=>r.operation==='query.assistance-set').data.expected_revision,4);await fill('Assistance prompt','List current media');await click('Assist and run query');assert.equal(b.calls.find(r=>r.operation==='query.assist').data.mode,'auto-run');assert.match(document.body.textContent,/Source statement/);await unmount()});
+
+for(const destination of ['Find','Jobs']){
+ test(`an assistance save interrupted by ${destination} recovers the saved revision`,async()=>{
+  const b=assisted(),operate=b.Operate;
+  const field=label=>document.getElementById([...document.querySelectorAll('label')].find(item=>item.textContent===label).htmlFor);
+  let saved={configuration,revision:4},finish;
+  b.Operate=async request=>{
+   if(request.operation==='query.assistance-show')return {workspace_id:wid,result:saved};
+   if(request.operation==='query.assistance-set'){
+    b.calls.push(request);
+    assert.equal(request.data.expected_revision,saved.revision);
+    saved={configuration:request.data.configuration,revision:saved.revision+1};
+    const response={workspace_id:wid,result:saved};
+    if(saved.revision===5)return new Promise(resolve=>{finish=()=>resolve(response)});
+    return response;
+   }
+   if(request.operation==='query.assist')assert.equal(request.data.settings_revision,saved.revision);
+   return operate(request);
+  };
+  await mount(b);
+  try {
+   await click('Saved Queries');
+   await fill('Words or terms','keep this query');
+   await fill('Assistance prompt','keep this prompt');
+   await fill('Assistance model','saved model');
+   await click('Save assistance configuration');
+   assert.equal(button('Save assistance configuration').disabled,true);
+   await click(destination);
+   if(destination==='Jobs'){
+    await click('Explore');
+    await click('Saved Queries');
+    assert.equal(button('Suggest query').disabled,true);
+   }
+   await act(async()=>finish());
+   await tick();
+   if(destination==='Find')await click('Saved Queries');
+   else {
+    assert.equal(button('Save assistance configuration').disabled,true);
+    await click('Reload saved assistance configuration');
+   }
+   assert.equal(field('Words or terms').value,'keep this query');
+   assert.equal(field('Assistance prompt').value,'keep this prompt');
+   assert.equal(field('Assistance model').value,'saved model');
+   await click('Suggest query');
+   assert.equal(b.calls.filter(call=>call.operation==='query.assist').at(-1).data.settings_revision,5);
+   await fill('Assistance model','next model');
+   await click('Save assistance configuration');
+   assert.equal(b.calls.filter(call=>call.operation==='query.assistance-set').at(-1).data.expected_revision,5);
+  } finally {await unmount()}
+ });
+}
+
 test('late assistance cannot overwrite editor changes or a changed prompt',async()=>{const b=assisted(),operate=b.Operate;let finish;b.Operate=async r=>r.operation==='query.assist'?new Promise(resolve=>{finish=resolve}):operate(r);await mount(b);await click('Saved Queries');await fill('Assistance prompt','First');await click('Suggest query');await fill('Words or terms','edited');await act(async()=>finish({workspace_id:wid,result:{proposal:advanced,explanation:'Obsolete assistance',validation:{status:'validated'}}}));await tick();assert.doesNotMatch(document.body.textContent,/Obsolete assistance/);await click('Suggest query');await fill('Assistance prompt','Changed');await act(async()=>finish({workspace_id:wid,result:{proposal:advanced,explanation:'Obsolete prompt',validation:{status:'validated'}}}));await tick();assert.doesNotMatch(document.body.textContent,/Obsolete prompt/);await unmount()});
 test('provider failure leaves direct querying available',async()=>{const b=assisted(),operate=b.Operate;b.Operate=async r=>r.operation==='query.assist'?{error:{code:'unavailable',message:'Provider unavailable.'}}:operate(r);await mount(b);await click('Saved Queries');await fill('Assistance prompt','Test');await click('Suggest query');assert.match(document.querySelector('[role=alert]').textContent,/Provider unavailable/);await click('Run current query');assert.ok(b.calls.some(r=>r.operation==='query.run'));await unmount()});
 
