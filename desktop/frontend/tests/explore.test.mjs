@@ -165,6 +165,27 @@ test('Ask reloads the elected provider and recovers an accepted job after naviga
   assert.ok(b.calls.some(call=>call.operation==='work.show'&&call.item_id===admitted.work_id));
  } finally {await unmount();}
 });
+
+test('switching from Ask to Find suppresses the abandoned provider read without hiding runtime failures', async () => {
+ const b=mock(), operate=b.Operate;
+ let finish;
+ b.Operate=async request=>{
+  if(request.operation==='query.assistance-show')return new Promise(resolve=>{finish=resolve});
+  if(request.operation==='query.run')return {error:{code:'unavailable',message:'The current search is unavailable.'}};
+  return operate(request);
+ };
+ await mount(b);
+ try {
+  await click('Ask');
+  await click('Find');
+  await act(async()=>finish({workspace_id:wid,error:{code:'cancelled',message:'Operation cancelled.'}}));
+  await tick();
+  assert.equal(document.querySelector('[role=alert]'),null);
+  await fill('Search phrase','a new search');
+  await click('Search passages');
+  assert.match(document.querySelector('[role=alert]').textContent,/current search is unavailable/);
+ } finally {await unmount();}
+});
 test('Relationships expands and inspects a late citation, then restores list state and focus', async () => {
  const b=mock(), operate=b.Operate;
  const speaker='speaker:'+qid, cue='cue:'+mid+':'+row.document_digest+':later';

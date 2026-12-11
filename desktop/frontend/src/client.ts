@@ -84,8 +84,8 @@ export class Client {
   async call(operation: string, itemID = '', data?: Obj, signal?:AbortSignal, requestID = uuid()): Promise<any> {
     const workspace = this.workspace,
       generation = this.generation;
-    const cancel=()=>{void this.bridge.CancelOperation?.(requestID)};
-    if(signal?.aborted) throw new RuntimeError("cancelled","Operation cancelled.");
+    const cancel=()=>{void this.bridge.CancelOperation?.(requestID).catch(()=>{})};
+    if(signal?.aborted) throw new StaleResponse();
     signal?.addEventListener("abort",cancel,{once:true});
     let response:Response;
     try {response = await this.bridge.Operate({
@@ -94,8 +94,11 @@ export class Client {
       workspace_id: workspace,
       ...(itemID ? { item_id: itemID } : {}),
       ...(data === undefined ? {} : { data }),
-    });}finally{signal?.removeEventListener("abort",cancel)}
-    if(signal?.aborted)throw new RuntimeError("cancelled","Operation cancelled.");
+    });}catch(error){
+      if(signal?.aborted)throw new StaleResponse();
+      throw error;
+    }finally{signal?.removeEventListener("abort",cancel)}
+    if(signal?.aborted)throw new StaleResponse();
     if (
       generation !== this.generation ||
       workspace !== this.workspace ||
