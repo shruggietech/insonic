@@ -16,11 +16,13 @@ type NeighborhoodRequest struct {
 	Kinds                                     []string
 	Checkpoint                                Checkpoint
 	Limit, MaxBytes                           int
+	IncludeNodes                              bool
 }
 type NeighborhoodPage struct {
 	NodePresent       bool
 	Rows              int
 	Edges             []Edge
+	Nodes             []Node
 	Next, LimitReason string
 	Bytes             int
 }
@@ -120,8 +122,60 @@ func (a *adapter) Neighborhood(ctx context.Context, r NeighborhoodRequest) (out 
 	if out.Bytes > r.MaxBytes {
 		return out, contracts.Fail("output_limit")
 	}
+	if r.IncludeNodes {
+		out.Nodes, err = a.neighborhoodNodes(ctx, s, r.Workspace, r.Node, out.Edges)
+		if err != nil {
+			return out, err
+		}
+		raw, err = json.Marshal(out.Nodes)
+		if err != nil || out.Bytes+len(raw) > r.MaxBytes {
+			return out, contracts.Fail("output_limit")
+		}
+		out.Bytes += len(raw)
+		out.Rows += len(out.Nodes)
+	}
 	if len(rows) == limit {
 		out.Next = out.Edges[len(out.Edges)-1].ID
 	}
 	return out, nil
+}
+
+func (a *adapter) neighborhoodNodes(ctx context.Context, s session, workspace, root string, edges []Edge) ([]Node, error) {
+	ids := []string{root}
+	for _, edge := range edges {
+		if edge.From == root {
+			ids = append(ids, edge.To)
+		} else {
+			ids = append(ids, edge.From)
+		}
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	params := map[string]any{"workspace": workspace}
+	sqlIDs, cypherIDs := make([]string, len(ids)), make([]string, len(ids))
+	for i, id := range ids {
+		key := "id" + strconv.Itoa(i)
+		params[key] = workspace + "|" + id
+		sqlIDs[i] = "id=:" + key
+		cypherIDs[i] = "n.id=$" + key
+	}
+	rows, err := a.run(ctx, s, false,
+		"SELECT entity_id AS id,kind,reference FROM Entity WHERE workspace=:workspace AND ("+strings.Join(sqlIDs, " OR ")+") ORDER BY entity_id",
+		"MATCH (n:Entity) WHERE n.workspace=$workspace AND ("+strings.Join(cypherIDs, " OR ")+") RETURN n.entity_id AS id,n.kind AS kind,n.reference AS reference ORDER BY id",
+		params)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) != len(ids) {
+		return nil, contracts.Fail("operation_failed")
+	}
+	nodes := make([]Node, 0, len(rows))
+	for _, row := range rows {
+		node, err := projectionNode(row)
+		if err != nil || !slices.Contains(ids, node.ID) || len(node.Reference) > 8192 {
+			return nil, contracts.Fail("operation_failed")
+		}
+		nodes = append(nodes, node)
+	}
+	return nodes, nil
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LibraryBrowse, libraryViews, readDesktopPreference, writeDesktopPreference, type BrowseView, type LibraryView } from './library-browse';
+import { clockLabel, type OpenRelationships, type SourceLink } from './source-link';
 import {
   Actions,
   Area,
@@ -96,7 +97,7 @@ export function CatalogChoice({
             : []),
           ...options.map((o) => ({
             value: o.id,
-            label: `${o.name}${o.model_version ? ` (${o.model_version}, ${o.state})` : ''}`,
+            label: `${o.name ?? o.title ?? o.canonical ?? o.id}${o.model_version ? ` (${o.model_version}, ${o.state})` : ''}`,
           })),
         ]}
       />
@@ -131,9 +132,11 @@ function useList(client: Client, operation: string, run: Run) {
   return { page, load };
 }
 const recordingSections = ['Overview & playback', 'Transcript', 'People', 'Metadata & originals', 'Processing history'] as const;
-export function Library({ client, run, openJob, active, request, openPresets }: Props & {
+export type LibraryRequest = { view: LibraryView } | { source: SourceLink };
+export function Library({ client, run, openJob, active, request, openPresets, openRelationships, returnToExplore }: Props & {
   openJob?: (id: string) => void; active: boolean;
-  request?: { view: LibraryView }; openPresets: () => void;
+  request?: LibraryRequest; openPresets: () => void;
+  openRelationships?: OpenRelationships; returnToExplore?: () => void;
 }) {
   const preference = 'insonic.library.view.' + client.workspace;
   const [view, setView] = useState<LibraryView | 'detail'>(() =>
@@ -152,6 +155,10 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
   }, []);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const [entry, setEntry] = useState<Obj>();
+  const [sourceLink, setSourceLink] = useState<SourceLink>();
+  const [fromExplore, setFromExplore] = useState(false);
+  const pendingSource = useRef<SourceLink | undefined>(undefined);
+  const loadedRequest = useRef<LibraryRequest | undefined>(undefined);
   const [metadata, setMetadata] = useState<Obj>();
   const [targetAudio,setTargetAudio]=useState(false),[replaceAudio,setReplaceAudio]=useState(false),
     [existingTranscript,setExistingTranscript]=useState(''),[transcriptApplies,setTranscriptApplies]=useState(false),
@@ -217,15 +224,17 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
   });
   const entryID = entry?.id ?? entry?.media_id ?? '';
   const navigate = (next: LibraryView) => {
+    ++selected.current;
+    loadedRequest.current = request;
     focusReturn.current = '';
+    setSourceLink(undefined);
+    pendingSource.current = undefined;
+    setFromExplore(false);
     if (next !== 'import') setBrowseView(next);
     setView(next);
     writeDesktopPreference(preference, next);
     playback.clear();
   };
-  useEffect(() => {
-    if (request && active) navigate(request.view);
-  }, [request]);
   useEffect(() => {
     if (!active) playback.clear();
     else if (view === 'detail' && entryID) detailHeading.current?.focus();
@@ -270,7 +279,7 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
       if ((error as Obj).code !== 'not_found') throw error;
     }
   };
-  const openRecording = (id: string) => {
+  const openRecording = (id: string, source?: SourceLink, loaded?: () => void) => {
     if (view !== 'detail') origin.current = view;
     setDate('');
     setPrecision('date');
@@ -279,12 +288,40 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
     setGap('');
     setDetailView(recordingSections[0]);
     setView('detail');
-    run(() => select(id));
+    setSourceLink(undefined);
+    pendingSource.current = undefined;
+    setFromExplore(!!source);
+    run(async () => {
+      const loading = select(id);
+      const intent = selected.current;
+      await loading;
+      if (intent !== selected.current) return;
+      if (source) {
+        setPlaybackTrack(source.streamIndex === undefined ? '' : String(source.streamIndex));
+        pendingSource.current = source;
+        setSourceLink(source);
+      }
+      loaded?.();
+    });
   };
+  useEffect(() => {
+    if (!request || !active || loadedRequest.current === request) return;
+    if ('view' in request) {
+      navigate(request.view);
+      return;
+    }
+    // A detail read invalidated by navigation can be retried without
+    // replaying an already-open citation each time Library comes back.
+    openRecording(request.source.mediaID, request.source, () => { loadedRequest.current = request; });
+    return () => {
+      if (loadedRequest.current !== request) ++selected.current;
+    };
+  }, [request, active]);
   const returnFromRecording = () => {
     selected.current++;
     navigate(origin.current);
-    if (origin.current === 'recordings') focusReturn.current = entryID;
+    if (fromExplore) returnToExplore?.();
+    else if (origin.current === 'recordings') focusReturn.current = entryID;
   };
   const refresh = async () => {
     if (entryID) await select(entryID);
@@ -329,6 +366,14 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
   useEffect(() => {
     playback.keepOnly(playbackIdentity());
   }, [entryID, mediaRevision, recordingRevision, documentDigest, playbackTrack]);
+  const currentSource = !!sourceLink && entryID === sourceLink.mediaID && mediaRevision === sourceLink.mediaRevision &&
+    entry?.digest === sourceLink.sourceDigest && recordingRevision === sourceLink.recordingRevision &&
+    documentDigest === sourceLink.documentDigest;
+  useEffect(() => {
+    if (!active || !sourceLink || pendingSource.current !== sourceLink) return;
+    pendingSource.current = undefined;
+    if (currentSource) run(() => playback.play(sourceLink, sourceLink.seconds));
+  }, [active, sourceLink, currentSource]);
   useEffect(
     () => () => {
       selected.current++;
@@ -469,7 +514,7 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
         </form>
       </Card>
       </div>
-      {view === 'detail' && <Button variant="secondary" onClick={returnFromRecording}>Back to {origin.current}</Button>}
+      {view === 'detail' && <Button variant="secondary" onClick={returnFromRecording}>Back to {fromExplore ? 'Explore' : origin.current}</Button>}
       {entry && view === 'detail' && (
         <section aria-label="Recording details">
           <h2 ref={detailHeading} tabIndex={-1}>{entry.title ?? 'Recording details'}</h2>
@@ -479,6 +524,11 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
           </nav>
           <div hidden={detailView !== 'Overview & playback'}>
           <Card heading="Recording">
+            {sourceLink && (currentSource ? <section aria-label="Cited source">
+              <p>Cited source at {clockLabel(sourceLink.seconds)}</p>
+              {sourceLink.text && <blockquote>{sourceLink.text}</blockquote>}
+              <Button onClick={() => run(() => playback.play(sourceLink, sourceLink.seconds))}>Play citation again</Button>
+            </section> : <p role="status">This citation points to an earlier version of the recording. Return to Explore and refresh the evidence.</p>)}
             <Facts
               value={{
                 identity: entryID,
@@ -495,6 +545,7 @@ export function Library({ client, run, openJob, active, request, openPresets }: 
                 {value:'',label:'First audio track'},...(entry.facts?.streams??[]).filter((stream:Obj)=>stream.codec_type==='audio').map((stream:Obj)=>({value:String(stream.index),label:`Track ${stream.index}: ${stream.tags?.language??'unknown language'}, ${stream.channels??'?'} channels`}))
               ]}/>}
               <Button onClick={() => run(() => play())}>Play recording audio</Button>
+              {openRelationships && <Button variant="secondary" onClick={() => openRelationships('media:' + entryID)}>Explore relationships</Button>}
               {entry.subtitle_publication_id && <Button variant="secondary" onClick={()=>run(async()=>{
                 await client.call('media.import','',{kind:'import-manifest',schema_version:'1.8.0',defaults:{replace_transcript:replaceTranscript,attribution:admissionAttribution,...(admissionAttribution==='diarize'?{diarization_model_id:diarizationModel}:{})},items:[{record:entryID,transcript:'<managed>'}]});await refresh();
               })}>Convert managed legacy subtitle</Button>}
@@ -1506,7 +1557,7 @@ export function Pipelines({ client, run }: Props) {
     </>
   );
 }
-export function Speakers({ client, run }: Props) {
+export function Speakers({ client, run, openRelationships }: Props & { openRelationships?: OpenRelationships }) {
   const [selectedForResearch, setSelectedForResearch] = useState<string[]>([]);
   const { page, load } = useList(client, 'speakers.list', run);
   const [current, setCurrent] = useState<Obj>(),
@@ -1599,6 +1650,7 @@ export function Speakers({ client, run }: Props) {
                 <Button variant="ghost" onClick={() => run(() => select(s.id))}>
                   Edit {s.name}
                 </Button>
+                {openRelationships && <Button variant="secondary" onClick={() => openRelationships('speaker:' + s.id)}>Explore relationships</Button>}
               </td>
               <td><Check label={`Select ${s.name} for research`} value={selectedForResearch.includes(s.id)}
                 onChange={checked => setSelectedForResearch(previous => checked ? [...previous, s.id] : previous.filter(id => id !== s.id))} /></td>
@@ -1797,7 +1849,7 @@ export function Speakers({ client, run }: Props) {
     </>
   );
 }
-export function Terms({ client, run }: Props) {
+export function Terms({ client, run, openRelationships }: Props & { openRelationships?: OpenRelationships }) {
   const { page, load } = useList(client, 'terms.list', run);
   const [current, setCurrent] = useState<Obj>(),
     [values, setValues] = useState<Obj>({
@@ -1854,6 +1906,7 @@ export function Terms({ client, run }: Props) {
                 <Button variant="ghost" onClick={() => run(() => select(t.id))}>
                   Edit {t.canonical}
                 </Button>
+                {openRelationships && <Button variant="secondary" onClick={() => openRelationships('term:' + t.id)}>Explore relationships</Button>}
               </td>
             </tr>
           ))}

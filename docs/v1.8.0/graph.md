@@ -2,6 +2,21 @@
 
 ## Evidence graph and supported adapters
 
+In the desktop app, open **View → Relationships**, or choose **Explore
+relationships** on a recording, speaker, or term. Select an entity to expand
+its neighbors. Graph and List views let you select a connection, review its
+meaning and evidence, and play a timed citation in the Library recording
+inspector. **Back to Explore** returns to that connection. Explore also
+provides Find, Ask, and Saved Queries. Use Saved Queries for advanced query
+and layout controls.
+
+The shared read is available as `graph neighborhood --input request.json`.
+Give it a typed entity ID such as `media:<uuid>` in `node`. For another page
+pass the returned `next_cursor` as `cursor` with the same node and `basis`.
+A changed basis requires a new read. Connections are scoped to the selected
+workspace and the current graph projection. When the graph is catching up
+or unavailable, Find and Library can still use the catalog.
+
 LadybugDB is the default semantic graph; ArcadeDB is a fully supported alternative. The selected SQLite or PostgreSQL catalog remains the operational authority described in [architecture](architecture.md). Both graph adapters project media, assets, metadata/date selections, current recording/document/cue references, local voice tokens, speaker identities, terms, assertions, concepts, evidence spans, speaker audio segments and trained-model lineage. Every assertion cites actual cue IDs, original source intervals, current document digest and processing-run identity. Model relationships cite reference-only dataset/run provenance and durable output versions rather than implying that a model is the speaker.
 
 ```mermaid

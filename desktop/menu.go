@@ -25,6 +25,7 @@ func ApplicationMenu(host string, requestQuit func(), libraryView ...func(string
 		view := app.AddSubmenu(label)
 		for _, entry := range []struct{ title, route string }{
 			{"Library Overview", "overview"}, {"Library Timeline", "timeline"}, {"Library Recordings", "recordings"},
+			{"Explore", "explore"}, {"Relationships", "relationships"},
 		} {
 			view.AddText(entry.title, nil, func(*menu.CallbackData) { libraryView[0](entry.route) })
 		}

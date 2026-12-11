@@ -10,7 +10,7 @@ import {
   type NativeBridge,
   type Obj,
 } from './client';
-import { Jobs, Library, Pipelines, Speakers, Terms, type Run } from './screens';
+import { Jobs, Library, Pipelines, Speakers, Terms, type LibraryRequest, type Run } from './screens';
 import { Settings } from './settings';
 import {Setup} from './setup';
 import {BackendSetup} from './backend-setup';
@@ -19,7 +19,8 @@ import { Explore } from './explore';
 import { SpeakerModels } from './speaker-models';
 import {bindHelpNavigation} from './help';
 import {bindNativeFileMenu} from './native-menu';
-import { libraryViews, readDesktopPreference, writeDesktopPreference, type LibraryView } from './library-browse';
+import { libraryViews, readDesktopPreference, writeDesktopPreference } from './library-browse';
+import type { SourceLink } from './source-link';
 
 const lastWorkspacePreference = 'insonic.library.last-location';
 export function App({ bridge }: { bridge: NativeBridge }) {
@@ -31,7 +32,9 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     [create, setCreate] = useState(false),
     [screen, setScreen] = useState('Library'),
     [jobSelection, setJobSelection] = useState(''),
-    [libraryRequest, setLibraryRequest] = useState<{ view: LibraryView }>(),
+    [jobOrigin, setJobOrigin] = useState(''),
+    [libraryRequest, setLibraryRequest] = useState<LibraryRequest>(),
+    [relationshipSeed, setRelationshipSeed] = useState<{ id: string }>(),
     [workspaceChooser, setWorkspaceChooser] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
@@ -73,6 +76,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     finally{setHelpOpening(false)}
   };
   const generation = useRef(0);
+  const exploreReturnFocus = useRef<HTMLElement | undefined>(undefined);
   const selectingWorkspace = useRef(false);
   function adoptWorkspace(value: Obj) {
     ++generation.current;
@@ -80,7 +84,10 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     setWorkspace(value);
     setWorkspaceSelection(n => n + 1);
     setLibraryRequest(undefined);
+    setRelationshipSeed(undefined);
+    exploreReturnFocus.current = undefined;
     setJobSelection('');
+    setJobOrigin('');
     setWorkspaceChooser(false);
     setPath(value.path ?? '');
     if (value.path) writeDesktopPreference(lastWorkspacePreference, value.path);
@@ -104,6 +111,22 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     } finally {
       setBusy((n) => Math.max(0, n - 1));
     }
+  };
+  const navigate = (view: string) => {
+    ++generation.current;
+    client.invalidate();
+    setScreen(view);
+    setError('');
+    setNotice('');
+  };
+  const openRelationships = (id: string) => {
+    setRelationshipSeed({ id });
+    navigate('Explore');
+  };
+  const openSource = (source: SourceLink, returnFocus: HTMLElement) => {
+    exploreReturnFocus.current = returnFocus;
+    setLibraryRequest({ source });
+    navigate('Library');
   };
   const applyAppearance = (saved: Obj | null) => {
     const value = saved ?? { theme: 'system', reduced_motion: false };
@@ -179,14 +202,19 @@ export function App({ bridge }: { bridge: NativeBridge }) {
   }, [workspaceSelection]);
   useEffect(() => {
     const stop = window.runtime?.EventsOn('library-view', view => {
+      if (!workspace) return;
+      if (view === 'relationships') {
+        openRelationships('');
+        return;
+      }
+      if (view === 'explore') {
+        navigate('Explore');
+        return;
+      }
       const selection = libraryViews.find(candidate => candidate.value === view);
-      if (!workspace || !selection) return;
-      ++generation.current;
-      client.invalidate();
+      if (!selection) return;
       setLibraryRequest({ view: selection.value });
-      setScreen('Library');
-      setError('');
-      setNotice('');
+      navigate('Library');
     });
     return typeof stop === 'function' ? stop : undefined;
   }, [client, workspace]);
@@ -226,12 +254,9 @@ export function App({ bridge }: { bridge: NativeBridge }) {
             disabled={!workspace}
             aria-current={screen === v ? 'page' : undefined}
             onClick={() => {
-              ++generation.current;
-              client.invalidate();
               setJobSelection('');
-              setScreen(v);
-              setError('');
-              setNotice('');
+              if (v === 'Jobs') setJobOrigin(screen === 'Explore' ? 'Explore' : '');
+              navigate(v);
             }}
           >
             {v}
@@ -305,33 +330,41 @@ export function App({ bridge }: { bridge: NativeBridge }) {
             </p>
           </div>
         )}
-        {workspace && <section key={workspaceSelection} aria-label="Library controls" hidden={screen !== 'Library'}>
+        {workspace && <section key={`library:${workspaceSelection}`} aria-label="Library controls" hidden={screen !== 'Library'}>
           <Library client={client} run={run} active={screen === 'Library'} request={libraryRequest}
+            openRelationships={openRelationships} returnToExplore={() => {
+              setLibraryRequest(undefined);
+              navigate('Explore');
+            }}
             openPresets={() => setScreen('Import presets')} openJob={id => {
-              ++generation.current;
-              client.invalidate();
               setJobSelection(id);
-              setError('');
-              setNotice('');
-              setScreen('Jobs');
+              setJobOrigin('Library');
+              navigate('Jobs');
             }} />
         </section>}
-        {screen==='Setup'&&bridge.SetupDraft ? <Setup client={client} onWorkspace={adoptWorkspace} onNavigate={(view, libraryView)=>{++generation.current;client.invalidate();if(libraryView)setLibraryRequest({view:libraryView});setScreen(view);setError('');setNotice('')}} onClose={()=>{setScreen('Library');setError('');setNotice('Setup can be reopened through Settings.')}}/> : workspace ? (screen === 'Library' ? null : (
+        {workspace && <section key={`explore:${workspaceSelection}`} aria-label="Explore controls" hidden={screen !== 'Explore'}>
+          <Explore client={client} run={run} active={screen === 'Explore'} seed={relationshipSeed} returnFocus={exploreReturnFocus}
+            openSource={openSource} openLibrary={() => {
+              setLibraryRequest({ view: 'recordings' });
+              navigate('Library');
+            }} />
+        </section>}
+        {screen==='Setup'&&bridge.SetupDraft ? <Setup client={client} onWorkspace={adoptWorkspace} onNavigate={(view, libraryView)=>{if(libraryView)setLibraryRequest({view:libraryView});navigate(view)}} onClose={()=>{setScreen('Library');setError('');setNotice('Setup can be reopened through Settings.')}}/> : workspace ? (screen === 'Library' || screen === 'Explore' ? null : (
           <section
             key={`${workspaceSelection}:${screen}`}
             aria-label={`${screen} controls`}
           >
-            {screen === 'Explore' ? (<Explore client={client} run={run}/>) : screen === 'Jobs' ? (
+            {screen === 'Jobs' ? (
               <>
-                {jobSelection && <Button variant="secondary" onClick={() => setScreen('Library')}>Return to Library</Button>}
+                {jobOrigin && <Button variant="secondary" onClick={() => navigate(jobOrigin)}>Return to {jobOrigin}</Button>}
                 <Jobs client={client} run={run} initialWorkID={jobSelection} />
               </>
             ) : screen === 'Import presets' ? (<ImportPresets client={client} run={run}/>) : screen === 'Pipelines' ? (
               <Pipelines client={client} run={run} />
             ) : screen === 'Speakers' ? (
-              <Speakers client={client} run={run} />
+              <Speakers client={client} run={run} openRelationships={openRelationships} />
             ) : screen === 'Terms' ? (
-              <Terms client={client} run={run} />
+              <Terms client={client} run={run} openRelationships={openRelationships} />
             ) : screen === 'Models' ? (
               <SpeakerModels client={client} run={run} />
             ) : (

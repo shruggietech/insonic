@@ -114,11 +114,26 @@ func (s *Store) EnqueueGraphRefresh(ctx context.Context, op string, expected int
 }
 func (s *Store) GraphStatus(ctx context.Context) (map[string]int64, error) {
 	var next, checkpoint, generation int64
-	e := s.db.QueryRowContext(ctx, s.query("SELECT next_sequence,checkpoint,generation FROM graph_target WHERE workspace_id=? AND id=?"), s.workspace, s.GraphTarget()).Scan(&next, &checkpoint, &generation)
+	var result string
+	e := s.db.QueryRowContext(ctx, s.query(`SELECT t.next_sequence,t.checkpoint,t.generation,COALESCE(substr(r.result,1,256),'')
+		FROM graph_target t
+		LEFT JOIN graph_event e ON e.workspace_id=t.workspace_id AND e.target_id=t.id AND e.sequence=t.checkpoint
+		LEFT JOIN operation_receipt r ON r.workspace_id=e.workspace_id AND r.id=e.operation_id
+		WHERE t.workspace_id=? AND t.id=?`), s.workspace, s.GraphTarget()).Scan(&next, &checkpoint, &generation, &result)
 	if e != nil && e != sql.ErrNoRows {
 		return nil, sanitize(e)
 	}
-	return map[string]int64{"next_sequence": next, "checkpoint": checkpoint, "generation": generation, "pending_events": next - checkpoint}, nil
+	// The completed refresh receipt is small and has a distinct shape. An
+	// acknowledged invalidation or rebuild can leave the projection empty.
+	var receipt struct {
+		Revision int64 `json:"graph_refresh_revision"`
+	}
+	var ready int64
+	if checkpoint > 0 && strict(json.RawMessage(result), &receipt) == nil && receipt.Revision > 0 {
+		ready = 1
+	}
+	return map[string]int64{"next_sequence": next, "checkpoint": checkpoint, "generation": generation,
+		"pending_events": next - checkpoint, "projection_ready": ready}, nil
 }
 func (s *Store) RenewOutbox(ctx context.Context, c OutboxClaim, ttl time.Duration) (OutboxClaim, error) {
 	if c.WorkspaceID != s.workspace {

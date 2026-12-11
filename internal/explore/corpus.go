@@ -196,23 +196,13 @@ func Build(s catalog.Snapshot) (Corpus, error) {
 			node(cueID, "cue", map[string]any{"media_id": v.ID, "document_digest": v.DocumentDigest, "cue_id": cue.ID}, row)
 			edge(docID, cueID, "contains-cue")
 			for _, voice := range cue.Voices {
-				voiceID := localVoiceID(v.ID, v.DocumentDigest, voice)
+				voiceID := LocalVoiceID(v.ID, v.DocumentDigest, voice)
 				node(voiceID, "local-voice", map[string]any{"media_id": v.ID, "document_digest": v.DocumentDigest, "local_speaker_id": voice}, Row{Label: voice, MediaID: v.ID, RecordingRevision: v.Revision, DocumentDigest: v.DocumentDigest})
 				edge(cueID, voiceID, "attributes-to")
 			}
 			for _, term := range s.Records.Terms {
-				if term.State != "active" {
-					continue
-				}
-				variants := []string{term.Canonical}
-				var synonyms []string
-				_ = json.Unmarshal(term.Variants, &synonyms)
-				variants = append(variants, synonyms...)
-				for _, word := range variants {
-					if strings.Contains(strings.ToLower(cue.Text), strings.ToLower(word)) {
-						edge(cueID, "term:"+term.ID, "mentions-term")
-						break
-					}
+				if MentionsTerm(cue.Text, term) {
+					edge(cueID, "term:"+term.ID, "mentions-term")
 				}
 			}
 		}
@@ -222,7 +212,7 @@ func Build(s catalog.Snapshot) (Corpus, error) {
 		if !ok || r.DocumentDigest != m.DocumentDigest {
 			continue
 		}
-		edge(localVoiceID(m.RecordingID, m.DocumentDigest, m.LocalSpeakerID), "speaker:"+m.SpeakerID, "maps-to")
+		edge(LocalVoiceID(m.RecordingID, m.DocumentDigest, m.LocalSpeakerID), "speaker:"+m.SpeakerID, "maps-to")
 	}
 	for _, v := range s.Records.Extractions {
 		rec, ok := recordings[v.ID]
@@ -355,7 +345,22 @@ func contains(xs []string, x string) bool {
 	return false
 }
 
-func localVoiceID(recording, document, token string) string {
+func MentionsTerm(text string, term catalog.Term) bool {
+	if term.State != "active" {
+		return false
+	}
+	var synonyms []string
+	_ = json.Unmarshal(term.Variants, &synonyms)
+	text = strings.ToLower(text)
+	for _, word := range append([]string{term.Canonical}, synonyms...) {
+		if strings.Contains(text, strings.ToLower(word)) {
+			return true
+		}
+	}
+	return false
+}
+
+func LocalVoiceID(recording, document, token string) string {
 	sum := sha256.Sum256([]byte(recording + "\x00" + document + "\x00" + token))
 	return "voice:" + hex.EncodeToString(sum[:])
 }
