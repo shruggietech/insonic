@@ -38,6 +38,11 @@ export function desktopDensityGeometry() {
     });
   const main = host.querySelector<HTMLElement>('.desktop-content');
   if (!main || main.getBoundingClientRect().height < target) throw new Error('Header wrapping hid the main commands.');
+  const shell = main.closest('.desktop-shell');
+  if (shell && main.getBoundingClientRect().bottom > shell.getBoundingClientRect().bottom + 1)
+    throw new Error('Desktop content escaped the scrollable workspace.');
+  if ([...main.querySelectorAll('[hidden]')].some(node => node.getClientRects().length))
+    throw new Error('An inactive desktop pane is visible.');
   for (const node of [document.documentElement, host, main])
     if (node.scrollWidth > node.clientWidth + 1) throw new Error('Desktop horizontal overflow: ' + node.tagName + ' ' + node.clientWidth + '/' + node.scrollWidth);
   for (const node of host.querySelectorAll<HTMLElement>('.table-scroll'))

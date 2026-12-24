@@ -161,10 +161,8 @@ async function qualifyJourney(
   const idle = async (allowLibraryConflict = false) => {
     await qualificationTurn();
     await wait(
-      () =>
-        !document
-          .querySelector('[role=status]')
-          ?.textContent?.includes('Working'),
+      () => ![...document.querySelectorAll('[role=status]')].some(status =>
+        status.getClientRects().length && status.textContent?.startsWith('Working')),
       'UI operation did not finish.',
     );
     const error = [...document.querySelectorAll('[role=alert]')].find(d =>
@@ -498,6 +496,7 @@ async function qualifyJourney(
   };
   await click('Open import job');
   await wait(() => showsJob(videoAdmissionID), 'The import outcome did not open the exact durable video import job.');
+  await goTo('Library');
   await click('Import presets');
   await click('Edit Qualification import');
   await fill('Import processing pipeline', fixtures.processing_pipeline_id);
@@ -525,6 +524,7 @@ async function qualifyJourney(
   if (!childID) throw new Error('The saved fixture did not queue a processing child.');
   await wait(() => showsJob(childID), 'The import result did not open the exact durable processing job.');
   flags.ui_daily_import_outcome = 'passed';
+  await goTo('Library');
   await click('Import presets');await click('Edit Qualification import');await click('Delete preset');const remaining=await call('import-presets.list','',{limit:100});if(remaining.items.some((p:Obj)=>p.id===savedPreset.id))throw new Error('Mounted preset deletion failed.');
   await click('Library');
   await qualificationProgress(bridge, 'terms');
