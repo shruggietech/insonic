@@ -245,6 +245,7 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
   const [localVoice, setLocalVoice] = useState(''),
     [person, setPerson] = useState('');
   const selected = useRef(0);
+  const [playbackReady, setPlaybackReady] = useState(false);
   const playback = usePlayback(client, () => {
     setCues(undefined);
     setMappings({ items: [] });
@@ -277,6 +278,7 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
     setRoster(undefined);
     setRosterRefs('');
     playback.clear();
+    setPlaybackReady(false);
     setPlaybackTrack('');
     setCues(undefined);
     setMetadata(undefined);
@@ -310,6 +312,7 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
     } catch (error) {
       if ((error as Obj).code !== 'not_found') throw error;
     }
+    if (generation === selected.current) setPlaybackReady(true);
   };
   const showRecording = (detail: DetailRequest) => {
     const { source } = detail;
@@ -594,7 +597,7 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
               {(entry.facts?.streams??[]).filter((stream:Obj)=>stream.codec_type==='audio').length>1 && <Select label="Playback audio track" value={playbackTrack} onChange={track=>{playback.keepOnly(playbackIdentity(track));setPlaybackTrack(track)}} options={[
                 {value:'',label:'First audio track'},...(entry.facts?.streams??[]).filter((stream:Obj)=>stream.codec_type==='audio').map((stream:Obj)=>({value:String(stream.index),label:`Track ${stream.index}: ${stream.tags?.language??'unknown language'}, ${stream.channels??'?'} channels`}))
               ]}/>}
-              <Button onClick={() => run(() => play())}>Play recording audio</Button>
+              <Button disabled={!playbackReady} onClick={() => run(() => play())}>Play recording audio</Button>
               {openRelationships && <Button variant="secondary" onClick={() => openRelationships('media:' + entryID)}>Explore relationships</Button>}
               {entry.subtitle_publication_id && <Button variant="secondary" onClick={()=>run(async()=>{
                 await client.call('media.import','',{kind:'import-manifest',schema_version:'1.8.0',defaults:{replace_transcript:replaceTranscript,attribution:admissionAttribution,...(admissionAttribution==='diarize'?{diarization_model_id:diarizationModel}:{})},items:[{record:entryID,transcript:'<managed>'}]});await refresh();

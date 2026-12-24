@@ -1208,6 +1208,34 @@ test('rendered terminology form persists and rereads the shared contract', async
   assert.match(document.querySelector('[aria-label="Terms controls"] table').textContent, /Archive term/);
   await unmount();
 });
+test('recording playback waits for the current playback identity', async () => {
+  const bridge = mock(), operate = bridge.Operate;
+  const opened = [];
+  let finish;
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation === 'recordings.cues')
+      return new Promise(resolve => { finish = () => resolve(response); });
+    return response;
+  };
+  bridge.Playback = async (...args) => {
+    opened.push(args);
+    return { result: { url: '/media/test', mime_type: 'audio/wav' } };
+  };
+  await mount(bridge);
+  try {
+    await click('Recordings'); await click('Open Committed speech');
+    assert.equal(typeof finish, 'function');
+    assert.equal(button('Play recording audio').disabled, true);
+    await click('Play recording audio');
+    assert.deepEqual(opened, []);
+    await act(async () => finish()); await tick();
+    await click('Play recording audio');
+    assert.deepEqual(opened, [[mid, 1, 3, '5'.repeat(64)]]);
+  } finally {
+    await unmount();
+  }
+});
 test('buffered playback is paused and current evidence removed after authority replacement', async () => {
   const bridge = mock();
   bridge.VerifyPlayback = async () => ({

@@ -369,14 +369,14 @@ async function qualifyJourney(
     await wait(() => document.querySelector('[aria-label="Import progress"]')?.textContent?.includes('Original verified') === true,
       'Import progress did not disclose the verified original.');
     await click('Open recording');
+    await wait(() => document.querySelector('[aria-label="Recording details"] h2')?.textContent ===
+      `Desktop qualification ${kind}`, 'The imported recording did not open.');
     desktopDensityGeometry();
     await qualificationProgress(bridge, `${kind}-playback`);
     await click('Play recording audio');
     stage(`Wait for ${kind} playback metadata`);
     const playbackElement = () =>
-      document.querySelector(
-        'audio',
-      ) as HTMLMediaElement | null;
+      document.querySelector<HTMLAudioElement>('[aria-label="Recording details"] audio');
     await wait(
       () => {
         const media = playbackElement();
@@ -389,9 +389,7 @@ async function qualifyJourney(
       () =>
         `${kind} playback metadata unavailable: ${mediaDiagnostics(playbackElement())}.`,
     );
-    const element = document.querySelector(
-      'audio',
-    ) as HTMLMediaElement;
+    const element = playbackElement()!;
     element.muted = true;
     element.scrollIntoView({block:'center'});
     await idle();
