@@ -255,6 +255,54 @@ test('Relationships expands and inspects a late citation, then restores list sta
  } finally {await unmount();}
 });
 
+test('Back recovers the previous recording after a different citation partially loads', async () => {
+ const b=mock(),operate=b.Operate,first='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+ const speaker='speaker:'+qid,cue='cue:'+mid+':'+row.document_digest+':later';
+ const citation={media_id:mid,media_revision:4,recording_revision:9,document_digest:row.document_digest,
+  source_digest:'4'.repeat(64),cue_id:'later',quote:'Later passage',start_us:'18950000',end_us:'20000000'};
+ let holdNext=false,finishSecond;
+ b.Operate=async request=>{
+  const response=await operate(request);
+  const current=value=>({...response,result:value});
+  if(request.operation==='timeline.library'&&request.data?.view==='recordings')
+   return current({...emptyLibrary(),total:1,items:[{id:first,title:'First recording',media_type:'audio',transcript:'ready'}]});
+  if(request.operation==='speakers.list')return current({items:[{speaker:{id:qid,name:'Alex'}}]});
+  if(request.operation==='graph.neighborhood')return current({
+   root:{id:speaker,kind:'speaker',label:'Alex'},nodes:[{id:cue,kind:'cue',label:'Later passage'}],
+   adapter:'ladybugdb',graph_state:'current',basis:'basis',
+   edges:[{id:'edge-one',kind:'mentions-term',from:cue,to:speaker,citation}],
+  });
+  if(request.operation==='media.show'){
+   if(request.item_id===mid)holdNext=true;
+   return current({id:request.item_id,title:request.item_id===first?'First recording':'Cited recording',
+    class:'audio',revision:4,digest:citation.source_digest});
+  }
+  if(request.operation==='pipelines.list'&&holdNext){
+   holdNext=false;
+   return new Promise(resolve=>{finishSecond=()=>resolve(response)});
+  }
+  if(request.operation==='recordings.cues')return current({revision:9,document_digest:row.document_digest,cues:[]});
+  return response;
+ };
+ await mount(b);
+ try {
+  await click('Relationships');
+  await fill('Start with','speaker');await fill('Speaker',qid);
+  await click('Show connections');await click('List view');await click('Inspect connection');
+  await click('Library');await click('Recordings');await click('Open First recording');
+  await click('Explore');
+  await click('Play cited source');
+  const title=()=>document.querySelector('[aria-label="Recording details"] h2')?.textContent;
+  assert.equal(title(),'Cited recording');
+  assert.equal(typeof finishSecond,'function');
+  await click('Back');await click('Back');
+  await act(async()=>finishSecond());
+  await tick();
+  assert.equal(document.querySelector('h1').textContent,'Library');
+  assert.equal(title(),'First recording');
+ } finally {await unmount()}
+});
+
 test('a contextual Relationships seed resumes after navigating away during its first read', async () => {
  const b=mock(), operate=b.Operate;
  const seed='speaker:'+qid;

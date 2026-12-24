@@ -86,7 +86,10 @@ export async function runDensityMatrix(page, context, {checkpoint, image}) {
             await settings().getByRole('button', {name: 'Preferences', exact: true}).click();
             await page.getByRole('button', {name: 'Reopen setup', exact: true}).click();
           }
-          else if (view === 'Library') await page.getByRole('button', {name: 'Set up later', exact: true}).click();
+          else if (view === 'Library') {
+            await page.getByRole('button', {name: 'Set up later', exact: true}).click();
+            await goTo('Library');
+          }
           else if (['Pipelines', 'Models', 'Settings'].includes(view)) {
             await goTo('Settings');
             await settings().getByRole('button', {name: view === 'Settings' ? 'Preferences' : view, exact: true}).click();

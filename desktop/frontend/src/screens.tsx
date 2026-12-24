@@ -294,6 +294,7 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
   const showRecording = (detail: DetailRequest) => {
     const { source } = detail;
     const id = source?.mediaID ?? detail.recording!;
+    loadedRequest.current = undefined;
     origin.current = detail.origin ?? (view === 'detail' ? origin.current : view);
     setDrill(detail.drill);
     setDate('');
