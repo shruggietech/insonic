@@ -135,7 +135,11 @@ func (a *App) publishGraph(ctx context.Context) (graph.Adapter, explore.Corpus, 
 		}
 		old, _ := json.Marshal(existing)
 		current, _ := json.Marshal(c.Refs)
-		if string(old) == string(current) {
+		status, e := a.Catalog.GraphStatus(ctx)
+		if e != nil {
+			return g, c, e
+		}
+		if string(old) == string(current) && (status["projection_ready"] == 1 || status["checkpoint"] == 0) {
 			return g, c, nil
 		}
 		event, _ := json.Marshal(graph.Change{Kind: "refresh", CatalogRevision: revision, Nodes: c.Refs.Nodes, Edges: c.Refs.Edges})
@@ -150,7 +154,7 @@ func (a *App) publishGraph(ctx context.Context) (graph.Adapter, explore.Corpus, 
 			return g, c, e
 		}
 		// Re-read facts after publication, because another writer can invalidate it.
-		status, e := a.Catalog.GraphStatus(ctx)
+		status, e = a.Catalog.GraphStatus(ctx)
 		if e != nil {
 			return g, c, e
 		}
@@ -190,7 +194,8 @@ func (a *App) maintainGraph(ctx context.Context) {
 			a.graphMu.Lock()
 			if a.Graph != nil {
 				status, e := a.Catalog.GraphStatus(ctx)
-				if e == nil && status["pending_events"] > 0 {
+				if e == nil && (status["pending_events"] > 0 ||
+					(status["checkpoint"] > 0 && status["projection_ready"] == 0)) {
 					_, _, _ = a.publishGraph(ctx)
 				}
 			}

@@ -10,6 +10,10 @@ All notable changes to this project will be documented here. The format follows 
   and return to the same filtered list after inspecting or playing a source.
 - Open Library Overview, Timeline, and Recordings from the native View menu
   or read the same catalog through the CLI.
+- Explore connections from a recording, speaker, or term in a graph or list.
+  Inspect the evidence for a connection, play its cited source in the Library,
+  and return to the same view. Explore also retains Find and Ask context
+  during trips to Jobs and recordings.
 
 ## [1.8.0] - 2026-12-08
 

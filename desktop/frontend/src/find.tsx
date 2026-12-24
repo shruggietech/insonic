@@ -15,13 +15,14 @@ function timestamp(seconds: number) {
   return `${minutes}:${String(whole % 60).padStart(2, '0')}`;
 }
 
-export function Find({ client, run, passages, onTogglePassage, onAsk, onClear }: {
+export function Find({ client, run, passages, onTogglePassage, onAsk, onClear, active: visible }: {
   client: Client;
   run: Run;
   passages: AskPassage[];
   onTogglePassage: (passage: AskPassage) => void;
   onAsk: () => void;
   onClear: () => void;
+  active: boolean;
 }) {
   const [phrase, setPhrase] = useState('');
   const [speaker, setSpeaker] = useState('');
@@ -34,7 +35,15 @@ export function Find({ client, run, passages, onTogglePassage, onAsk, onClear }:
     run(async () => { throw new Error('The source changed. Search again to play its current passage.'); });
   });
 
-  useEffect(() => () => active.current?.abort(), [client.workspace]);
+  useEffect(() => {
+    if (!visible) {
+      active.current?.abort();
+      setBusy(false);
+      setPlaying(undefined);
+      playback.clear();
+    }
+    return () => active.current?.abort();
+  }, [visible]);
 
   async function search(filters: Filters, cursor?: string) {
     active.current?.abort();
@@ -81,7 +90,7 @@ export function Find({ client, run, passages, onTogglePassage, onAsk, onClear }:
     }}>
       <Input label="Search phrase" value={phrase} onChange={setPhrase} />
       <CatalogChoice label="Known speaker" operation="speakers.list" value={speaker}
-        onChange={setSpeaker} client={client} run={run} empty="Any speaker" />
+        onChange={setSpeaker} client={client} run={run} enabled={visible} empty="Any speaker" />
       <Button type="submit" disabled={busy || (!phrase.trim() && !speaker)}>Search passages</Button>
     </form>
     {busy && <p role="status">Searching the library…</p>}

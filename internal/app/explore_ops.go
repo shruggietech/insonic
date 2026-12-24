@@ -58,6 +58,8 @@ func queryDocument(w string, q catalog.SavedQuery) any {
 }
 func (a *App) exploreDispatch(req contracts.Request) (any, error) {
 	switch req.Operation {
+	case "graph.neighborhood":
+		return a.relationshipNeighborhood(req)
 	case "query.assistance-show":
 		return a.assistanceShow(req)
 	case "query.assistance-set":

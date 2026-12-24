@@ -354,13 +354,11 @@ func (a *adapter) ReadRefs(ctx context.Context, w string) (References, error) {
 		return out, e
 	}
 	for _, r := range rows {
-		id, ok := r["id"].(string)
-		kind, kok := r["kind"].(string)
-		ref, rok := r["reference"].(string)
-		if !ok || !kok || !rok {
-			return out, contracts.Fail("operation_failed")
+		node, err := projectionNode(r)
+		if err != nil {
+			return out, err
 		}
-		out.Nodes = append(out.Nodes, Node{id, kind, json.RawMessage(ref)})
+		out.Nodes = append(out.Nodes, node)
 	}
 	rows, e = a.referenceRows(ctx, s, "SELECT id,kind,@out.entity_id AS source,@in.entity_id AS destination FROM EvidenceLink WHERE @out.workspace=:workspace ORDER BY id SKIP :offset LIMIT :limit", "MATCH (f:Entity)-[e:EvidenceLink]->(t:Entity) WHERE f.workspace=$workspace RETURN e.id AS id,e.kind AS kind,f.entity_id AS source,t.entity_id AS destination ORDER BY id SKIP $offset LIMIT $limit", map[string]any{"workspace": w})
 	if e != nil {
@@ -377,6 +375,16 @@ func (a *adapter) ReadRefs(ctx context.Context, w string) (References, error) {
 		out.Edges = append(out.Edges, Edge{id, from, to, kind})
 	}
 	return out, nil
+}
+
+func projectionNode(row map[string]any) (Node, error) {
+	id, ok := row["id"].(string)
+	kind, kok := row["kind"].(string)
+	ref, rok := row["reference"].(string)
+	if !ok || !kok || !rok {
+		return Node{}, contracts.Fail("operation_failed")
+	}
+	return Node{id, kind, json.RawMessage(ref)}, nil
 }
 
 // Read a bounded page at a time in the caller's consistent read transaction.

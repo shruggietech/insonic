@@ -196,6 +196,9 @@ func (q QueryInput) Validate() error {
 	return nil
 }
 func ExploreOperation(op string) bool {
+	if op == "graph.neighborhood" {
+		return true
+	}
 	if op == "timeline.library" {
 		return true
 	}
