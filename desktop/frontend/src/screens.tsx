@@ -118,12 +118,13 @@ export function CatalogChoice({
 function useList(client: Client, operation: string, run: Run, active = true) {
   const [page, setPage] = useState<Obj>({ items: [] });
   const loadedWorkspace = useRef<string | undefined>(undefined);
-  const load = async (after = '') => {
-    const workspace = client.workspace;
-    const page = await client.call(operation, '', {
+  const load = async (after = '', source = client) => {
+    const workspace = source.workspace;
+    const page = await source.call(operation, '', {
       limit: 25,
       ...(after ? { after_id: after } : {}),
     });
+    if (workspace !== client.workspace) return;
     setPage({
       ...page,
       items: page.items.map((item: Obj) => catalogItem(operation, item)),
@@ -134,6 +135,25 @@ function useList(client: Client, operation: string, run: Run, active = true) {
     if (active && loadedWorkspace.current !== client.workspace) run(() => load());
   }, [client.workspace, active]);
   return { page, load };
+}
+function useCatalogSave(client: Client, run: Run) {
+  const [saving, setSaving] = useState(false);
+  const save = (action: (catalog: Client) => Promise<void>) => {
+    if (saving) return;
+    // A submitted mutation belongs to this workspace even when its retained
+    // editor is hidden by navigation.
+    const catalog = new Client(client.bridge);
+    catalog.select(client.workspace);
+    setSaving(true);
+    run(async () => {
+      try {
+        await action(catalog);
+      } finally {
+        setSaving(false);
+      }
+    });
+  };
+  return { saving, save };
 }
 const recordingSections = ['Overview & playback', 'Transcript', 'People', 'Metadata & originals', 'Processing history'] as const;
 type RecordingSection = typeof recordingSections[number];
@@ -1607,6 +1627,7 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
 }) {
   const [selectedForResearch, setSelectedForResearch] = useState<string[]>([]);
   const { page, load } = useList(client, 'speakers.list', run, active);
+  const { saving, save } = useCatalogSave(client, run);
   const [current, setCurrent] = useState<Obj>(),
     [values, setValues] = useState<Obj>({
       name: '',
@@ -1657,11 +1678,9 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
   }, [evidence?.playback?.url, active]);
   const update = (key: string, value: string) =>
     setValues((v) => ({ ...v, [key]: value }));
-  const select = async (id: string) => {
-    client.invalidate();
-    const s = await client.call('speakers.show', id);
+  const applySpeaker = (s: Obj, draft?: Obj) => {
     setCurrent(s);
-    setValues({
+    setValues(previous => draft && previous !== draft ? previous : {
       name: s.speaker.name,
       state: s.speaker.state,
       aliases: s.aliases.map((a: Obj) => a.text).join('\n'),
@@ -1670,11 +1689,16 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
     });
     setEvidence(undefined);
   };
+  const select = async (id: string) => {
+    client.invalidate();
+    applySpeaker(await client.call('speakers.show', id));
+  };
   return (
     <>
       <Card heading="Speakers">
         <Button
           variant="secondary"
+          disabled={saving}
           onClick={() => {
             setCurrent(undefined);
             setValues({
@@ -1699,7 +1723,7 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
               <td>{s.state}</td>
               <td>{s.revision}</td>
               <td>
-                <Button variant="ghost" onClick={() => run(() => select(s.id))}>
+                <Button variant="ghost" disabled={saving} onClick={() => run(() => select(s.id))}>
                   Edit {s.name}
                 </Button>
                 {openRelationships && <Button variant="secondary" onClick={() => openRelationships('speaker:' + s.id)}>Explore relationships</Button>}
@@ -1718,11 +1742,14 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            run(async () => {
+            save(async catalog => {
               const payload = speakerPayload(values, current);
-              await client.call('speakers.set', payload.speaker.id, payload);
-              await select(payload.speaker.id);
-              await load();
+              await catalog.call('speakers.set', payload.speaker.id, payload);
+              if (catalog.workspace !== client.workspace) return;
+              const saved = await catalog.call('speakers.show', payload.speaker.id);
+              if (catalog.workspace !== client.workspace) return;
+              applySpeaker(saved, values);
+              await load('', catalog);
             });
           }}
         >
@@ -1754,7 +1781,7 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
             value={values.scope}
             onChange={(v) => update('scope', v)}
           />
-          <Button type="submit">Save speaker and aliases</Button>
+          <Button type="submit" disabled={saving}>Save speaker and aliases</Button>
         </form>
         {current && (
           <>
@@ -1905,6 +1932,7 @@ export function Terms({ client, run, openRelationships, active = true }: Props &
   openRelationships?: OpenRelationships; active?: boolean;
 }) {
   const { page, load } = useList(client, 'terms.list', run, active);
+  const { saving, save } = useCatalogSave(client, run);
   const [current, setCurrent] = useState<Obj>(),
     [values, setValues] = useState<Obj>({
       canonical: '',
@@ -1918,21 +1946,24 @@ export function Terms({ client, run, openRelationships, active = true }: Props &
   const [pipeline, setPipeline] = useState('');
   const update = (key: string, value: string) =>
     setValues((v) => ({ ...v, [key]: value }));
-  const select = async (id: string) => {
-    client.invalidate();
-    const t = await client.call('terms.show', id);
+  const applyTerm = (t: Obj, draft?: Obj) => {
     setCurrent(t);
-    setValues({
+    setValues(previous => draft && previous !== draft ? previous : {
       ...t,
       variants: t.variants.join('\n'),
       speaker_id: t.speaker_id ?? '',
     });
+  };
+  const select = async (id: string) => {
+    client.invalidate();
+    applyTerm(await client.call('terms.show', id));
   };
   return (
     <>
       <Card heading="Terms">
         <Button
           variant="secondary"
+          disabled={saving}
           onClick={() => {
             setCurrent(undefined);
             setValues({
@@ -1957,7 +1988,7 @@ export function Terms({ client, run, openRelationships, active = true }: Props &
               <td>{t.language || 'Any'}</td>
               <td>{t.state}</td>
               <td>
-                <Button variant="ghost" onClick={() => run(() => select(t.id))}>
+                <Button variant="ghost" disabled={saving} onClick={() => run(() => select(t.id))}>
                   Edit {t.canonical}
                 </Button>
                 {openRelationships && <Button variant="secondary" onClick={() => openRelationships('term:' + t.id)}>Explore relationships</Button>}
@@ -1971,11 +2002,14 @@ export function Terms({ client, run, openRelationships, active = true }: Props &
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            run(async () => {
+            save(async catalog => {
               const payload = termPayload(values, current);
-              await client.call('terms.set', payload.term.id, payload);
-              await select(payload.term.id);
-              await load();
+              await catalog.call('terms.set', payload.term.id, payload);
+              if (catalog.workspace !== client.workspace) return;
+              const saved = await catalog.call('terms.show', payload.term.id);
+              if (catalog.workspace !== client.workspace) return;
+              applyTerm(saved, values);
+              await load('', catalog);
             });
           }}
         >
@@ -2020,7 +2054,7 @@ export function Terms({ client, run, openRelationships, active = true }: Props &
             onChange={(v) => update('state', v)}
             options={states}
           />
-          <Button type="submit">Save term</Button>
+          <Button type="submit" disabled={saving}>Save term</Button>
         </form>
       </Card>
       <Card heading="Recognition context preview">

@@ -332,6 +332,61 @@ test('a contextual Relationships seed resumes after navigating away during its f
  } finally {await unmount();}
 });
 
+for (const { catalog, view, noun, field, submit, initialRevision } of [
+  { catalog: 'terms', view: 'Terms', noun: 'term', field: 'Canonical term', submit: 'Save term', initialRevision: 0 },
+  { catalog: 'speakers', view: 'Speakers', noun: 'speaker', field: 'Speaker name', submit: 'Save speaker and aliases', initialRevision: 3 },
+]) {
+  test(`${view} reconciles a save after leaving and returning while it is pending`, async () => {
+    const b = mock(), operate = b.Operate;
+    let item = initialRevision ? { speaker: { id: qid, name: 'Original', state: 'active', revision: initialRevision }, aliases: [] } : undefined;
+    let finish, acceptedID;
+    const revisions = [];
+    b.Operate = async request => {
+      const response = await operate(request);
+      if (request.operation === catalog + '.list')
+        return { ...response, result: { items: item ? [item] : [] } };
+      if (request.operation === catalog + '.show')
+        return { ...response, result: item };
+      if (request.operation === catalog + '.set') {
+        revisions.push(request.data.expected_revision);
+        const revision = request.data.expected_revision + 1;
+        item = catalog === 'terms'
+          ? { ...request.data.term, revision }
+          : { speaker: { ...request.data.speaker, revision }, aliases: request.data.aliases };
+        if (revisions.length === 1) {
+          acceptedID = request.item_id;
+          return new Promise(resolve => { finish = () => resolve({ ...response, result: item }); });
+        }
+        assert.equal(request.item_id, acceptedID);
+        return { ...response, result: item };
+      }
+      return response;
+    };
+    await mount(b);
+    try {
+      await click('People & Terms');
+      if (view === 'Terms') await click('Terms');
+      if (initialRevision) await click('Edit Original');
+      await fill(field, 'Accepted update');
+      await click(submit);
+      assert.equal(typeof finish, 'function');
+      await click('Library');
+      await click('Back');
+      assert.equal(button(submit).disabled, true);
+      await fill(field, 'Next draft');
+      await act(async () => finish());
+      await tick();
+      assert.ok(button('Edit Accepted update'));
+      assert.ok([...document.querySelectorAll('h2')].some(heading => heading.textContent === 'Edit ' + noun));
+      await click(submit);
+      assert.deepEqual(revisions, [initialRevision, initialRevision + 1]);
+      assert.ok(button('Edit Next draft'));
+    } finally {
+      await unmount();
+    }
+  });
+}
+
 test('Explore graph and accessible table share nodes, save immutable definitions and separate layout with CAS',async()=>{
  const b=mock();await mount(b);await click('Saved Queries');await fill('Search operation','graph-view');await click('Run current query');assert.ok(document.querySelector('svg[aria-label^="Evidence graph"]'));assert.match(document.body.textContent,/Accessible graph nodes/);await click('Save query version');const first=b.calls.find(r=>r.operation==='query.save');assert.equal(first.data.expected_revision,0);assert.equal(first.data.query.definition.operation,'graph-view');
  await click('Save query version');assert.equal(b.calls.filter(r=>r.operation==='query.save').at(-1).data.expected_revision,1);await click('Save graph layout');const layout=b.calls.find(r=>r.operation==='views.save');assert.equal(layout.data.query_id,first.item_id);assert.equal(layout.data.expected_revision,0);assert.ok(Object.keys(layout.data.layout.positions).length>0);assert.ok(!JSON.stringify(layout.data).includes('Source statement'));await click('Expand relationships');assert.deepEqual(b.calls.filter(r=>r.operation==='query.run').at(-1).data.definition.filters.entity_ids,[row.id]);await unmount();
