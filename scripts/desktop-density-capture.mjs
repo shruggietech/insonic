@@ -73,6 +73,10 @@ export async function runDensityMatrix(page, context, {checkpoint, image}) {
     else await page.getByRole('navigation', {name: 'Workspace views'}).getByRole('button', {name, exact: true}).click();
   };
   const settings = () => page.getByRole('navigation', {name: 'Settings subsections'});
+  const openSettings = async subsection => {
+    if (!await settings().isVisible()) await goTo('Settings');
+    await settings().getByRole('button', {name: subsection, exact: true}).click();
+  };
   try {
     for (const width of [1200, 720]) for (const scale of [1, 1.25, 1.5, 2]) for (const text of [1, 2]) {
       const height = width === 1200 ? 800 : 600;
@@ -82,8 +86,7 @@ export async function runDensityMatrix(page, context, {checkpoint, image}) {
       for (const view of ['Setup', 'Library', 'Jobs', 'Pipelines', 'Models', 'Settings']) {
         await checkpoint('density.' + view, async () => {
           if (view === 'Setup') {
-            await goTo('Settings');
-            await settings().getByRole('button', {name: 'Preferences', exact: true}).click();
+            await openSettings('Preferences');
             await page.getByRole('button', {name: 'Reopen setup', exact: true}).click();
           }
           else if (view === 'Library') {
@@ -91,8 +94,7 @@ export async function runDensityMatrix(page, context, {checkpoint, image}) {
             await goTo('Library');
           }
           else if (['Pipelines', 'Models', 'Settings'].includes(view)) {
-            await goTo('Settings');
-            await settings().getByRole('button', {name: view === 'Settings' ? 'Preferences' : view, exact: true}).click();
+            await openSettings(view === 'Settings' ? 'Preferences' : view);
           } else await goTo(view);
           await page.getByRole('heading', {name: view, level: 1, exact: true}).waitFor();
           await idle();
