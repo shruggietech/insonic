@@ -190,19 +190,20 @@ async function qualifyJourney(
     qualificationAction(() => button(text).click());
     await idle(allowLibraryConflict);
   };
-  const fill = async (label: string, value: string) => {
-    stage(`Fill ${label}`);
+  const field = (label: string) => {
     const l = [...document.querySelectorAll('label')].find(
       (l) => l.textContent === label && l.getClientRects().length > 0,
     );
     const control = l && document.getElementById(l.htmlFor);
-    if (!(
-      control instanceof HTMLInputElement ||
+    return control instanceof HTMLInputElement ||
       control instanceof HTMLSelectElement ||
       control instanceof HTMLTextAreaElement
-    ))
-      throw new Error(`Missing field: ${label}`);
-    await qualificationValue(control, value);
+      ? control : undefined;
+  };
+  const fill = async (label: string, value: string) => {
+    stage(`Fill ${label}`);
+    await wait(() => !!field(label), `Field did not become visible: ${label}`);
+    await qualificationValue(field(label)!, value);
   };
   const flags: Obj = {};
   const goTo = async (name: string) => {
@@ -806,9 +807,9 @@ async function qualifyJourney(
     list()?.textContent?.includes('Desktop qualification video') === false,
     'Playback return did not restore the filtered row and focus.');
   await click('Back to timeline');
-  if (!(document.querySelector('input[type=date]') instanceof HTMLInputElement) ||
-    (document.querySelector('input[type=date]') as HTMLInputElement).value !== '1961-01-20')
-    throw new Error('The timeline lost its date on return.');
+  await wait(() => field('Timeline date')?.value === '1961-01-20' &&
+    field('Timeline scale')?.value === 'day',
+    'The timeline did not restore its date and scale on return.');
   // Playback can advance catalog authority. Request current counts before
   // starting a second drill-down, as a user can after returning to the chart.
   await click('Refresh library', true);
