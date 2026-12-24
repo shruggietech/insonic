@@ -15,6 +15,8 @@ type fakeRecovery struct {
 	states                                   map[string]int32
 	calls                                    []string
 	sourceError, inventoryError, verifyError error
+	removedSource                            Source
+	removeResult                             uint32
 }
 
 func (f *fakeRecovery) State(product string) int32 { return f.states[product] }
@@ -26,10 +28,13 @@ func (f *fakeRecovery) ValidateInventory(Source, Choices) error {
 	f.calls = append(f.calls, "inventory")
 	return f.inventoryError
 }
-func (f *fakeRecovery) Remove(product string) uint32 {
+func (f *fakeRecovery) RemoveAdvertised(source Source) uint32 {
 	f.calls = append(f.calls, "remove")
-	f.states[product] = -1
-	return 0
+	f.removedSource = source
+	if f.removeResult == 0 {
+		f.states[source.Package.Product] = -1
+	}
+	return f.removeResult
 }
 func (f *fakeRecovery) Install(source Source, properties string) uint32 {
 	f.calls = append(f.calls, "install:"+properties)
@@ -52,11 +57,24 @@ func TestRecoveryValidatesBeforeDestructiveRemovalAndRestoresPriorChoices(t *tes
 	if len(engine.calls) != 5 || engine.calls[0] != "validate" || engine.calls[1] != "inventory" || engine.calls[2] != "remove" || engine.calls[4] != "verify" {
 		t.Fatal(engine.calls)
 	}
+	if engine.removedSource != r.Source {
+		t.Fatal("removal did not use the validated old source")
+	}
 	properties := engine.calls[3]
 	for _, want := range []string{`ADDLOCAL=Core,CLI`, `REMOVE=Desktop`, `INSTALLDIR="C:\Users\ordinary\Program é & space"`, `START_MENU=0`, `DESKTOP_SHORTCUT=0`, `LICENSE_ACCEPTED=1`, `LAUNCH=0`, `OPEN_DOCUMENTATION=0`} {
 		if !strings.Contains(properties, want) {
 			t.Fatal(properties, want)
 		}
+	}
+}
+func TestRecoveryPreservesEngineRefusalWithoutAttemptingReinstallation(t *testing.T) {
+	r, engine := recoveryFixture()
+	engine.removeResult = 1603
+	if err := Recover(engine, r); err == nil || !strings.Contains(err.Error(), "1603") {
+		t.Fatalf("expected removal refusal, got %v", err)
+	}
+	if engine.State(r.Before.Product) != 1 || !reflect.DeepEqual(engine.calls, []string{"validate", "inventory", "remove"}) {
+		t.Fatal(engine.states, engine.calls)
 	}
 }
 func TestRecoveryRefusesMissingCorruptOrForeignSourceBeforeRemoval(t *testing.T) {

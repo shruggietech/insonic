@@ -84,7 +84,7 @@ type RecoveryEngine interface {
 	State(string) int32
 	ValidateSource(Source) error
 	ValidateInventory(Source, Choices) error
-	Remove(string) uint32
+	RemoveAdvertised(Source) uint32
 	Install(Source, string) uint32
 	Verify(Choices) error
 }
@@ -121,7 +121,7 @@ func Recover(engine RecoveryEngine, r Recovery) error {
 		return errors.New("unexpected old product state; no product was removed")
 	}
 	if state == 1 {
-		if result := engine.Remove(r.Before.Product); result != 0 {
+		if result := engine.RemoveAdvertised(r.Source); result != 0 {
 			return fmt.Errorf("old advertised registration removal returned %d", result)
 		}
 		if engine.State(r.Before.Product) != -1 {

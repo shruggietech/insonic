@@ -557,7 +557,10 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
             # Reset only this owned test fixture through public operations; this
             # is not credited as recovery performed by the raw MSI. The separate
             # production setup context must prove registration5 before return.
-            quiet_install(['/x',config['old_product']],stage/'native/context.ui-raw-advertised-cleanup.log')
+            quiet_install(['/i',old,'REMOVE=ALL','LAUNCH=0','OPEN_DOCUMENTATION=0','REBOOT=ReallySuppress'],
+                          stage/'native/context.ui-raw-advertised-cleanup.log')
+            if ui.dll.MsiQueryProductStateW(config['old_product'])!=-1:
+                raise RuntimeError('owned raw-MSI fixture remained advertised after cleanup')
             quiet_install(['/i',old,'INSTALLDIR='+str(directory),'LICENSE_ACCEPTED=1','ADDLOCAL=Core,CLI','REMOVE=Desktop','START_MENU=0','DESKTOP_SHORTCUT=0','LAUNCH=0'],stage/'native/context.ui-raw-fixture-reset.log')
             if ui.dll.MsiQueryProductStateW(config['old_product'])!=5:raise RuntimeError('owned raw-MSI fixture reset did not install its registration')
         results.append(ui.run(new,directory,'upgrade',operation='upgrade',selection='cli'))
