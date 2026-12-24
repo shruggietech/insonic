@@ -217,13 +217,17 @@ async function unmount() {
   await act(async () => root.unmount());
 }
 function button(text) {
-  const found = [...document.querySelectorAll('button')].find(
-    (b) => b.textContent === text,
-  );
+  const matching = [...document.querySelectorAll('button')].filter(b => b.textContent === text);
+  const found = matching.find(b => !b.closest('[hidden]')) ?? matching[0];
   assert.ok(found, `Missing button ${text}`);
   return found;
 }
 async function click(text) {
+  const group = { Speakers: 'People & Terms', Terms: 'People & Terms', Pipelines: 'Settings', Models: 'Settings' }[text];
+  if (group && ![...document.querySelectorAll('button')].some(b => b.textContent === text && !b.closest('[hidden]'))) {
+    await act(async () => button(group).click());
+    await tick();
+  }
   await act(async () => button(text).click());
   await tick();
 }
@@ -700,6 +704,86 @@ test('Opening a restored copy discards the prior catalog view even when its work
     assert.equal(document.body.textContent.includes('All recordings (1)'), false);
   } finally { await unmount(); }
 });
+test('native menu routes share history with the visible shell and restore recording focus', async () => {
+  const bridge = mock();
+  let command;
+  window.runtime = { EventsOn: (event, callback) => {
+    if (event === 'library-view') command = callback;
+    return () => {};
+  } };
+  await mount(bridge);
+  const menu = async action => { await act(async () => command(action)); await tick(); };
+  try {
+    await menu('recordings');
+    const row = button('Open Committed speech');
+    row.focus();
+    await click('Open Committed speech');
+    assert.equal(document.activeElement.textContent, 'Committed speech');
+    await menu('back');
+    assert.equal(document.activeElement, row);
+    await click('Forward');
+    assert.equal(document.querySelector('[aria-label="Recording details"] h2').textContent, 'Committed speech');
+    await menu('find');
+    assert.equal(button('Find').getAttribute('aria-current'), 'page');
+    await click('Back');
+    assert.match(document.querySelector('[aria-label="Recording details"]').textContent, /Committed speech/);
+    await click('Timeline');
+    assert.equal(button('Forward').disabled, true);
+  } finally {
+    await unmount();
+    delete window.runtime;
+  }
+});
+
+test('library selection keeps the previous route on rejection and fences a pending old timeline', async () => {
+  const bridge = mock();
+  const alternate = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const prior = bridge.Operate;
+  let completeOldTimeline;
+  bridge.Show = async () => ({ workspace_id: wid, result: { display_name: 'First archive', path: '/first' } });
+  bridge.Choose = async () => '';
+  bridge.Operate = request => {
+    if (request.workspace_id === alternate) {
+      return Promise.resolve({ workspace_id: alternate, result: request.operation === 'timeline.library' ?
+        emptyLibrary() : { sections: { appearance: { value: null } } } });
+    }
+    if (!completeOldTimeline && request.operation === 'timeline.library' && request.data.view === 'timeline') {
+      return new Promise(resolve => { completeOldTimeline = resolve; });
+    }
+    return prior(request);
+  };
+  bridge.SelectWorkspace = async path => {
+    if (path === '/first') return { workspace_id: wid, result: { display_name: 'First archive', path } };
+    if (path === '/alternate') return { workspace_id: alternate, result: { display_name: 'Other archive', path } };
+    return { error: { code: 'incompatible_version', message: 'Unsupported workspace version.' } };
+  };
+  await mount(bridge);
+  try {
+    await click('Timeline');
+    assert.equal(typeof completeOldTimeline, 'function');
+    await click('Change library');
+    await click('Choose library folder');
+    assert.match(document.querySelector('.active-library').textContent, /First archive/);
+    await fill('Workspace path', '/unsupported');
+    await click('Open workspace');
+    assert.match(document.querySelector('[role=alert]').textContent, /compatible version/);
+    await click('Cancel library switch');
+    assert.equal(button('Timeline').getAttribute('aria-current'), 'page');
+    await click('Change library');
+    await fill('Workspace path', '/alternate');
+    await click('Open workspace');
+    await act(async () => completeOldTimeline({ workspace_id: wid,
+      result: { ...emptyLibrary(), buckets: [{ from: '1900-01-01', through: '1900-12-31', count: 99 }] } }));
+    await tick();
+    assert.match(document.querySelector('.active-library').textContent, /Other archive/);
+    assert.match(document.querySelector('[aria-label="Library controls"]').textContent, /Your library is empty/);
+    assert.doesNotMatch(document.body.textContent, /1900 \(99\)/);
+    await click('Change library');
+    await click('First archive');
+    assert.match(document.querySelector('.active-library').textContent, /First archive/);
+    assert.equal(button('Timeline').getAttribute('aria-current'), 'page');
+  } finally { await unmount(); }
+});
 test('rendered import includes the published manifest discriminator and schema version', async () => {
   const bridge = mock();
   await mount(bridge);
@@ -1068,7 +1152,7 @@ test('rendered terminology form persists and rereads the shared contract', async
       (c) => c.operation === 'terms.show' && c.item_id === saved.item_id,
     ),
   );
-  assert.match(document.querySelector('table').textContent, /Archive term/);
+  assert.match(document.querySelector('[aria-label="Terms controls"] table').textContent, /Archive term/);
   await unmount();
 });
 test('buffered playback is paused and current evidence removed after authority replacement', async () => {
@@ -1414,6 +1498,7 @@ test('rendered Jobs recovery acts on the selected real work ID', async () => {
   const bridge = mock();
   await mount(bridge);
   await click('Jobs');
+  await click('Needs attention');
   await click('Retry selected job');
   assert.equal(
     bridge.calls.find((c) => c.operation === 'work.retry').item_id,
@@ -1443,6 +1528,7 @@ test('failed supplied assembly asks for current inputs rather than queuing an un
   };
   await mount(bridge);
   await click('Jobs');
+  await click('Needs attention');
   assert.match(
     document.querySelector('table').textContent,
     /Open this recording in Library, supply the intended turns/,
@@ -1864,7 +1950,7 @@ test('workspace-open failure remains visible after request ownership changes', a
   await click('Open workspace');
   assert.match(
     document.querySelector('[role=alert]').textContent,
-    /Workspace unavailable/,
+    /The library could not be found/,
   );
   await unmount();
 });

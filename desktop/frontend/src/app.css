@@ -53,6 +53,63 @@ nav,
 .app-header span {
   color: var(--bb-text-muted);
 }
+.desktop-shell {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  min-inline-size: 0;
+}
+.desktop-shell > .desktop-content {
+  grid-column: 2;
+  min-inline-size: 0;
+}
+.desktop-shell:not(:has(.desktop-view-rail)) > .desktop-content {
+  grid-column: 1 / -1;
+}
+.desktop-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.desktop-toolbar .active-library {
+  min-inline-size: 0;
+  flex: 1 1 auto;
+}
+.desktop-toolbar .active-library span {
+  overflow-wrap: anywhere;
+}
+.desktop-view-rail {
+  display: grid;
+  align-content: start;
+  justify-items: stretch;
+  position: sticky;
+  inset-block-start: 0;
+  padding: var(--in-space-3);
+  border-inline-end: 1px solid var(--bb-border-subtle);
+}
+.desktop-toolbar .compact-navigation {
+  display: none;
+}
+.recent-libraries {
+  display: grid;
+  gap: var(--in-space-2);
+  padding-inline-start: var(--in-space-3);
+}
+.recent-libraries li > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 55rem) {
+  .desktop-toolbar .compact-navigation {
+    display: block;
+  }
+  .desktop-shell {
+    display: block;
+  }
+  .desktop-shell > .desktop-view-rail {
+    display: none;
+  }
+}
 section,
 form,
 fieldset,

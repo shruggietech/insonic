@@ -14,6 +14,9 @@ All notable changes to this project will be documented here. The format follows 
   Inspect the evidence for a connection, play its cited source in the Library,
   and return to the same view. Explore also retains Find and Ask context
   during trips to Jobs and recordings.
+- Navigate the desktop through a task-based view rail, a compact view
+  switcher, and native menus. Open or create a library in a dedicated chooser,
+  return to recent libraries, and recover from a failed switch in place.
 
 ## [1.8.0] - 2026-12-08
 

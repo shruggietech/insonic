@@ -10,8 +10,13 @@ const {act,createElement}=await import('react'),{createRoot}=await import('react
 const wid='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',mid='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',qid='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 let root;
 const tick=async()=>{for(let i=0;i<4;i++)await act(()=>new Promise(r=>setTimeout(r,0)))};
-function button(text){const b=[...document.querySelectorAll('button')].find(b=>b.textContent===text);assert.ok(b,'Missing '+text);return b}
-async function click(text){await act(async()=>button(text).click());await tick()}
+function button(text){const b=[...document.querySelectorAll('button')].find(b=>b.textContent===text&&!b.closest('[hidden]'));assert.ok(b,'Missing '+text);return b}
+async function click(text){
+ if(text==='Speakers'&&!document.querySelector('[aria-label="People & Terms subsections"]')){
+  await act(async()=>button('People & Terms').click());await tick();
+ }
+ await act(async()=>button(text).click());await tick();
+}
 async function fill(label,value){const l=[...document.querySelectorAll('label')].find(l=>l.textContent===label);assert.ok(l,'Missing '+label);const f=document.getElementById(l.htmlFor);await act(async()=>{const proto=f.tagName==='SELECT'?HTMLSelectElement.prototype:f.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(f,value);f.dispatchEvent(new Event('input',{bubbles:true}));f.dispatchEvent(new Event('change',{bubbles:true}))});await tick()}
 const row={id:'cue:'+mid,kind:'cue',label:'Source statement',text:'Source statement',media_id:mid,media_revision:4,recording_revision:9,document_digest:'5'.repeat(64),source_start_us:'2000000',source_end_us:'3000000',seek_seconds:2,local_speaker_ids:[mid],speaker_ids:[]};
 function mock(){
@@ -38,7 +43,7 @@ function mock(){
   VerifyPlayback:async()=>({result:{valid:true}}),Credential:async()=>({}),CompleteSmoke:async()=>{}
  };return bridge;
 }
-async function mount(b){document.body.innerHTML='<div id="root"></div>';root=createRoot(document.getElementById('root'));await act(async()=>root.render(createElement(App,{bridge:b})));await tick();await click('Explore')}
+async function mount(b){window.localStorage.clear();document.body.innerHTML='<div id="root"></div>';root=createRoot(document.getElementById('root'));await act(async()=>root.render(createElement(App,{bridge:b})));await tick();await click('Explore')}
 async function unmount(){await act(async()=>root.unmount())}
 test('Find searches by phrase and known speaker and plays the accepted source time', async()=>{
  const b=mock(), operate=b.Operate;
@@ -121,6 +126,7 @@ test('Find passes selected current cues across searches to Ask and can clear the
     await fill('Workspace path','C:/fixture/restored');
     await click('Open workspace');
     await click('Explore');
+    await click('Find');
     assert.equal(document.querySelector('[aria-label="Find"] input').value,'');
     await click('Ask');
     assert.equal(document.querySelector('[aria-label="Ask"] textarea').value,'');

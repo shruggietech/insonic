@@ -14,13 +14,13 @@ func TestDesktopViewMenuRoutesToLibraryAndExplore(t *testing.T) {
 		t.Run(host, func(t *testing.T) {
 			var routes []string
 			m := ApplicationMenu(host, func() {}, func(route string) { routes = append(routes, route) })
-			if len(m.Items) != 2 || m.Items[1].Label != label || m.Items[1].SubMenu == nil {
+			if len(m.Items) != 5 || m.Items[2].Label != label || m.Items[2].SubMenu == nil {
 				t.Fatal("native View menu absent")
 			}
-			for _, item := range m.Items[1].SubMenu.Items {
+			for _, item := range m.Items[2].SubMenu.Items {
 				item.Click(nil)
 			}
-			if !slices.Equal(routes, []string{"overview", "timeline", "recordings", "explore", "relationships"}) {
+			if !slices.Equal(routes, []string{"back", "forward", "library", "explore", "people", "jobs", "overview", "timeline", "recordings", "relationships", "find"}) {
 				t.Fatalf("unexpected menu routes: %v", routes)
 			}
 		})

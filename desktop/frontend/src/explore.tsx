@@ -14,33 +14,24 @@ import type {OpenSource} from './source-link';
 const portable=['text-search','media-list','speaker-search','model-list','time-range','evidence-traverse','graph-view'];
 function playbackIdentity(row:Obj){return {mediaID:row.media_id,mediaRevision:row.media_revision??0,recordingRevision:row.recording_revision??0,documentDigest:row.document_digest??''}}
 const exploreViews = ['Find', 'Relationships', 'Ask', 'Saved Queries'] as const;
-type ExploreView = typeof exploreViews[number];
+export type ExploreView = typeof exploreViews[number];
 
-export function Explore({client, run, active, seed, openSource, openLibrary, returnFocus}: {
+export function Explore({client, run, active, seed, selection, onRoute, openSource, openLibrary, returnFocus}: {
  client: Client; run: Run; active: boolean; seed?: { id: string };
+ selection?: ExploreView; onRoute: (view: ExploreView) => void;
  openSource: OpenSource; openLibrary: () => void;
  returnFocus: RefObject<HTMLElement | undefined>;
 }) {
- const [view, setView] = useState<ExploreView>('Find');
+ const view = selection ?? 'Find';
  const [visited, setVisited] = useState<ExploreView[]>([]);
  const [passages, setPassages] = useState<AskPassage[]>([]);
  const [scope, setScope] = useState<'all' | 'selected'>('all');
  const lastFocus = useRef<Partial<Record<ExploreView, HTMLElement>>>({});
- const lastSeed = useRef<typeof seed>(undefined);
  const nav = useRef<HTMLElement>(null);
 
- const selectView = (next: ExploreView) => {
-  setView(next);
-  setVisited(previous => previous.includes(next) ? previous : [...previous, next]);
- };
  useLayoutEffect(() => {
   if (!active) return;
-  if (seed && lastSeed.current !== seed) {
-   lastSeed.current = seed;
-   selectView('Relationships');
-   return;
-  }
-  selectView(view);
+  setVisited(previous => previous.includes(view) ? previous : [...previous, view]);
   const focus = returnFocus.current ?? lastFocus.current[view];
   returnFocus.current = undefined;
   if (focus?.isConnected && !focus.closest('[hidden]')) focus.focus();
@@ -64,11 +55,11 @@ export function Explore({client, run, active, seed, openSource, openLibrary, ret
  return <>
   <nav ref={nav} className="library-browse-nav" aria-label="Explore views">
    {exploreViews.map(name => <Button key={name} variant={view === name ? 'primary' : 'secondary'}
-    aria-current={view === name ? 'page' : undefined} onClick={() => selectView(name)}>{name}</Button>)}
+    aria-current={view === name ? 'page' : undefined} onClick={() => onRoute(name)}>{name}</Button>)}
   </nav>
   {pane('Find', <Find client={client} run={run} active={active && view === 'Find'}
    passages={passages} onTogglePassage={togglePassage} onClear={clearPassages}
-   onAsk={() => { setScope('selected'); selectView('Ask'); }} />)}
+   onAsk={() => { setScope('selected'); onRoute('Ask'); }} />)}
   {pane('Relationships', <Relationships client={client} run={run} active={active && view === 'Relationships'}
    seed={seed} openSource={openSource} openLibrary={openLibrary} />)}
   {pane('Ask', <Answers client={client} run={run} active={active && view === 'Ask'} passages={passages}

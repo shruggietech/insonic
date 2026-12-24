@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppFrame } from '../../../brand/kit/web/react/server';
 import { AppFrameEnvironmentBridge } from '../../../brand/kit/web/react/environment';
-import { Actions, Button, Card, Check, EmptyState, Input } from './components';
+import { Actions, Button, Card, Select } from './components';
 import {
   Client,
   result,
+  RuntimeError,
   StaleResponse,
   type NativeBridge,
   type Obj,
@@ -13,32 +14,49 @@ import {
 import { Jobs, Library, Pipelines, Speakers, Terms, type LibraryRequest, type Run } from './screens';
 import { Settings } from './settings';
 import {Setup} from './setup';
-import {BackendSetup} from './backend-setup';
 import { ImportPresets } from './import-presets';
 import { Explore } from './explore';
 import { SpeakerModels } from './speaker-models';
 import {bindHelpNavigation} from './help';
-import {bindNativeFileMenu} from './native-menu';
-import { libraryViews, readDesktopPreference, writeDesktopPreference } from './library-browse';
+import {bindNativeFileMenu, editFocusedControl} from './native-menu';
+import { libraryViews, readDesktopPreference } from './library-browse';
 import type { SourceLink } from './source-link';
+import { LibraryChooser, type ChooserMode } from './library-chooser';
+import {
+  lastWorkspacePreference, primaryViews, readRecentLibraries, rememberLibrary,
+  rememberRoute, restoreRoute, routeGroup, type Route, type Screen,
+} from './desktop-routes';
 
-const lastWorkspacePreference = 'insonic.library.last-location';
+type HistoryEntry = { route: Route; focus?: HTMLElement };
+
+function libraryError(error: unknown, create: boolean) {
+  if (error instanceof RuntimeError) {
+    switch (error.code) {
+      case 'not_found': return 'The library could not be found. Choose its current folder.';
+      case 'unavailable': return 'The library could not be accessed. Check folder permissions or reconnect its drive, then retry.';
+      case 'incompatible_version':
+      case 'catalog_schema_incompatible': return 'This library needs a compatible version of Insonic. Open it with that version or choose another library.';
+      case 'invalid_request': return create ? 'Enter a valid folder and library name, then retry.' :
+        'Choose an absolute folder with a valid Insonic library configuration.';
+    }
+  }
+  return error instanceof Error ? error.message : 'The library could not be opened. Choose its folder and retry.';
+}
+
 export function App({ bridge }: { bridge: NativeBridge }) {
   const client = useMemo(() => new Client(bridge), [bridge]);
   const [workspace, setWorkspace] = useState<Obj>(),
     [workspaceSelection, setWorkspaceSelection] = useState(0),
-    [path, setPath] = useState(''),
-    [name, setName] = useState('My voice archive'),
-    [create, setCreate] = useState(false),
-    [screen, setScreen] = useState('Library'),
-    [jobSelection, setJobSelection] = useState(''),
-    [jobOrigin, setJobOrigin] = useState(''),
-    [libraryRequest, setLibraryRequest] = useState<LibraryRequest>(),
-    [relationshipSeed, setRelationshipSeed] = useState<{ id: string }>(),
-    [workspaceChooser, setWorkspaceChooser] = useState(false),
+    [route, setRoute] = useState<Route>({ screen: 'Library' }),
+    [chooser, setChooser] = useState<ChooserMode>(),
+    [chooserError, setChooserError] = useState(''),
+    [selectionPending, setSelectionPending] = useState(false),
+    [recent, setRecent] = useState(readRecentLibraries),
+    [about, setAbout] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
-    [busy, setBusy] = useState(0);
+    [busy, setBusy] = useState<Record<number, number>>({});
+  const { screen } = route;
   useEffect(()=>{
     if(!bridge.OpenFileMenu)return;
     const unbind=bindNativeFileMenu(document,async()=>{result(await bridge.OpenFileMenu!());},setError);
@@ -64,8 +82,15 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     helpCleanup.current=()=>{unbindLinks();unbindMenu();};
     setNotice('Offline documentation opened.');
   };
-  const closeHelp=()=>{helpCleanup.current?.();helpCleanup.current=undefined;setHelpURL('');setNotice('');(document.querySelector('.help-action button') as HTMLElement)?.focus();};
-  const openHelp=async()=>{
+  const closeHelp=()=>{
+    helpCleanup.current?.();helpCleanup.current=undefined;setHelpURL('');setNotice('');
+    const focus = focusBeforeHelp.current;
+    if (focus?.isConnected && !focus.closest('[hidden]')) focus.focus();
+    else document.querySelector<HTMLElement>('.help-action button')?.focus();
+  };
+  const openHelp=async(origin?: HTMLElement)=>{
+    if (helpOpening || helpURL) return;
+    focusBeforeHelp.current = origin ?? (document.activeElement instanceof HTMLElement ? document.activeElement : undefined);
     setHelpOpening(true);setError('');setNotice('');
     try {
       if(!bridge.OpenHelp)throw new Error('Offline help is unavailable. Open the installed help directory or use installer Repair.');
@@ -76,27 +101,47 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     finally{setHelpOpening(false)}
   };
   const generation = useRef(0);
+  const selectionEpoch = useRef(0);
   const exploreReturnFocus = useRef<HTMLElement | undefined>(undefined);
   const selectingWorkspace = useRef(false);
-  function adoptWorkspace(value: Obj) {
+  const workspaceControl = useRef<HTMLDivElement>(null);
+  const returnFromChooser = useRef(false);
+  const viewHeading = useRef<HTMLHeadingElement>(null);
+  const history = useRef<{ entries: HistoryEntry[]; index: number }>({ entries: [{ route }], index: 0 });
+  const visitedPeople = useRef(new Set<Screen>());
+  const restoreFocus = useRef<HistoryEntry | undefined>(undefined);
+  const focusBeforeHelp = useRef<HTMLElement | undefined>(undefined);
+  const currentWorkspace = useRef<Obj | undefined>(undefined);
+
+  function adoptWorkspace(value: Obj, duringSetup = false) {
+    if (typeof value?.workspace_id !== 'string' || !value.workspace_id) throw new Error('The library returned no workspace identity.');
+    ++selectionEpoch.current;
     ++generation.current;
     client.select(value.workspace_id);
+    currentWorkspace.current = value;
     setWorkspace(value);
     setWorkspaceSelection(n => n + 1);
-    setLibraryRequest(undefined);
-    setRelationshipSeed(undefined);
     exploreReturnFocus.current = undefined;
-    setJobSelection('');
-    setJobOrigin('');
-    setWorkspaceChooser(false);
-    setPath(value.path ?? '');
-    if (value.path) writeDesktopPreference(lastWorkspacePreference, value.path);
+    restoreFocus.current = undefined;
+    const next: Route = duringSetup ? { screen: 'Setup' } : restoreRoute(value.workspace_id);
+    visitedPeople.current = new Set([next.screen]);
+    history.current = { entries: [{ route: next }], index: 0 };
+    setRoute(next);
+    setChooser(undefined);
+    setChooserError('');
+    setError('');
+    setNotice('');
+    if (typeof value.path === 'string' && value.path) {
+      setRecent(previous => rememberLibrary({
+        id: value.workspace_id, label: value.display_name ?? value.workspace_id, path: value.path,
+      }, previous));
+    }
   }
   const run: Run = async (action) => {
     const token = generation.current;
     setError('');
     setNotice('');
-    setBusy((n) => n + 1);
+    setBusy(previous => ({ ...previous, [token]: (previous[token] ?? 0) + 1 }));
     try {
       await action();
       if (token === generation.current)
@@ -109,24 +154,77 @@ export function App({ bridge }: { bridge: NativeBridge }) {
             : 'The operation failed. Refresh current state and retry.',
         );
     } finally {
-      setBusy((n) => Math.max(0, n - 1));
+      setBusy(previous => {
+        const next = { ...previous };
+        if (next[token] > 1) next[token]--;
+        else delete next[token];
+        return next;
+      });
     }
   };
-  const navigate = (view: string) => {
-    ++generation.current;
-    client.invalidate();
-    setScreen(view);
+  const activateRoute = (next: Route) => {
+    const current = history.current.entries[history.current.index].route;
+    if (current.screen !== next.screen) {
+      ++generation.current;
+      client.invalidate();
+    }
+    if (next.screen === 'Speakers' || next.screen === 'Terms') visitedPeople.current.add(next.screen);
+    setRoute(next);
+    if (client.workspace) rememberRoute(client.workspace, next);
     setError('');
     setNotice('');
   };
+  const navigate = (next: Route, originFocus?: HTMLElement) => {
+    const state = history.current;
+    const current = state.entries[state.index];
+    if (JSON.stringify(current.route) === JSON.stringify(next)) return;
+    if (originFocus) current.focus = originFocus;
+    else if (document.activeElement instanceof HTMLElement) current.focus = document.activeElement;
+    activateRoute(next);
+    const entries = [...state.entries.slice(0, state.index + 1), { route: next }].slice(-50);
+    history.current = { entries, index: entries.length - 1 };
+  };
+  const move = (direction: -1 | 1) => {
+    const state = history.current;
+    const target = state.entries[state.index + direction];
+    if (!target) return;
+    if (document.activeElement instanceof HTMLElement) state.entries[state.index].focus = document.activeElement;
+    restoreFocus.current = target;
+    activateRoute(target.route);
+    state.index += direction;
+  };
+  useEffect(() => {
+    const entry = restoreFocus.current;
+    if (entry?.route !== route) return;
+    restoreFocus.current = undefined;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const focus = entry.focus;
+      if (focus?.isConnected && !focus.closest('[hidden]')) focus.focus();
+      else if (!document.activeElement?.closest('[data-workspace-content]')) viewHeading.current?.focus();
+    });
+    return () => { cancelled = true; };
+  }, [route]);
+  useLayoutEffect(() => {
+    if (chooser || !returnFromChooser.current) return;
+    returnFromChooser.current = false;
+    workspaceControl.current?.querySelector('button')?.focus();
+  }, [chooser]);
+  const go = (destination: Screen) => {
+    const state = history.current;
+    if (state.entries[state.index].route.screen === destination) return;
+    const previous = state.entries.slice(0, state.index + 1).reverse().find(item => item.route.screen === destination)?.route;
+    navigate(destination === 'Jobs' ? {
+      ...previous, screen: 'Jobs', jobID: undefined, jobOrigin: screen === 'Explore' ? screen : undefined,
+    } : previous ?? { screen: destination });
+  };
   const openRelationships = (id: string) => {
-    setRelationshipSeed({ id });
-    navigate('Explore');
+    navigate({ screen: 'Explore', explore: 'Relationships', seed: { id } });
   };
   const openSource = (source: SourceLink, returnFocus: HTMLElement) => {
     exploreReturnFocus.current = returnFocus;
-    setLibraryRequest({ source });
-    navigate('Library');
+    navigate({ screen: 'Library', library: { source } }, returnFocus);
   };
   const applyAppearance = (saved: Obj | null) => {
     const value = saved ?? { theme: 'system', reduced_motion: false };
@@ -142,28 +240,17 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     );
   };
   useEffect(() => {
-    const token = generation.current;
+    const token = selectionEpoch.current;
     run(async () => {
       const response = await bridge.Show();
-      if (token !== generation.current) return;
+      if (token !== selectionEpoch.current) return;
       if (response.error?.code === 'not_found') {
-        const previous = readDesktopPreference(lastWorkspacePreference);
-        if (previous) {
-          selectingWorkspace.current = true;
-          try {
-            const restored = await bridge.SelectWorkspace(previous, '', false);
-            if (token !== generation.current) return;
-            if (!restored.error && restored.workspace_id) {
-              adoptWorkspace({ ...result(restored), workspace_id: restored.workspace_id });
-              return;
-            }
-          } finally {
-            selectingWorkspace.current = false;
-          }
-          writeDesktopPreference(lastWorkspacePreference, '');
-          setError('The previous library could not be reopened. Choose its current folder to continue.');
+        const last = readDesktopPreference(lastWorkspacePreference);
+        const paths = [...new Set([last, ...readRecentLibraries().map(item => item.path)].filter(Boolean))];
+        for (const path of paths) {
+          if (await selectLibrary(path)) return;
+          if (currentWorkspace.current) return;
         }
-        if(bridge.SetupDraft)setScreen('Setup');
         return;
       }
       const value = result(response);
@@ -200,190 +287,230 @@ export function App({ bridge }: { bridge: NativeBridge }) {
           );
       });
   }, [workspaceSelection]);
-  useEffect(() => {
-    const stop = window.runtime?.EventsOn('library-view', view => {
-      if (!workspace) return;
-      if (view === 'relationships') {
-        openRelationships('');
-        return;
-      }
-      if (view === 'explore') {
-        navigate('Explore');
-        return;
-      }
-      const selection = libraryViews.find(candidate => candidate.value === view);
-      if (!selection) return;
-      setLibraryRequest({ view: selection.value });
-      navigate('Library');
-    });
-    return typeof stop === 'function' ? stop : undefined;
-  }, [client, workspace]);
-  const selectWorkspace = async () => {
-    if (selectingWorkspace.current) return;
+  async function selectLibrary(path: string, name = '') {
+    if (selectingWorkspace.current) return false;
     selectingWorkspace.current = true;
+    ++selectionEpoch.current;
+    setSelectionPending(true);
+    setChooserError('');
     try {
-      const response = await bridge.SelectWorkspace(path, name, create);
-      adoptWorkspace(result(response));
-      setScreen('Library');
+      const response = await bridge.SelectWorkspace(path, name, !!name);
+      adoptWorkspace({ ...result(response), workspace_id: response.workspace_id ?? response.result?.workspace_id, path: response.result?.path ?? path });
+      return true;
+    } catch (failure) {
+      setChooserError(libraryError(failure, !!name));
+      return false;
     } finally {
       selectingWorkspace.current = false;
+      setSelectionPending(false);
+    }
+  }
+  async function chooseLibrary() {
+    if (selectingWorkspace.current) return '';
+    selectingWorkspace.current = true;
+    setSelectionPending(true);
+    setChooserError('');
+    try {
+      return await bridge.Choose('workspace');
+    } catch (failure) {
+      setChooserError(libraryError(failure, false));
+      setChooser('open');
+      return '';
+    } finally {
+      selectingWorkspace.current = false;
+      setSelectionPending(false);
+    }
+  }
+  const showChooser = (mode: ChooserMode) => {
+    if (!selectingWorkspace.current) {
+      setChooserError('');
+      setChooser(mode);
     }
   };
-  const navigation = [
-    'Library',
-    'Explore',
-    'Jobs',
-    'Pipelines',
-    'Import presets',
-    'Speakers',
-    'Terms',
-    'Models',
-    'Settings',
-  ];
-  const header = (
-    <header className="app-header">
-      <div>
-        <strong>insonic</strong>
-        <span>A ShruggieTech project</span>
-      </div>
-      <nav aria-label="Workspace views">
-        {navigation.map((v) => (
-          <Button
-            key={v}
-            variant={screen === v ? 'primary' : 'ghost'}
-            disabled={!workspace}
-            aria-current={screen === v ? 'page' : undefined}
-            onClick={() => {
-              setJobSelection('');
-              if (v === 'Jobs') setJobOrigin(screen === 'Explore' ? 'Explore' : '');
-              navigate(v);
-            }}
-          >
-            {v}
-          </Button>
-        ))}
-      </nav>
-      {bridge.SetupDraft&&<Button variant="secondary" onClick={()=>{++generation.current;client.invalidate();setScreen('Setup');setError('');setNotice('')}}>Set up library</Button>}
-      <div className="help-action"><Button variant="secondary" disabled={helpOpening} onClick={()=>void openHelp()}>Offline help</Button></div>
-    </header>
-  );
+  const openPicker = async () => {
+    if (selectingWorkspace.current) return;
+    const folder = await chooseLibrary();
+    if (folder && !await selectLibrary(folder)) setChooser('open');
+  };
+  const changeChooserMode = (mode: ChooserMode) => {
+    setChooserError('');
+    setChooser(mode);
+  };
+  const enterSetup = () => {
+    setChooser(undefined);
+    navigate({ screen: 'Setup' });
+  };
+  const command = (action: string) => {
+    if (action === 'open') { void openPicker(); return; }
+    if (action === 'new' || action === 'recent') { showChooser(action === 'new' ? 'new' : 'open'); return; }
+    if (action === 'help') { void openHelp(); return; }
+    if (action === 'about') { setAbout(true); return; }
+    if (action.startsWith('edit:')) { editFocusedControl(document, action.slice(5)); return; }
+    if (!workspace) return;
+    if (action === 'back' || action === 'forward') { move(action === 'back' ? -1 : 1); return; }
+    const selection = libraryViews.find(item => item.value === action);
+    if (selection) { navigate({ screen: 'Library', library: { view: selection.value } }); return; }
+    if (action === 'relationships' || action === 'find') {
+      navigate({ screen: 'Explore', explore: action === 'find' ? 'Find' : 'Relationships' });
+      return;
+    }
+    const screens = { library: 'Library', explore: 'Explore', people: 'Speakers', jobs: 'Jobs', settings: 'Settings' } as const;
+    if (Object.hasOwn(screens, action)) go(screens[action as keyof typeof screens]);
+  };
+  const dispatchCommand = useRef(command);
+  dispatchCommand.current = command;
+  useEffect(() => {
+    const stop = window.runtime?.EventsOn('library-view', action => {
+      if (typeof action === 'string') dispatchCommand.current(action);
+    });
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing) return;
+      const action = event.key === 'F1' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey ? 'help' :
+        event.key.toLowerCase() === 'o' && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey ? 'open' : '';
+      if (action) {
+        event.preventDefault();
+        dispatchCommand.current(action);
+      }
+    };
+    document.addEventListener('keydown', shortcut);
+    return () => {
+      if (typeof stop === 'function') stop();
+      document.removeEventListener('keydown', shortcut);
+    };
+  }, []);
+  const grouped = routeGroup(screen);
+  const destination = (name: string) => {
+    if (name === 'People & Terms') {
+      const previous = history.current.entries.slice(0, history.current.index + 1).reverse()
+        .find(entry => routeGroup(entry.route.screen) === name)?.route.screen;
+      go(previous ?? 'Speakers');
+    } else {
+      go(name as Screen);
+    }
+  };
+  const menuButton = (name: string) => <Button key={name}
+    variant={grouped === name ? 'primary' : 'ghost'} aria-current={grouped === name ? 'page' : undefined}
+    onClick={() => destination(name)}>{name}</Button>;
+  const closeChooser = () => {
+    returnFromChooser.current = true;
+    setChooser(undefined);
+    setChooserError('');
+  };
+  const section = (items: Screen[]) => <nav className="library-browse-nav" aria-label={grouped + ' subsections'}>
+    {items.map(item => <Button key={item} variant={screen === item ? 'primary' : 'ghost'}
+      aria-current={screen === item ? 'page' : undefined} onClick={() => go(item)}>{item === 'Settings' ? 'Preferences' : item}</Button>)}
+  </nav>;
+  const header = <header className="app-header desktop-toolbar">
+    <strong>insonic</strong>
+    {workspace && <div ref={workspaceControl} className="active-library">
+      <span title={workspace.path}>Selected: {workspace.display_name ?? workspace.workspace_id}</span>
+      <Button variant="secondary" aria-expanded={!!chooser} onClick={() => chooser ? closeChooser() : showChooser('open')}>
+        Change library
+      </Button>
+    </div>}
+    {workspace && !chooser && <div className="compact-navigation">
+      <Select label="Go to view" value={grouped} options={[...primaryViews, 'Settings']} onChange={destination} />
+    </div>}
+    {workspace && !chooser && <Actions>
+      <Button variant="ghost" disabled={history.current.index === 0} onClick={() => move(-1)}>Back</Button>
+      <Button variant="ghost" disabled={history.current.index === history.current.entries.length - 1} onClick={() => move(1)}>Forward</Button>
+    </Actions>}
+    <div className="help-action">
+      <Button variant="secondary" disabled={helpOpening} onClick={event => void openHelp(event.currentTarget)}>Offline help</Button>
+      <Button variant="ghost" onClick={() => setAbout(value => !value)}>About Insonic</Button>
+    </div>
+  </header>;
+  const scopedHeading = screen === 'Import presets' ? 'Library' : grouped;
+  const showLibraryChooser = !!chooser || !workspace && screen !== 'Setup';
+  const setLibraryRoute = (library: LibraryRequest) => navigate({ screen: 'Library', library });
   return (
     <AppFrame host="wails" layout="full-bleed" header={header}>
       <AppFrameEnvironmentBridge />
-      <div className="desktop-content">
-        <h1>{screen}</h1>
-        {helpURL&&<Card heading="Offline documentation"><Button variant="secondary" onClick={closeHelp}>Close documentation</Button><iframe className="offline-help-frame" title="Installed offline documentation" src={helpURL} sandbox="allow-scripts allow-same-origin allow-downloads" onLoad={event=>helpLoaded(event.currentTarget)} onError={()=>{setHelpURL('');setError('Offline help could not be loaded. Use installer Repair to restore matching help files.')}}/></Card>}
-        <Card heading="Workspace">
-          <p>
-            {workspace
-              ? `Selected: ${workspace.display_name ?? workspace.workspace_id}`
-              : 'Choose where your library and durable jobs live.'}
-          </p>
-          {workspace && <Button variant="secondary" aria-expanded={workspaceChooser}
-            onClick={() => setWorkspaceChooser(value => !value)}>Change library</Button>}
-          {(!workspace || workspaceChooser) &&
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (selectingWorkspace.current) return;
-              ++generation.current;
-              client.invalidate();
-              if(!create||!bridge.BackendSetup)run(selectWorkspace);
-            }}
-          >
-            <Input label="Workspace path" value={path} onChange={setPath} />
-            <Actions>
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  run(async () => {
-                    const chosen = await bridge.Choose('workspace');
-                    if (chosen) setPath(chosen);
-                  })
-                }
-              >
-                Choose workspace
-              </Button>
-              <Check
-                label="Create a new workspace"
-                value={create}
-                onChange={setCreate}
-              />
-            </Actions>
-            {create && (
-              <Input label="Workspace name" value={name} onChange={setName} />
-            )}
-            {create&&bridge.BackendSetup?<BackendSetup bridge={bridge} run={run} path={path} name={name} onConfigured={value=>{adoptWorkspace(value);setScreen("Library")}}/>:<Button type="submit">
-              {create ? 'Create workspace' : 'Open workspace'}
-            </Button>}
-          </form>}
-        </Card>
-        <div role="status" aria-live="polite">
-          {busy > 0 ? 'Working…' : notice}
-        </div>
-        {error && (
-          <div role="alert" className="error">
-            <p>{error}</p>
-            <p>
-              Refresh current state before retrying a revision conflict. A
-              readback failure can follow a persisted change.
-            </p>
+      <div className="desktop-shell">
+        {workspace && !showLibraryChooser && <nav className="desktop-view-rail" aria-label="Workspace views">
+          {primaryViews.map(menuButton)}
+          {menuButton('Settings')}
+        </nav>}
+        <div className="desktop-content">
+          {helpURL && <Card heading="Offline documentation">
+            <Button variant="secondary" onClick={closeHelp}>Close documentation</Button>
+            <iframe className="offline-help-frame" title="Installed offline documentation" src={helpURL}
+              sandbox="allow-scripts allow-same-origin allow-downloads"
+              onLoad={event => helpLoaded(event.currentTarget)}
+              onError={() => { setHelpURL(''); setError('Offline help could not be loaded. Use installer Repair to restore matching help files.'); }} />
+          </Card>}
+          {about && <Card heading="About Insonic">
+            <p>Insonic manages and explores local and connected recording libraries.</p>
+            <Button variant="secondary" onClick={() => setAbout(false)}>Close About</Button>
+          </Card>}
+          <div role="status" aria-live="polite">
+            {busy[generation.current] > 0 ? 'Working…' : notice}
           </div>
-        )}
-        {workspace && <section key={`library:${workspaceSelection}`} aria-label="Library controls" hidden={screen !== 'Library'}>
-          <Library client={client} run={run} active={screen === 'Library'} request={libraryRequest}
-            openRelationships={openRelationships} returnToExplore={() => {
-              setLibraryRequest(undefined);
-              navigate('Explore');
-            }}
-            openPresets={() => setScreen('Import presets')} openJob={id => {
-              setJobSelection(id);
-              setJobOrigin('Library');
-              navigate('Jobs');
-            }} />
-        </section>}
-        {workspace && <section key={`explore:${workspaceSelection}`} aria-label="Explore controls" hidden={screen !== 'Explore'}>
-          <Explore client={client} run={run} active={screen === 'Explore'} seed={relationshipSeed} returnFocus={exploreReturnFocus}
-            openSource={openSource} openLibrary={() => {
-              setLibraryRequest({ view: 'recordings' });
-              navigate('Library');
-            }} />
-        </section>}
-        {screen==='Setup'&&bridge.SetupDraft ? <Setup client={client} onWorkspace={adoptWorkspace} onNavigate={(view, libraryView)=>{if(libraryView)setLibraryRequest({view:libraryView});navigate(view)}} onClose={()=>{setScreen('Library');setError('');setNotice('Setup can be reopened through Settings.')}}/> : workspace ? (screen === 'Library' || screen === 'Explore' ? null : (
-          <section
-            key={`${workspaceSelection}:${screen}`}
-            aria-label={`${screen} controls`}
-          >
-            {screen === 'Jobs' ? (
-              <>
-                {jobOrigin && <Button variant="secondary" onClick={() => navigate(jobOrigin)}>Return to {jobOrigin}</Button>}
-                <Jobs client={client} run={run} initialWorkID={jobSelection} />
-              </>
-            ) : screen === 'Import presets' ? (<ImportPresets client={client} run={run}/>) : screen === 'Pipelines' ? (
-              <Pipelines client={client} run={run} />
-            ) : screen === 'Speakers' ? (
-              <Speakers client={client} run={run} openRelationships={openRelationships} />
-            ) : screen === 'Terms' ? (
-              <Terms client={client} run={run} openRelationships={openRelationships} />
-            ) : screen === 'Models' ? (
-              <SpeakerModels client={client} run={run} />
-            ) : (
-              <Settings
-                client={client}
-                run={run}
-                appearance={applyAppearance}
-                onSetup={bridge.SetupDraft?()=>setScreen('Setup'):undefined}
-                onWorkspace={value=>{adoptWorkspace(value);setScreen("Library")}}
+          {error && <p role="alert" className="error">{error}</p>}
+          {showLibraryChooser && <LibraryChooser
+            mode={chooser ?? 'open'} setMode={changeChooserMode} currentID={workspace?.workspace_id}
+            recent={recent} pending={selectionPending} error={chooserError} choose={chooseLibrary}
+            open={async path => { await selectLibrary(path); }}
+            create={async (path, name) => { await selectLibrary(path, name); }}
+            setup={bridge.SetupDraft ? enterSetup : undefined}
+            close={workspace ? closeChooser : undefined}
+          />}
+          <div data-workspace-content hidden={showLibraryChooser}>
+            {(!showLibraryChooser || workspace) && <h1 ref={viewHeading} tabIndex={-1}>{scopedHeading}</h1>}
+            {screen === 'Setup' && bridge.SetupDraft && <Setup client={client}
+              onWorkspace={value => adoptWorkspace(value, true)}
+              onNavigate={(view, libraryView) => navigate({ screen: view as Screen, library: libraryView ? { view: libraryView } : undefined })}
+              onClose={() => { go('Library'); setNotice('Setup can be reopened through Settings.'); }} />}
+            {workspace && <section key={`library:${workspaceSelection}`} aria-label="Library controls" hidden={screen !== 'Library'}>
+              <Library client={client} run={run} active={screen === 'Library'} request={route.library}
+                onRoute={setLibraryRoute} openRelationships={openRelationships} returnToExplore={() => {
+                  const current = history.current;
+                  if (current.entries[current.index - 1]?.route.screen === 'Explore') move(-1);
+                  else go('Explore');
+                }}
+                openPresets={() => go('Import presets')} openJob={id => navigate({ screen: 'Jobs', jobID: id, jobOrigin: 'Library' })}
               />
-            )}
-          </section>
-        )) : (
-          <EmptyState
-            id="workspace-empty"
-            heading="Open your voice archive"
-            description="Create or open a workspace, then import audio or video."
-          />
-        )}
+            </section>}
+            {workspace && <section key={`explore:${workspaceSelection}`} aria-label="Explore controls" hidden={screen !== 'Explore'}>
+              <Explore client={client} run={run} active={screen === 'Explore'} seed={route.seed} selection={route.explore}
+                onRoute={explore => navigate({ screen: 'Explore', explore, seed: route.seed })}
+                returnFocus={exploreReturnFocus} openSource={openSource}
+                openLibrary={() => setLibraryRoute({ view: 'recordings' })} />
+            </section>}
+            {workspace && <div hidden={grouped !== 'People & Terms'} key={`people:${workspaceSelection}`}>
+              {section(['Speakers', 'Terms'])}
+              {visitedPeople.current.has('Speakers') && <section aria-label="Speakers controls" hidden={screen !== 'Speakers'}>
+                <Speakers client={client} run={run} active={screen === 'Speakers'} openRelationships={openRelationships} />
+              </section>}
+              {visitedPeople.current.has('Terms') && <section aria-label="Terms controls" hidden={screen !== 'Terms'}>
+                <Terms client={client} run={run} openRelationships={openRelationships} />
+              </section>}
+            </div>}
+            {workspace && grouped !== 'People & Terms' && screen !== 'Library' && screen !== 'Explore' && screen !== 'Setup' && <section
+              key={`${workspaceSelection}:${screen}`} aria-label={`${screen} controls`}>
+              {grouped === 'Settings' && section(['Settings', 'Pipelines', 'Models'])}
+              {screen === 'Jobs' ? <>
+                {route.jobOrigin && <Button variant="secondary" onClick={() => {
+                  const current = history.current;
+                  if (current.entries[current.index - 1]?.route.screen === route.jobOrigin) move(-1);
+                  else go(route.jobOrigin!);
+                }}>Return to {route.jobOrigin}</Button>}
+                <Jobs client={client} run={run} initialWorkID={route.jobID} view={route.jobs ?? 'Active'}
+                  onView={jobs => navigate({ ...route, jobs })} onJob={jobID => navigate({ ...route, jobID })} />
+              </> : screen === 'Import presets' ? <>
+                <nav className="library-browse-nav" aria-label="Library views">
+                  {libraryViews.map(item => <Button key={item.value} variant="ghost"
+                    onClick={() => setLibraryRoute({ view: item.value })}>{item.label}</Button>)}
+                  <Button aria-current="page">Import presets</Button>
+                </nav>
+                <ImportPresets client={client} run={run} />
+              </> : screen === 'Pipelines' ? <Pipelines client={client} run={run} />
+                : screen === 'Models' ? <SpeakerModels client={client} run={run} />
+                : <Settings client={client} run={run} appearance={applyAppearance}
+                  onSetup={bridge.SetupDraft ? enterSetup : undefined} onWorkspace={value => adoptWorkspace(value)} />}
+            </section>}
+          </div>
+        </div>
       </div>
     </AppFrame>
   );

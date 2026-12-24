@@ -207,6 +207,21 @@ async function qualifyJourney(
     await qualificationValue(control, value);
   };
   const flags: Obj = {};
+  const goTo = async (name: string) => {
+    const target = [...document.querySelectorAll<HTMLButtonElement>('.desktop-view-rail button')]
+      .find(control => control.textContent === name && !!control.getClientRects().length);
+    if (target) {
+      qualificationAction(() => target.click());
+      await idle();
+    } else {
+      await fill('Go to view', name);
+      await idle();
+    }
+  };
+  const manage = async (name: string) => {
+    await goTo(name === 'Speakers' || name === 'Terms' ? 'People & Terms' : 'Settings');
+    await click(name);
+  };
   const requireLibraryMatches = async (condition: () => boolean, message: string) => {
     await wait(async () => {
       if (!libraryConflict()) return condition();
@@ -513,7 +528,7 @@ async function qualifyJourney(
   await click('Import presets');await click('Edit Qualification import');await click('Delete preset');const remaining=await call('import-presets.list','',{limit:100});if(remaining.items.some((p:Obj)=>p.id===savedPreset.id))throw new Error('Mounted preset deletion failed.');
   await click('Library');
   await qualificationProgress(bridge, 'terms');
-  await click('Terms');
+  await manage('Terms');
   await fill('Canonical term', 'Qualification terminology');
   await fill('Term variants', 'Fixture spelling');
   await click('Save term');
@@ -611,7 +626,7 @@ async function qualifyJourney(
   if(replaced.recording?.state!=='untranscribed'||retained.revision!==clearedRoster.revision||retained.members.length!==0)throw new Error('Replacement/roster current authority missing.');
   flags.ui_audio_replacement='passed';
   await qualificationProgress(bridge, 'pipelines');
-  await click('Pipelines');
+  await manage('Pipelines');
   await fill('Pipeline name', 'Qualification connected route');
   await fill('Preset', 'connected');
   for (const stage of ['recognition', 'diarization']) {
@@ -625,6 +640,7 @@ async function qualifyJourney(
   flags.ui_pipelines = 'passed';
   await qualificationProgress(bridge, 'jobs');
   await click('Jobs');
+  await click('History');
   await click('Refresh jobs');
   const inspect = [...document.querySelectorAll('button')].find(
     (b) => b.textContent === 'Inspect job',
@@ -725,14 +741,17 @@ async function qualifyJourney(
     }
   };
   for (const view of ['Jobs', 'Pipelines', 'Models', 'Settings', 'Library']) {
-    await click(view);
+    if (view === 'Pipelines' || view === 'Models') await manage(view);
+    else await goTo(view);
     await observeCompact();
   }
-  await click('Set up library');
+  await goTo('Settings');
+  await click('Reopen setup');
   await observeCompact();
   await click('Set up later');
   flags.ui_compact_density='passed';
   await qualificationProgress(bridge, 'visual-library');
+  await goTo('Library');
   await click('Overview', true);
   stage('Read two pages from one Library revision');
   let recordingCount = 0;
@@ -783,9 +802,9 @@ async function qualifyJourney(
   await click('Seek speaker span');
   await decodeAt('[aria-label="Recording details"] audio', 2.5);
   await click('Back to recordings');
-  if (document.activeElement?.textContent !== 'Open Desktop qualification audio' ||
-    list()?.textContent?.includes('Desktop qualification video') !== false)
-    throw new Error('Playback return did not restore the filtered row and focus.');
+  await requireLibraryMatches(() => document.activeElement?.textContent === 'Open Desktop qualification audio' &&
+    list()?.textContent?.includes('Desktop qualification video') === false,
+    'Playback return did not restore the filtered row and focus.');
   await click('Back to timeline');
   if (!(document.querySelector('input[type=date]') instanceof HTMLInputElement) ||
     (document.querySelector('input[type=date]') as HTMLInputElement).value !== '1961-01-20')
@@ -806,7 +825,7 @@ async function qualifyJourney(
   flags.ui_visual_library = 'passed';
 
   await qualificationProgress(bridge, 'relationships');
-  await click('Terms');
+  await manage('Terms');
   await fill('Canonical term', 'as long as I can remember');
   await click('Save term');
   const terms = await call('terms.list', '', { limit: 100 });
@@ -892,6 +911,64 @@ async function qualifyJourney(
     throw new Error('Obsolete evidence erased the question or selected context.');
   flags.ui_relationships = 'passed';
 
+  stage('Verify workspace switch and native routing');
+  const native = async (label: string) => {
+    if (!await bridge.QualificationMenuAction?.(label)) throw new Error('Missing native menu command ' + label);
+  };
+  if (!fixtures.primary_path || !fixtures.alternate_id || !fixtures.primary_label)
+    throw new Error('Workspace switch fixtures were not prepared.');
+  const selectedSubsection = (label: string) => document.querySelector(
+    `[aria-label="${label}"] [aria-current="page"]`,
+  )?.textContent;
+  await native('Library Timeline');
+  await wait(() => selectedSubsection('Library views') === 'Timeline' &&
+    document.querySelector('[aria-label="Library controls"]')?.getClientRects().length !== 0,
+    'Native View menu did not open Timeline.');
+  await native('Find Passages');
+  await wait(() => selectedSubsection('Explore views') === 'Find' &&
+    document.querySelector('[aria-label="Explore controls"]')?.getClientRects().length !== 0,
+    'Native View menu did not open Find.');
+  await native('Back');
+  await wait(() => document.querySelector('[aria-label="Library controls"]')?.getClientRects().length !== 0,
+    'Native Back did not restore Library.');
+  await native('Forward');
+  await wait(() => document.querySelector('[aria-label="Explore controls"]')?.getClientRects().length !== 0,
+    'Native Forward did not restore Explore.');
+  await native('Open Library…');
+  await wait(async () => result(await bridge.NativeQualificationData!()).workspace_picker_remaining === 1,
+    'Native Open did not reach the folder picker.');
+  if ((await bridge.Show()).workspace_id !== workspace)
+    throw new Error('Cancel changed the selected library.');
+  await click('Change library');
+  await fill('Workspace path', fixtures.alternate_path + '/missing');
+  qualificationAction(() => button('Open workspace').click());
+  await wait(() => document.querySelector('[aria-label="Library chooser"] [role="alert"]')?.textContent?.includes('could not be found') === true,
+    'Missing library did not expose a correction.');
+  if ((await bridge.Show()).workspace_id !== workspace)
+    throw new Error('A rejected switch changed the selected library.');
+  await click('Cancel library switch');
+  await native('Open Library…');
+  await wait(() => document.querySelector('.active-library')?.textContent?.includes('Qualification switch target') === true,
+    'The alternate library was not selected.');
+  await wait(() => !![...document.querySelectorAll('button')].find(control =>
+    control.textContent === 'All recordings (1)' && !!control.getClientRects().length),
+    'The alternate library did not show its independent Overview.');
+  const alternate = result(await bridge.Operate({ operation: 'media.list', workspace_id: fixtures.alternate_id, data: {limit: 10} }));
+  if (alternate.items.length !== 1 || alternate.items[0].title !== 'Desktop qualification audio' ||
+      alternate.items[0].id === fixtures.audio_id)
+    throw new Error('The alternate catalog did not retain independent recording identity.');
+  if ((await bridge.Operate({ operation: 'media.list', workspace_id: workspace })).error?.code !== 'workspace_mismatch')
+    throw new Error('A previous workspace request crossed the switch.');
+  await native('Library Timeline');
+  await wait(() => selectedSubsection('Library views') === 'Timeline', 'The alternate library did not open Timeline.');
+  await click('Change library');
+  await click(fixtures.primary_label);
+  await wait(() => document.querySelector('.active-library')?.textContent?.includes(fixtures.primary_label) === true &&
+    selectedSubsection('Explore views') === 'Find', 'Reopening the first library did not restore its last view.');
+  if ((await bridge.Show()).workspace_id !== workspace)
+    throw new Error('Recent libraries opened the wrong workspace.');
+  flags.ui_library_switching = 'passed';
+
   await qualificationProgress(bridge, 'keyboard-help');
   for (const field of document.querySelectorAll('input,select,textarea'))
     if (
@@ -956,6 +1033,10 @@ export async function qualifyHelpOnly(version:string,bridge:NativeBridge){
  const control=button("Offline help"),rect=control.getBoundingClientRect();
  control.focus();
  if(document.activeElement!==control||rect.width>=300||control.tabIndex<0||control.closest("a"))throw new Error("Help control is not compact and keyboard focusable.");
+ control.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', bubbles: true }));
+ await wait(() => !!document.querySelector('iframe[title="Installed offline documentation"]'),
+   'F1 did not open help before library selection.');
+ await click('Close documentation');
  await qualifyOfflineHelp(click,wait,button,version,bridge);
  return {ui_offline_help_activation:"passed"};
 }
