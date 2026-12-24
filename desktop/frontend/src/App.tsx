@@ -45,6 +45,7 @@ function libraryError(error: unknown, create: boolean) {
 
 export function App({ bridge }: { bridge: NativeBridge }) {
   const client = useMemo(() => new Client(bridge), [bridge]);
+  const draftClient = useMemo(() => new Client(bridge), [bridge]);
   const [workspace, setWorkspace] = useState<Obj>(),
     [workspaceSelection, setWorkspaceSelection] = useState(0),
     [route, setRoute] = useState<Route>({ screen: 'Library' }),
@@ -113,7 +114,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
   const focusBeforeHelp = useRef<HTMLElement | undefined>(undefined);
   const currentWorkspace = useRef<Obj | undefined>(undefined);
 
-  function adoptWorkspace(value: Obj, duringSetup = false) {
+  function adoptWorkspace(value: Obj, duringSetup?: Route['setup']) {
     if (typeof value?.workspace_id !== 'string' || !value.workspace_id) throw new Error('The library returned no workspace identity.');
     ++selectionEpoch.current;
     ++generation.current;
@@ -123,7 +124,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     setWorkspaceSelection(n => n + 1);
     exploreReturnFocus.current = undefined;
     restoreFocus.current = undefined;
-    const next: Route = duringSetup ? { screen: 'Setup' } : restoreRoute(value.workspace_id);
+    const next: Route = duringSetup ? { screen: 'Setup', setup: duringSetup } : restoreRoute(value.workspace_id);
     visitedPeople.current = new Set([next.screen]);
     history.current = { entries: [{ route: next }], index: 0 };
     setRoute(next);
@@ -184,12 +185,12 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     const entries = [...state.entries.slice(0, state.index + 1), { route: next }].slice(-50);
     history.current = { entries, index: entries.length - 1 };
   };
-  const move = (direction: -1 | 1) => {
+  const move = (direction: number, restore = true) => {
     const state = history.current;
     const target = state.entries[state.index + direction];
     if (!target) return;
     if (document.activeElement instanceof HTMLElement) state.entries[state.index].focus = document.activeElement;
-    restoreFocus.current = target;
+    restoreFocus.current = restore ? target : undefined;
     activateRoute(target.route);
     state.index += direction;
   };
@@ -218,6 +219,16 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     navigate(destination === 'Jobs' ? {
       ...previous, screen: 'Jobs', jobID: undefined, jobOrigin: screen === 'Explore' ? screen : undefined,
     } : previous ?? { screen: destination });
+  };
+  const returnTo = (matches: (route: Route) => boolean, fallback: () => void, restore = true) => {
+    const { entries, index } = history.current;
+    for (let position = index - 1; position >= 0; position--) {
+      if (matches(entries[position].route)) {
+        move(position - index, restore);
+        return;
+      }
+    }
+    fallback();
   };
   const openRelationships = (id: string) => {
     navigate({ screen: 'Explore', explore: 'Relationships', seed: { id } });
@@ -336,9 +347,10 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     setChooserError('');
     setChooser(mode);
   };
-  const enterSetup = () => {
+  const enterSetup = (setup: NonNullable<Route['setup']>) => {
+    if (setup === 'new') draftClient.select('');
     setChooser(undefined);
-    navigate({ screen: 'Setup' });
+    navigate({ screen: 'Setup', setup });
   };
   const command = (action: string) => {
     if (action === 'open') { void openPicker(); return; }
@@ -420,9 +432,13 @@ export function App({ bridge }: { bridge: NativeBridge }) {
       <Button variant="ghost" onClick={() => setAbout(value => !value)}>About Insonic</Button>
     </div>
   </header>;
-  const scopedHeading = screen === 'Import presets' ? 'Library' : grouped;
+  const scopedHeading = screen;
   const showLibraryChooser = !!chooser || !workspace && screen !== 'Setup';
   const setLibraryRoute = (library: LibraryRequest) => navigate({ screen: 'Library', library });
+  const returnToLibrary = (library: LibraryRequest) => returnTo(
+    previous => previous.screen === 'Library' && JSON.stringify(previous.library) === JSON.stringify(library),
+    () => setLibraryRoute(library), false,
+  );
   return (
     <AppFrame host="wails" layout="full-bleed" header={header}>
       <AppFrameEnvironmentBridge />
@@ -452,22 +468,25 @@ export function App({ bridge }: { bridge: NativeBridge }) {
             recent={recent} pending={selectionPending} error={chooserError} choose={chooseLibrary}
             open={async path => { await selectLibrary(path); }}
             create={async (path, name) => { await selectLibrary(path, name); }}
-            setup={bridge.SetupDraft ? enterSetup : undefined}
+            setup={bridge.SetupDraft ? () => enterSetup('new') : undefined}
             close={workspace ? closeChooser : undefined}
           />}
           <div data-workspace-content hidden={showLibraryChooser}>
             {(!showLibraryChooser || workspace) && <h1 ref={viewHeading} tabIndex={-1}>{scopedHeading}</h1>}
-            {screen === 'Setup' && bridge.SetupDraft && <Setup client={client}
-              onWorkspace={value => adoptWorkspace(value, true)}
+            {screen === 'Setup' && bridge.SetupDraft && <Setup key={route.setup} client={route.setup === 'new' ? draftClient : client}
+              onWorkspace={value => {
+                adoptWorkspace(value, route.setup);
+                if (route.setup === 'new') draftClient.select(value.workspace_id);
+              }}
               onNavigate={(view, libraryView) => navigate({ screen: view as Screen, library: libraryView ? { view: libraryView } : undefined })}
-              onClose={() => { go('Library'); setNotice('Setup can be reopened through Settings.'); }} />}
+              onClose={() => {
+                returnTo(previous => previous.screen !== 'Setup', () => go('Library'));
+                setNotice('Setup can be reopened through Settings.');
+              }} />}
             {workspace && <section key={`library:${workspaceSelection}`} aria-label="Library controls" hidden={screen !== 'Library'}>
               <Library client={client} run={run} active={screen === 'Library'} request={route.library}
-                onRoute={setLibraryRoute} openRelationships={openRelationships} returnToExplore={() => {
-                  const current = history.current;
-                  if (current.entries[current.index - 1]?.route.screen === 'Explore') move(-1);
-                  else go('Explore');
-                }}
+                onRoute={setLibraryRoute} onReturn={returnToLibrary} openRelationships={openRelationships}
+                returnToExplore={() => returnTo(previous => previous.screen === 'Explore', () => go('Explore'))}
                 openPresets={() => go('Import presets')} openJob={id => navigate({ screen: 'Jobs', jobID: id, jobOrigin: 'Library' })}
               />
             </section>}
@@ -483,7 +502,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
                 <Speakers client={client} run={run} active={screen === 'Speakers'} openRelationships={openRelationships} />
               </section>}
               {visitedPeople.current.has('Terms') && <section aria-label="Terms controls" hidden={screen !== 'Terms'}>
-                <Terms client={client} run={run} openRelationships={openRelationships} />
+                <Terms client={client} run={run} active={screen === 'Terms'} openRelationships={openRelationships} />
               </section>}
             </div>}
             {workspace && grouped !== 'People & Terms' && screen !== 'Library' && screen !== 'Explore' && screen !== 'Setup' && <section
@@ -491,9 +510,8 @@ export function App({ bridge }: { bridge: NativeBridge }) {
               {grouped === 'Settings' && section(['Settings', 'Pipelines', 'Models'])}
               {screen === 'Jobs' ? <>
                 {route.jobOrigin && <Button variant="secondary" onClick={() => {
-                  const current = history.current;
-                  if (current.entries[current.index - 1]?.route.screen === route.jobOrigin) move(-1);
-                  else go(route.jobOrigin!);
+                  const origin = route.jobOrigin;
+                  if (origin) returnTo(previous => previous.screen === origin, () => go(origin));
                 }}>Return to {route.jobOrigin}</Button>}
                 <Jobs client={client} run={run} initialWorkID={route.jobID} view={route.jobs ?? 'Active'}
                   onView={jobs => navigate({ ...route, jobs })} onJob={jobID => navigate({ ...route, jobID })} />
@@ -507,7 +525,8 @@ export function App({ bridge }: { bridge: NativeBridge }) {
               </> : screen === 'Pipelines' ? <Pipelines client={client} run={run} />
                 : screen === 'Models' ? <SpeakerModels client={client} run={run} />
                 : <Settings client={client} run={run} appearance={applyAppearance}
-                  onSetup={bridge.SetupDraft ? enterSetup : undefined} onWorkspace={value => adoptWorkspace(value)} />}
+                  onSetup={bridge.SetupDraft ? () => enterSetup('current') : undefined}
+                  onWorkspace={value => adoptWorkspace(value)} />}
             </section>}
           </div>
         </div>

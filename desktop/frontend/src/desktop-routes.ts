@@ -16,6 +16,7 @@ export type Route = {
   jobs?: JobView;
   jobID?: string;
   jobOrigin?: Screen;
+  setup?: 'new' | 'current';
 };
 
 export function routeGroup(screen: Screen) {

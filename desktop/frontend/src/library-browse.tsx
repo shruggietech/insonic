@@ -66,8 +66,9 @@ function itemDate(item: Item) {
     item.earliest ? 'From ' + item.earliest : 'Through ' + item.latest;
 }
 
-export function LibraryBrowse({ client, view, enabled, navigate, selection, openRecording, refreshKey, restoreRecordingFocus }: {
+export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selection, openRecording, refreshKey, restoreRecordingFocus }: {
   client: Client; view: BrowseView; enabled: boolean; navigate: (view: LibraryView, selection?: LibraryDrill) => void;
+  returnTo: (view: BrowseView) => void;
   selection?: LibraryDrill;
   openRecording: (id: string) => void; refreshKey: number; restoreRecordingFocus: () => void;
 }) {
@@ -184,7 +185,7 @@ export function LibraryBrowse({ client, view, enabled, navigate, selection, open
       <Button variant="secondary" onClick={refresh}>Refresh library</Button>
       {view === 'recordings' && recordingOrigin && <Button variant="secondary" onClick={() => {
         returnControl.current = control ?? '';
-        navigate(recordingOrigin);
+        returnTo(recordingOrigin);
       }}>Back to {recordingOrigin}</Button>}
     </Actions>
     {loading && <p role="status">Reading the library…</p>}

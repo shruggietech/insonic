@@ -16,13 +16,31 @@ export function bindNativeFileMenu(doc:Document,open:(()=>Promise<void>)|undefin
 export function editFocusedControl(doc: Document, action: string) {
   if (!['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'].includes(action)) return;
   const active = doc.activeElement;
-  const target = active instanceof HTMLIFrameElement ? active.contentDocument : doc;
-  if (!target?.activeElement) return;
+  const target = active?.tagName === 'IFRAME' ? (active as HTMLIFrameElement).contentDocument : doc;
+  const field = target?.activeElement;
+  if (!field || !target) return;
+  const input = field.matches('input, textarea') ? field as HTMLInputElement | HTMLTextAreaElement : undefined;
+  const writable = field.matches('textarea:not([readonly]), input:not([readonly]), [contenteditable="true"]');
+  const stillFocused = () => target.activeElement === field && field.isConnected;
   if (action === 'paste' && window.runtime?.ClipboardGetText) {
-    const field = target.activeElement;
-    if (!field.matches('textarea:not([readonly]), input:not([readonly]), [contenteditable="true"]')) return;
+    if (!writable) return;
     void window.runtime.ClipboardGetText().then(text => {
-      if (target.activeElement === field && field.isConnected) target.execCommand?.('insertText', false, text);
+      if (stillFocused()) target.execCommand?.('insertText', false, text);
+    }).catch(() => {});
+  } else if ((action === 'copy' || action === 'cut') && window.runtime?.ClipboardSetText) {
+    if (input?.type === 'password' || action === 'cut' && !writable) return;
+    const start = input?.selectionStart;
+    const end = input?.selectionEnd;
+    const value = input?.value;
+    const selection = target.getSelection();
+    const text = start != null && end != null ? value?.slice(start, end) : selection?.toString();
+    if (!text) return;
+    void window.runtime.ClipboardSetText(text).then(written => {
+      if (!written || action !== 'cut' || !stillFocused()) return;
+      const current = input ?
+        input.value === value && input.selectionStart === start && input.selectionEnd === end :
+        target.getSelection()?.toString() === text;
+      if (current) target.execCommand?.('delete');
     }).catch(() => {});
   } else {
     target.execCommand?.(action);

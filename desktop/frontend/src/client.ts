@@ -45,6 +45,7 @@ declare global {
     runtime?: {
       EventsOn(name: string, callback: (data?: unknown) => void): (() => void) | void;
       ClipboardGetText?(): Promise<string>;
+      ClipboardSetText?(text: string): Promise<boolean>;
     };
     insonicQualification?: () => Promise<void>;
   }

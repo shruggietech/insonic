@@ -115,9 +115,11 @@ export function CatalogChoice({
     </>
   );
 }
-function useList(client: Client, operation: string, run: Run) {
+function useList(client: Client, operation: string, run: Run, active = true) {
   const [page, setPage] = useState<Obj>({ items: [] });
+  const loadedWorkspace = useRef<string | undefined>(undefined);
   const load = async (after = '') => {
+    const workspace = client.workspace;
     const page = await client.call(operation, '', {
       limit: 25,
       ...(after ? { after_id: after } : {}),
@@ -126,10 +128,11 @@ function useList(client: Client, operation: string, run: Run) {
       ...page,
       items: page.items.map((item: Obj) => catalogItem(operation, item)),
     });
+    loadedWorkspace.current = workspace;
   };
   useEffect(() => {
-    run(() => load());
-  }, [client.workspace]);
+    if (active && loadedWorkspace.current !== client.workspace) run(() => load());
+  }, [client.workspace, active]);
   return { page, load };
 }
 const recordingSections = ['Overview & playback', 'Transcript', 'People', 'Metadata & originals', 'Processing history'] as const;
@@ -138,9 +141,10 @@ type DetailRequest = ({ recording: string; source?: never } | { source: SourceLi
   origin?: LibraryView; drill?: LibraryDrill; section?: RecordingSection;
 };
 export type LibraryRequest = { view: LibraryView; drill?: LibraryDrill } | DetailRequest;
-export function Library({ client, run, openJob, active, request, onRoute, openPresets, openRelationships, returnToExplore }: Props & {
+export function Library({ client, run, openJob, active, request, onRoute, onReturn, openPresets, openRelationships, returnToExplore }: Props & {
   openJob?: (id: string) => void; active: boolean;
-  request?: LibraryRequest; onRoute: (request: LibraryRequest) => void; openPresets: () => void;
+  request?: LibraryRequest; onRoute: (request: LibraryRequest) => void; onReturn: (request: LibraryRequest) => void;
+  openPresets: () => void;
   openRelationships?: OpenRelationships; returnToExplore?: () => void;
 }) {
   const preference = 'insonic.library.view.' + client.workspace;
@@ -342,7 +346,7 @@ export function Library({ client, run, openJob, active, request, onRoute, openPr
   });
   const returnFromRecording = () => {
     if (fromExplore) returnToExplore?.();
-    else navigate(origin.current, drill);
+    else onReturn({ view: origin.current, drill });
   };
   const refresh = async () => {
     if (entryID) await select(entryID);
@@ -412,7 +416,8 @@ export function Library({ client, run, openJob, active, request, onRoute, openPr
       </nav>
       <div hidden={view === 'import' || view === 'detail'}>
         <LibraryBrowse client={client} view={browseView} enabled={active && view !== 'import' && view !== 'detail'} selection={drill}
-          navigate={navigate} openRecording={openRecording} refreshKey={refreshKey} restoreRecordingFocus={restoreRecordingFocus} />
+          navigate={navigate} returnTo={view => onReturn({ view })} openRecording={openRecording}
+          refreshKey={refreshKey} restoreRecordingFocus={restoreRecordingFocus} />
       </div>
       <div hidden={view !== 'import'}>
       <Card heading="Add audio or video">
@@ -1600,7 +1605,7 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
   openRelationships?: OpenRelationships; active?: boolean;
 }) {
   const [selectedForResearch, setSelectedForResearch] = useState<string[]>([]);
-  const { page, load } = useList(client, 'speakers.list', run);
+  const { page, load } = useList(client, 'speakers.list', run, active);
   const [current, setCurrent] = useState<Obj>(),
     [values, setValues] = useState<Obj>({
       name: '',
@@ -1895,8 +1900,10 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
     </>
   );
 }
-export function Terms({ client, run, openRelationships }: Props & { openRelationships?: OpenRelationships }) {
-  const { page, load } = useList(client, 'terms.list', run);
+export function Terms({ client, run, openRelationships, active = true }: Props & {
+  openRelationships?: OpenRelationships; active?: boolean;
+}) {
+  const { page, load } = useList(client, 'terms.list', run, active);
   const [current, setCurrent] = useState<Obj>(),
     [values, setValues] = useState<Obj>({
       canonical: '',

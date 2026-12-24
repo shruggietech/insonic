@@ -82,6 +82,20 @@ async function mount(b) {
     }
     return () => act(async () => root.unmount());
 }
+test('starting guided creation leaves the currently open library and its setup intact', async () => {
+    const b = fixture(true), close = await mount(b);
+    try {
+        await click('Change library');
+        await click('New Library');
+        await click('Set up library');
+        assert.ok(field('Library location'));
+        assert.equal(b.calls.some(call => call.operation === 'setup.show'), false);
+        await fill('Library location', 'C:/Users/fixture/Another archive');
+        await click('Set up later');
+        assert.match(document.querySelector('.active-library').textContent, /Voice archive/);
+        assert.equal(b.calls.some(call => call.operation === 'setup.save'), false);
+    } finally { await close(); }
+});
 test('fresh optional setup saves location without provisioning then reuses backends and reaches import', async () => { const b = fixture(), close = await mount(b); try {
     assert.match(document.body.textContent, /Step 1 of 5/);
     assert.equal(document.activeElement.textContent, 'Workspace and location (Step 1 of 5)');

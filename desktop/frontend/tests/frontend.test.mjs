@@ -735,6 +735,36 @@ test('native menu routes share history with the visible shell and restore record
   }
 });
 
+test('native Edit commands keep clipboard writes and delayed paste scoped to the focused field', async () => {
+  const bridge = mock();
+  const copied = [], edited = [];
+  let command, finishPaste;
+  window.runtime = {
+    EventsOn: (event, callback) => { if (event === 'library-view') command = callback; return () => {}; },
+    ClipboardSetText: async text => { copied.push(text); return true; },
+    ClipboardGetText: () => new Promise(resolve => { finishPaste = resolve; }),
+  };
+  document.execCommand = (...args) => { edited.push(args); return true; };
+  await mount(bridge);
+  try {
+    await click('Change library');
+    await fill('Workspace path', '/audio/archive');
+    const path = field('Workspace path');
+    path.focus();
+    path.setSelectionRange(1, 6);
+    await act(async () => command('edit:copy'));
+    assert.deepEqual(copied, ['audio']);
+    await act(async () => command('edit:paste'));
+    button('Choose library folder').focus();
+    await act(async () => finishPaste('changed'));
+    assert.deepEqual(edited, []);
+  } finally {
+    await unmount();
+    delete window.runtime;
+    delete document.execCommand;
+  }
+});
+
 test('library selection keeps the previous route on rejection and fences a pending old timeline', async () => {
   const bridge = mock();
   const alternate = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -782,6 +812,29 @@ test('library selection keeps the previous route on rejection and fences a pendi
     await click('First archive');
     assert.match(document.querySelector('.active-library').textContent, /First archive/);
     assert.equal(button('Timeline').getAttribute('aria-current'), 'page');
+  } finally { await unmount(); }
+});
+
+test('reopening a retained catalog recovers an interrupted initial list read', async () => {
+  const bridge = mock();
+  const operate = bridge.Operate;
+  let finish, loads = 0;
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation !== 'terms.list') return response;
+    response.result.items = [{ id: mid, canonical: 'Archived vocabulary', state: 'active' }];
+    if (++loads === 1) return new Promise(resolve => { finish = () => resolve(response); });
+    return response;
+  };
+  await mount(bridge);
+  try {
+    await click('Terms');
+    assert.equal(loads, 1);
+    await click('Library');
+    await act(async () => finish());
+    await click('Terms');
+    assert.equal(loads, 2);
+    assert.match(document.querySelector('[aria-label="Terms controls"] table').textContent, /Archived vocabulary/);
   } finally { await unmount(); }
 });
 test('rendered import includes the published manifest discriminator and schema version', async () => {
