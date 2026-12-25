@@ -271,12 +271,17 @@ class NativeUI:
         state={'name':name,'operation':operation,'fixture_msi_sha256':m.sha(msi),'pages':[],'actions':[],'progress_messages':0,'progress_observed':False,'bar_positions':[],'visible_phases':[],'terminal':None,'captures':[]}
         action_text=m.table_rows(m.CompoundFile(msi).streams,'ActionText');descriptions={row[1] for row in action_text if row[1]};described_actions={row[0] for row in action_text if row[1]}
         action_ready=threading.Event();progress_seen=threading.Event();done=threading.Event();inspection=ProgressInspection(progress_seen)
+        install_files_starts=0
+        required_file_actions=2 if operation=='upgrade' and cancel=='execution' else 1
         def observe(_,kind,message):
+            nonlocal install_files_starts
             category=kind&0xff000000
             if category==0x08000000:
                 action=(message or '').split(': ',1)[-1].split('.',1)[0]
                 state['actions'].append((message or '')[:350])
-                if action=='InstallFiles':action_ready.set()
+                if action=='InstallFiles':
+                    install_files_starts+=1
+                    if install_files_starts>=required_file_actions:action_ready.set()
                 if action in described_actions:inspection.start()
             if category==0x0a000000:
                 state['progress_messages']+=1
@@ -410,8 +415,10 @@ class NativeUI:
                     elif page=='Ready':
                         if name=='enlarged-font-cancel' and navigation==0:navigation=1;self.click(controls,'Back')
                         elif cancel=='ready':
-                            if navigation!=6:raise RuntimeError('configuration Back round trip did not complete')
-                            state['navigation_selections_preserved']=True;self.click(controls,'Cancel');cancel_sent=True
+                            if name=='enlarged-font-cancel':
+                                if navigation!=6:raise RuntimeError('configuration Back round trip did not complete')
+                                state['navigation_selections_preserved']=True
+                            self.click(controls,'Cancel');cancel_sent=True
                         else:self.click(controls,{'install':'Install','upgrade':'Update','change':'Apply changes'}[operation])
                     elif page=='Maintenance':self.click(controls,{'repair':'Repair','remove':'Remove','change':'Next'}[operation])
                     else:
@@ -542,24 +549,21 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
         results.append(ui.run(old,directory,'repair',operation='repair',selection='cli'))
         for name in expected:
             if m.sha(directory/name)!=expected[name]:raise RuntimeError('full-UI repair did not restore exact bytes')
-        results.append(ui.run(new,directory,'execution-cancel',operation='upgrade',selection='cli',cancel='execution',expected=1602))
-        states(results[-1],{config['old_product']:5,config['new_product']:-1})
-        for name in expected:
-            if m.sha(directory/name)!=expected[name]:raise RuntimeError('full-UI cancellation did not roll back old bytes')
-        results.append(ui.run(bad,directory,'failed-upgrade',operation='upgrade',selection='cli',expected=1603))
-        old_state=ui.dll.MsiQueryProductStateW(config['old_product'])
-        if old_state not in (1,5) or ui.dll.MsiQueryProductStateW(config['new_product'])!=-1:raise RuntimeError('raw MSI failed-upgrade registration is outside its documented engine outcomes')
-        results[-1]['raw_msi_recovery_limit']={'old_registration':old_state,'new_registration':-1,'coordinated_recovery':False,'installed_registration_restored':old_state==5}
-        for name in expected:
-            if m.sha(directory/name)!=expected[name]:raise RuntimeError('full-UI cancellation/failure did not roll back old bytes')
-        if old_state==1:
-            # The owner retained raw MSI with this explicit native-engine limit.
-            # Reset only this owned test fixture through public operations; this
-            # is not credited as recovery performed by the raw MSI. The separate
-            # production setup context must prove registration5 before return.
-            quiet_install(['/x',config['old_product']],stage/'native/context.ui-raw-advertised-cleanup.log')
-            quiet_install(['/i',old,'INSTALLDIR='+str(directory),'LICENSE_ACCEPTED=1','ADDLOCAL=Core,CLI','REMOVE=Desktop','START_MENU=0','DESKTOP_SHORTCUT=0','LAUNCH=0'],stage/'native/context.ui-raw-fixture-reset.log')
-            if ui.dll.MsiQueryProductStateW(config['old_product'])!=5:raise RuntimeError('owned raw-MSI fixture reset did not install its registration')
+        for package,name,cancel,code in ((new,'execution-cancel','execution',1602),(bad,'failed-upgrade',None,1603)):
+            row=ui.run(package,directory,name,operation='upgrade',selection='cli',cancel=cancel,expected=code)
+            results.append(row)
+            states(row,{config['old_product']:-1,config['new_product']:-1})
+            if any((directory/item['path']).exists() for item in config['payload']):
+                raise RuntimeError('raw MSI rollback retained owned program files')
+            # Recover this owned raw deployment from its full prior source.
+            # The separate Setup qualification requires synchronous recovery.
+            quiet_install(['/i',old,'INSTALLDIR='+str(directory),'LICENSE_ACCEPTED=1','ADDLOCAL=Core,CLI',
+                           'REMOVE=Desktop','START_MENU=0','DESKTOP_SHORTCUT=0','LAUNCH=0'],
+                          stage/'native'/('context.ui-'+name+'-manual-restore.log'))
+            restored={product:ui.dll.MsiQueryProductStateW(product) for product in (config['old_product'],config['new_product'])}
+            if restored!={config['old_product']:5,config['new_product']:-1} or any(m.sha(directory/path)!=sha for path,sha in expected.items()):
+                raise RuntimeError('original raw MSI did not restore exact prior registration and files')
+            row['raw_msi_recovery_limit']={'coordinated_recovery':False,'manual_restore_from_original':True,'restored_product_states':restored}
         results.append(ui.run(new,directory,'upgrade',operation='upgrade',selection='cli'))
         states(results[-1],{config['old_product']:-1,config['new_product']:5})
         results.append(ui.run(new,directory,'remove',operation='remove',selection='cli'))

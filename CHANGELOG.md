@@ -18,6 +18,13 @@ All notable changes to this project will be documented here. The format follows 
   switcher, and native menus. Open or create a library in a dedicated chooser,
   return to recent libraries, and recover from a failed switch in place.
 
+### Fixed
+
+- Restore the previous Windows installation after a failed or cancelled Setup
+  upgrade. Setup validates and retains the old MSI before removing the old
+  version. Raw MSI deployments can reinstall the previous version from its
+  original package after a failed replacement.
+
 ## [1.8.0] - 2026-12-08
 
 ### Added
