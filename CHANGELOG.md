@@ -15,6 +15,13 @@ All notable changes to this project will be documented here. The format follows 
   and return to the same view. Explore also retains Find and Ask context
   during trips to Jobs and recordings.
 
+### Fixed
+
+- Restore the previous Windows installation after a failed or cancelled Setup
+  upgrade. Setup validates and retains the old MSI before removing the old
+  version. Raw MSI deployments can reinstall the previous version from its
+  original package after a failed replacement.
+
 ## [1.8.0] - 2026-12-08
 
 ### Added

@@ -35,6 +35,10 @@ def exercise(stage,token,quiet_install,*,full,qualification=False):
     dll=C.WinDLL('msi');dll.MsiQueryProductStateW.argtypes=[W.LPCWSTR];dll.MsiQueryProductStateW.restype=C.c_int
     if any(dll.MsiQueryProductStateW(model[key])!=-1 for key in ('old_product','new_product')):raise RuntimeError('setup probe refuses pre-existing registration')
     root=Path(os.environ['LOCALAPPDATA'])/'insonic-setup';directory=stage/'UI program é & spaces'
+    library=stage/'library-sentinel'
+    library.mkdir(exist_ok=True)
+    marker=library/'accepted-user-data'
+    marker.write_bytes(b'preserve library media settings models credentials')
     selection='cli' if full else 'both';shortcuts=not full
     result={'kind':'windows-setup-recovery','feature_qualification':qualification,'token':token,'transactions':[],'cleanup':[]}
     def run(name,args,expected):
@@ -66,8 +70,9 @@ def exercise(stage,token,quiet_install,*,full,qualification=False):
             for link in (menu/'insonic.lnk',menu/'insonic CLI.lnk',desktop/'insonic.lnk'):
                 if link.is_file()!=shortcuts:raise RuntimeError('recovery changed a prior shortcut integration')
         def unchanged():
-            if dll.MsiQueryProductStateW(model['old_product'])!=5 or dll.MsiQueryProductStateW(model['new_product'])!=-1 or any(m.sha(directory/name)!=sha for name,sha in expected.items()):raise RuntimeError('source preflight changed the working installation')
+            if dll.MsiQueryProductStateW(model['old_product'])!=5 or dll.MsiQueryProductStateW(model['new_product'])!=-1 or any(m.sha(directory/name)!=sha for name,sha in expected.items()):raise RuntimeError('prior installation registration or files differ')
             choices()
+            if marker.read_bytes()!=b'preserve library media settings models credentials':raise RuntimeError('upgrade recovery changed user data')
         cache_source=root/model['old_product']/'source.msi'
         if not full:
             # An actual legacy raw-MSI install has no source producer. Recreate
@@ -95,11 +100,20 @@ def exercise(stage,token,quiet_install,*,full,qualification=False):
         old_source.unlink();(stage/'ui-old-setup.exe').unlink();legacy.unlink()
         result['downloaded_old_sources_absent']=True
         if full:
+            cancelled=ui.run(stage/'ui-bad.msi',directory,'setup-cancel-before-update',operation='upgrade',selection='cli',
+                             cancel='ready',expected=1602,native_process=True,setup_process=True,
+                             before_terminal_close=lambda page:unchanged())
+            result['transactions'].append(cancelled)
+            unchanged()
             pending_observation={}
             def retain_pending(page):
                 if page in ('Cancelled','FatalError'):pending_observation.update(json.loads((root/'pending.json').read_text(encoding='utf-8')))
+            def before_recovery(page):
+                retain_pending(page)
+                if dll.MsiQueryProductStateW(model['old_product'])!=-1 or dll.MsiQueryProductStateW(model['new_product'])!=-1 or (directory/m.OWNERSHIP).exists():
+                    raise RuntimeError('replacement rolled back without reaching the clean reinstall boundary')
             for name,cancel,code in [('cancel','execution',1602),('bad',None,1603)]:
-                row=ui.run(stage/('ui-'+name+'.msi'),directory,'setup-'+name,operation='upgrade',selection='cli',cancel=cancel,expected=code,native_process=True,setup_process=True,before_terminal_close=retain_pending)
+                row=ui.run(stage/('ui-'+name+'.msi'),directory,'setup-'+name,operation='upgrade',selection='cli',cancel=cancel,expected=code,native_process=True,setup_process=True,before_terminal_close=before_recovery)
                 result['transactions'].append(row);unchanged()
                 if cancel and row.get('old_removed_before_cancel') is not True:raise RuntimeError('actual Cancel did not occur after old removal')
                 receipt=json.loads((root/'last-result.json').read_text(encoding='utf-8'))
