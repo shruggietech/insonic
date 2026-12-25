@@ -100,9 +100,14 @@ def exercise(stage,token,quiet_install,*,full,qualification=False):
         old_source.unlink();(stage/'ui-old-setup.exe').unlink();legacy.unlink()
         result['downloaded_old_sources_absent']=True
         if full:
+            def before_update_cancelled(page):
+                # The MSI still owns the terminal dialog. Read registration
+                # here and verify every prior file after Setup has returned.
+                if dll.MsiQueryProductStateW(model['old_product'])!=5 or dll.MsiQueryProductStateW(model['new_product'])!=-1:
+                    raise RuntimeError('cancellation before Update changed the product registrations')
             cancelled=ui.run(stage/'ui-bad.msi',directory,'setup-cancel-before-update',operation='upgrade',selection='cli',
                              cancel='ready',expected=1602,native_process=True,setup_process=True,
-                             before_terminal_close=lambda page:unchanged())
+                             before_terminal_close=before_update_cancelled)
             result['transactions'].append(cancelled)
             unchanged()
             pending_observation={}
