@@ -25,6 +25,7 @@ export function writeDesktopPreference(key: string, value: string) {
 }
 
 type Scope = { media_type?: string; transcript?: string; date_status?: string; from?: string; through?: string };
+export type LibraryDrill = { scope: Scope; origin: BrowseView; epoch: number; control: string };
 type Bucket = { from: string; through: string; count: number };
 type Item = { id: string; title: string; media_type: string; transcript: string; earliest?: string; latest?: string; approximate?: boolean };
 type Result = {
@@ -65,14 +66,16 @@ function itemDate(item: Item) {
     item.earliest ? 'From ' + item.earliest : 'Through ' + item.latest;
 }
 
-export function LibraryBrowse({ client, view, enabled, navigate, openRecording, refreshKey, restoreRecordingFocus }: {
-  client: Client; view: BrowseView; enabled: boolean; navigate: (view: LibraryView) => void;
+export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selection, openRecording, refreshKey, restoreRecordingFocus }: {
+  client: Client; view: BrowseView; enabled: boolean; navigate: (view: LibraryView, selection?: LibraryDrill) => void;
+  returnTo: (view: BrowseView) => void;
+  selection?: LibraryDrill;
   openRecording: (id: string) => void; refreshKey: number; restoreRecordingFocus: () => void;
 }) {
-  const [scope, setScope] = useState<Scope>({});
-  const [recordingOrigin, setRecordingOrigin] = useState<BrowseView>();
+  const { scope = {}, origin: recordingOrigin, control } = selection ?? {};
   const returnControl = useRef('');
-  const [epoch, setEpoch] = useState<number>();
+  const [unpinned, setUnpinned] = useState<LibraryDrill>();
+  const epoch = selection !== unpinned ? selection?.epoch : undefined;
   const [group, setGroup] = useState<Group>('year');
   const [anchor, setAnchor] = useState('');
   const [customFrom, setCustomFrom] = useState('');
@@ -133,17 +136,14 @@ export function LibraryBrowse({ client, view, enabled, navigate, openRecording, 
   const refresh = () => {
     serial.current++;
     cache.current = {};
-    setEpoch(undefined);
+    setUnpinned(selection);
     setReload(n => n + 1);
   };
   const drill = (filter: Scope, control: string) => {
     if (!result) return;
     delete cache.current.recordings;
-    setScope(filter);
-    setRecordingOrigin(view);
-    setEpoch(result.catalog_revision);
     returnControl.current = control;
-    navigate('recordings');
+    navigate('recordings', { scope: filter, origin: view, epoch: result.catalog_revision, control });
   };
   const more = async () => {
     if (!result?.next_id || loading) return;
@@ -183,7 +183,10 @@ export function LibraryBrowse({ client, view, enabled, navigate, openRecording, 
   return <Card heading={libraryViews.find(v => v.value === view)?.label ?? 'Library'}>
     <Actions>
       <Button variant="secondary" onClick={refresh}>Refresh library</Button>
-      {view === 'recordings' && recordingOrigin && <Button variant="secondary" onClick={() => navigate(recordingOrigin)}>Back to {recordingOrigin}</Button>}
+      {view === 'recordings' && recordingOrigin && <Button variant="secondary" onClick={() => {
+        returnControl.current = control ?? '';
+        returnTo(recordingOrigin);
+      }}>Back to {recordingOrigin}</Button>}
     </Actions>
     {loading && <p role="status">Reading the library…</p>}
     {error && <p role="alert">{error}</p>}
@@ -255,7 +258,7 @@ export function LibraryBrowse({ client, view, enabled, navigate, openRecording, 
     {view === 'recordings' && <>
       <p>Filter: {[scope.media_type && types[scope.media_type], scope.transcript && transcripts[scope.transcript],
         scope.date_status, scope.from && scope.through && scope.from + ' to ' + scope.through].filter(Boolean).join(', ') || 'All recordings'}</p>
-      {Object.keys(scope).length > 0 && <Button variant="secondary" onClick={() => { setScope({}); setEpoch(undefined); }}>Clear filters</Button>}
+      {Object.keys(scope).length > 0 && <Button variant="secondary" onClick={() => navigate('recordings')}>Clear filters</Button>}
       {result && <>
         <p>{result.items.length} of {result.total} matching recordings loaded.</p>
         {result.items.length === 0 ? <p>No recordings match. Change the filter or import a recording.</p> :

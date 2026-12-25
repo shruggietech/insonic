@@ -28,7 +28,18 @@ func applicationOptions(bridge *desktop.Bridge, startup, domReady func(context.C
 		viewMu.Lock()
 		ctx := viewContext
 		viewMu.Unlock()
-		if ctx != nil {
+		if ctx == nil {
+			return
+		}
+		switch view {
+		case "minimize":
+			wailsruntime.WindowMinimise(ctx)
+		case "maximize":
+			wailsruntime.WindowMaximise(ctx)
+		case "restore":
+			wailsruntime.WindowUnminimise(ctx)
+			wailsruntime.WindowUnmaximise(ctx)
+		default:
 			wailsruntime.EventsEmit(ctx, "library-view", view)
 		}
 	}
@@ -47,7 +58,7 @@ func applicationOptions(bridge *desktop.Bridge, startup, domReady func(context.C
 			desktop.SetPicker(bridge, func(kind string) (string, error) {
 				switch kind {
 				case "workspace":
-					return wailsruntime.OpenDirectoryDialog(ctx, wailsruntime.OpenDialogOptions{Title: "Choose workspace"})
+					return wailsruntime.OpenDirectoryDialog(ctx, wailsruntime.OpenDialogOptions{Title: "Choose library folder"})
 				case "media":
 					return wailsruntime.OpenFileDialog(ctx, wailsruntime.OpenDialogOptions{Title: "Choose audio or video"})
 				case "subtitle":
@@ -76,6 +87,25 @@ func applicationOptions(bridge *desktop.Bridge, startup, domReady func(context.C
 		AssetServer: &assetserver.Options{Assets: desktop.Assets, Middleware: middleware, Handler: desktop.PlaybackServer{Bridge: bridge}},
 		Bind:        []any{bridge},
 	}
+	desktop.SetQualificationMenu(bridge, func(label string) bool {
+		switch label {
+		case "Open Library…", "Find Passages", "Library Timeline", "Back", "Forward", "Offline Help":
+		default:
+			return false
+		}
+		for _, top := range app.Menu.Items {
+			if top.SubMenu == nil {
+				continue
+			}
+			for _, item := range top.SubMenu.Items {
+				if item.Label == label && item.Click != nil {
+					item.Click(nil)
+					return true
+				}
+			}
+		}
+		return false
+	})
 	if profile != "" {
 		app.Windows = &windows.Options{WebviewUserDataPath: profile}
 	}

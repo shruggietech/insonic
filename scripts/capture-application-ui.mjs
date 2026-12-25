@@ -248,6 +248,8 @@ export async function capture(options) {
       await page.setViewportSize({width:viewport.width,height:viewport.height});
     },milliseconds('capture_phase_seconds'));
     await checkpoint('page.connect',()=>page.goto(origin,{waitUntil:'networkidle'}),milliseconds('capture_phase_seconds'));
+    await page.getByRole('button',{name:'New Library',exact:true}).click();
+    await page.getByRole('button',{name:'Set up library',exact:true}).click();
     await page.getByLabel('Library location',{exact:true}).fill(library);
     await page.getByRole('button',{name:'Preview location and space',exact:true}).click();
     await screenshot('setup-location.png','Workspace and location (Step 1 of 5)','Figure 1. Optional setup previews an editable library location outside program files.');
@@ -264,7 +266,7 @@ export async function capture(options) {
       densityImages.push({path:name,sha256:sha(bytes),width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),landmark,caption});
     }});
     await page.setViewportSize({width:viewport.width,height:viewport.height});
-    await page.getByRole('button',{name:'Set up library',exact:true}).click();
+    await page.getByRole('button',{name:'Reopen setup',exact:true}).click();
     await page.getByRole('heading',{name:'Optional local processing (Step 3 of 5)',exact:true}).waitFor();
     if(errors.length||blocked.length)throw Error('Capture had browser errors or attempted an external request: '+errors.slice(0,8).join('; ')+' '+transportErrors.join('; ')+' '+helperStderr.slice(-1000));
     const transport=await backend('/receipt');

@@ -21,10 +21,16 @@ func (b *Bridge) Choose(kind string) (string, error) {
 	if kind != "workspace" && kind != "media" && kind != "subtitle" && kind != "output" && kind != "original-output" {
 		return "", contracts.Fail("invalid_request")
 	}
-	b.mu.RLock()
+	b.mu.Lock()
+	if kind == "workspace" && len(b.qualificationPicker) > 0 {
+		path := b.qualificationPicker[0]
+		b.qualificationPicker = b.qualificationPicker[1:]
+		b.mu.Unlock()
+		return path, nil
+	}
 	pick := b.pick
 	fixtureOutput, _ := b.qualification["original_output"].(string)
-	b.mu.RUnlock()
+	b.mu.Unlock()
 	if kind == "original-output" && fixtureOutput != "" {
 		return fixtureOutput, nil
 	}

@@ -217,13 +217,17 @@ async function unmount() {
   await act(async () => root.unmount());
 }
 function button(text) {
-  const found = [...document.querySelectorAll('button')].find(
-    (b) => b.textContent === text,
-  );
+  const matching = [...document.querySelectorAll('button')].filter(b => b.textContent === text);
+  const found = matching.find(b => !b.closest('[hidden]')) ?? matching[0];
   assert.ok(found, `Missing button ${text}`);
   return found;
 }
 async function click(text) {
+  const group = { Speakers: 'People & Terms', Terms: 'People & Terms', Pipelines: 'Settings', Models: 'Settings' }[text];
+  if (group && ![...document.querySelectorAll('button')].some(b => b.textContent === text && !b.closest('[hidden]'))) {
+    await act(async () => button(group).click());
+    await tick();
+  }
   await act(async () => button(text).click());
   await tick();
 }
@@ -700,6 +704,139 @@ test('Opening a restored copy discards the prior catalog view even when its work
     assert.equal(document.body.textContent.includes('All recordings (1)'), false);
   } finally { await unmount(); }
 });
+test('native menu routes share history with the visible shell and restore recording focus', async () => {
+  const bridge = mock();
+  let command;
+  window.runtime = { EventsOn: (event, callback) => {
+    if (event === 'library-view') command = callback;
+    return () => {};
+  } };
+  await mount(bridge);
+  const menu = async action => { await act(async () => command(action)); await tick(); };
+  try {
+    await menu('recordings');
+    const row = button('Open Committed speech');
+    row.focus();
+    await click('Open Committed speech');
+    assert.equal(document.activeElement.textContent, 'Committed speech');
+    await menu('back');
+    assert.equal(document.activeElement, row);
+    await click('Forward');
+    assert.equal(document.querySelector('[aria-label="Recording details"] h2').textContent, 'Committed speech');
+    await menu('find');
+    assert.equal(button('Find').getAttribute('aria-current'), 'page');
+    await click('Back');
+    assert.match(document.querySelector('[aria-label="Recording details"]').textContent, /Committed speech/);
+    await click('Timeline');
+    assert.equal(button('Forward').disabled, true);
+  } finally {
+    await unmount();
+    delete window.runtime;
+  }
+});
+
+test('native Edit commands keep clipboard writes and delayed paste scoped to the focused field', async () => {
+  const bridge = mock();
+  const copied = [], edited = [];
+  let command, finishPaste;
+  window.runtime = {
+    EventsOn: (event, callback) => { if (event === 'library-view') command = callback; return () => {}; },
+    ClipboardSetText: async text => { copied.push(text); return true; },
+    ClipboardGetText: () => new Promise(resolve => { finishPaste = resolve; }),
+  };
+  document.execCommand = (...args) => { edited.push(args); return true; };
+  await mount(bridge);
+  try {
+    await click('Change library');
+    await fill('Workspace path', '/audio/archive');
+    const path = field('Workspace path');
+    path.focus();
+    path.setSelectionRange(1, 6);
+    await act(async () => command('edit:copy'));
+    assert.deepEqual(copied, ['audio']);
+    await act(async () => command('edit:paste'));
+    button('Choose library folder').focus();
+    await act(async () => finishPaste('changed'));
+    assert.deepEqual(edited, []);
+  } finally {
+    await unmount();
+    delete window.runtime;
+    delete document.execCommand;
+  }
+});
+
+test('library selection keeps the previous route on rejection and fences a pending old timeline', async () => {
+  const bridge = mock();
+  const alternate = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const prior = bridge.Operate;
+  let completeOldTimeline;
+  bridge.Show = async () => ({ workspace_id: wid, result: { display_name: 'First archive', path: '/first' } });
+  bridge.Choose = async () => '';
+  bridge.Operate = request => {
+    if (request.workspace_id === alternate) {
+      return Promise.resolve({ workspace_id: alternate, result: request.operation === 'timeline.library' ?
+        emptyLibrary() : { sections: { appearance: { value: null } } } });
+    }
+    if (!completeOldTimeline && request.operation === 'timeline.library' && request.data.view === 'timeline') {
+      return new Promise(resolve => { completeOldTimeline = resolve; });
+    }
+    return prior(request);
+  };
+  bridge.SelectWorkspace = async path => {
+    if (path === '/first') return { workspace_id: wid, result: { display_name: 'First archive', path } };
+    if (path === '/alternate') return { workspace_id: alternate, result: { display_name: 'Other archive', path } };
+    return { error: { code: 'incompatible_version', message: 'Unsupported workspace version.' } };
+  };
+  await mount(bridge);
+  try {
+    await click('Timeline');
+    assert.equal(typeof completeOldTimeline, 'function');
+    await click('Change library');
+    await click('Choose library folder');
+    assert.match(document.querySelector('.active-library').textContent, /First archive/);
+    await fill('Workspace path', '/unsupported');
+    await click('Open workspace');
+    assert.match(document.querySelector('[role=alert]').textContent, /compatible version/);
+    await click('Cancel library switch');
+    assert.equal(button('Timeline').getAttribute('aria-current'), 'page');
+    await click('Change library');
+    await fill('Workspace path', '/alternate');
+    await click('Open workspace');
+    await act(async () => completeOldTimeline({ workspace_id: wid,
+      result: { ...emptyLibrary(), buckets: [{ from: '1900-01-01', through: '1900-12-31', count: 99 }] } }));
+    await tick();
+    assert.match(document.querySelector('.active-library').textContent, /Other archive/);
+    assert.match(document.querySelector('[aria-label="Library controls"]').textContent, /Your library is empty/);
+    assert.doesNotMatch(document.body.textContent, /1900 \(99\)/);
+    await click('Change library');
+    await click('First archive');
+    assert.match(document.querySelector('.active-library').textContent, /First archive/);
+    assert.equal(button('Timeline').getAttribute('aria-current'), 'page');
+  } finally { await unmount(); }
+});
+
+test('reopening a retained catalog recovers an interrupted initial list read', async () => {
+  const bridge = mock();
+  const operate = bridge.Operate;
+  let finish, loads = 0;
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation !== 'terms.list') return response;
+    response.result.items = [{ id: mid, canonical: 'Archived vocabulary', state: 'active' }];
+    if (++loads === 1) return new Promise(resolve => { finish = () => resolve(response); });
+    return response;
+  };
+  await mount(bridge);
+  try {
+    await click('Terms');
+    assert.equal(loads, 1);
+    await click('Library');
+    await act(async () => finish());
+    await click('Terms');
+    assert.equal(loads, 2);
+    assert.match(document.querySelector('[aria-label="Terms controls"] table').textContent, /Archived vocabulary/);
+  } finally { await unmount(); }
+});
 test('rendered import includes the published manifest discriminator and schema version', async () => {
   const bridge = mock();
   await mount(bridge);
@@ -1068,8 +1205,36 @@ test('rendered terminology form persists and rereads the shared contract', async
       (c) => c.operation === 'terms.show' && c.item_id === saved.item_id,
     ),
   );
-  assert.match(document.querySelector('table').textContent, /Archive term/);
+  assert.match(document.querySelector('[aria-label="Terms controls"] table').textContent, /Archive term/);
   await unmount();
+});
+test('recording playback waits for the current playback identity', async () => {
+  const bridge = mock(), operate = bridge.Operate;
+  const opened = [];
+  let finish;
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation === 'recordings.cues')
+      return new Promise(resolve => { finish = () => resolve(response); });
+    return response;
+  };
+  bridge.Playback = async (...args) => {
+    opened.push(args);
+    return { result: { url: '/media/test', mime_type: 'audio/wav' } };
+  };
+  await mount(bridge);
+  try {
+    await click('Recordings'); await click('Open Committed speech');
+    assert.equal(typeof finish, 'function');
+    assert.equal(button('Play recording audio').disabled, true);
+    await click('Play recording audio');
+    assert.deepEqual(opened, []);
+    await act(async () => finish()); await tick();
+    await click('Play recording audio');
+    assert.deepEqual(opened, [[mid, 1, 3, '5'.repeat(64)]]);
+  } finally {
+    await unmount();
+  }
 });
 test('buffered playback is paused and current evidence removed after authority replacement', async () => {
   const bridge = mock();
@@ -1414,6 +1579,7 @@ test('rendered Jobs recovery acts on the selected real work ID', async () => {
   const bridge = mock();
   await mount(bridge);
   await click('Jobs');
+  await click('Needs attention');
   await click('Retry selected job');
   assert.equal(
     bridge.calls.find((c) => c.operation === 'work.retry').item_id,
@@ -1443,6 +1609,7 @@ test('failed supplied assembly asks for current inputs rather than queuing an un
   };
   await mount(bridge);
   await click('Jobs');
+  await click('Needs attention');
   assert.match(
     document.querySelector('table').textContent,
     /Open this recording in Library, supply the intended turns/,
@@ -1460,7 +1627,7 @@ test('failed supplied assembly asks for current inputs rather than queuing an un
   assert.ok(button('Inspect job'));
   await unmount();
 });
-test('appearance save waits for deferred settings readback and uses its authoritative revision', async () => {
+test('appearance controls wait for deferred settings readback and save with its revision', async () => {
   const bridge = mock();
   await mount(bridge);
   const original = bridge.Operate;
@@ -1475,19 +1642,29 @@ test('appearance save waits for deferred settings readback and uses its authorit
   };
   await click('Settings');
   assert.equal(typeof complete, 'function');
+  const theme = field('Theme preference');
+  const motion = field('Reduce motion');
+  assert.equal(theme.disabled, true);
+  assert.equal(motion.disabled, true);
+  await act(async () => motion.closest('label').click());
+  assert.equal(motion.checked, false);
   assert.equal(button('Save appearance').disabled, true);
   await click('Save appearance');
   assert.equal(bridge.calls.some((call) => call.operation === 'settings.set'), false);
   await act(async () => complete());
   await tick();
+  assert.equal(theme.disabled, false);
+  assert.equal(motion.disabled, false);
   assert.equal(button('Save appearance').disabled, false);
   await fill('Theme preference', 'light');
+  await act(async () => motion.closest('label').click());
+  assert.equal(motion.checked, true);
   await click('Save appearance');
   const saves = bridge.calls.filter((call) => call.operation === 'settings.set');
   assert.equal(saves.length, 1);
   assert.deepEqual(saves[0].data, {
     section: 'appearance', revision: '3'.repeat(64),
-    value: { theme: 'light', reduced_motion: false },
+    value: { theme: 'light', reduced_motion: true },
   });
   await unmount();
 });
@@ -1864,7 +2041,7 @@ test('workspace-open failure remains visible after request ownership changes', a
   await click('Open workspace');
   assert.match(
     document.querySelector('[role=alert]').textContent,
-    /Workspace unavailable/,
+    /The library could not be found/,
   );
   await unmount();
 });

@@ -85,6 +85,9 @@ func (b *Bridge) NativeQualificationData() contracts.Response {
 	// Wails serializes after this method releases the lock. The top-level
 	// observation map changes during help dispatch; fixture inputs are immutable.
 	data := maps.Clone(b.qualification)
+	if data != nil && data["alternate_id"] != nil {
+		data["workspace_picker_remaining"] = len(b.qualificationPicker)
+	}
 	b.mu.RUnlock()
 	if output, ok := data["original_output"].(string); ok {
 		if original, err := os.ReadFile(output); err == nil {
@@ -93,6 +96,72 @@ func (b *Bridge) NativeQualificationData() contracts.Response {
 		}
 	}
 	return contracts.Response{Kind: "runtime-response", Version: contracts.Version, Result: data}
+}
+
+func SetQualificationMenu(b *Bridge, click func(string) bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.qualification != nil {
+		b.qualificationMenu = click
+	}
+}
+
+// QualificationMenuAction invokes the registered native callback by visible
+// label in a disposable package run. Ordinary sessions have no callback.
+func (b *Bridge) QualificationMenuAction(label string) bool {
+	b.mu.RLock()
+	click := b.qualificationMenu
+	b.mu.RUnlock()
+	return click != nil && click(label)
+}
+
+// PrepareSwitchQualification seeds one similarly named recording and exposes
+// only disposable paths to the explicitly elected desktop qualification.
+func PrepareSwitchQualification(ctx context.Context, b *Bridge, alternate *workspace.Workspace) error {
+	source, _ := b.qualification["audio_path"].(string)
+	input := library.ImportRequest{Kind: "import-manifest", Version: contracts.Version,
+		Items: []library.Item{{Source: source, Title: "Desktop qualification audio", NewEntry: true}}}
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	other := &Bridge{Workspace: alternate}
+	result := other.Operate(contracts.Request{Operation: "media.import", Data: raw})
+	if result.Error != nil {
+		return result.Error
+	}
+	queued, _ := result.Result.(map[string]any)
+	id, _ := queued["work_id"].(string)
+	if !contracts.ValidID(id) {
+		return contracts.Fail("invalid_request")
+	}
+	tick := time.NewTicker(80 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		job := other.Operate(contracts.Request{Operation: "work.show", ItemID: id})
+		if job.Error != nil {
+			return job.Error
+		}
+		value, _ := job.Result.(map[string]any)
+		switch value["state"] {
+		case "succeeded":
+			b.mu.Lock()
+			b.qualification["primary_path"] = b.Workspace.Root
+			b.qualification["primary_label"] = b.Workspace.Config.DisplayName
+			b.qualification["alternate_path"] = alternate.Root
+			b.qualification["alternate_id"] = alternate.Config.WorkspaceID
+			b.qualificationPicker = []string{"", alternate.Root}
+			b.mu.Unlock()
+			return nil
+		case "failed", "cancelled", "interrupted":
+			return contracts.Fail("operation_failed")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
 }
 
 // QualificationAnswer quotes the actual evidence passed through the normal

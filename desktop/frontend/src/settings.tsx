@@ -182,6 +182,7 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup }: Props)
       setPassphrase('');
     }
   };
+  const appearanceReady = /^[a-f0-9]{64}$/.test(settings?.sections.appearance?.revision ?? '');
   return (
     <>
       {onSetup&&<Card heading="Library setup"><p>Reopen the optional journey with accepted choices and current readiness. Existing configuration and work remain available.</p><Button onClick={onSetup}>Reopen setup</Button></Card>}
@@ -197,10 +198,11 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup }: Props)
           value={theme}
           onChange={setTheme}
           options={['system', 'light', 'dark']}
+          disabled={!appearanceReady}
         />
-        <Check label="Reduce motion" value={motion} onChange={setMotion} />
+        <Check label="Reduce motion" value={motion} onChange={setMotion} disabled={!appearanceReady} />
         <Button
-          disabled={!/^[a-f0-9]{64}$/.test(settings?.sections.appearance?.revision ?? '')}
+          disabled={!appearanceReady}
           onClick={() =>
             run(() => save('appearance', { theme, reduced_motion: motion }))
           }

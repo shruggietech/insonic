@@ -67,6 +67,16 @@ export async function runDensityMatrix(page, context, {checkpoint, image}) {
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     if (await page.getByRole('alert').count()) throw new Error('Density workflow reports an operation failure.');
   };
+  const goTo = async name => {
+    const compact = page.getByLabel('Go to view', {exact: true});
+    if (await compact.isVisible()) await compact.selectOption(name);
+    else await page.getByRole('navigation', {name: 'Workspace views'}).getByRole('button', {name, exact: true}).click();
+  };
+  const settings = () => page.getByRole('navigation', {name: 'Settings subsections'});
+  const openSettings = async subsection => {
+    if (!await settings().isVisible()) await goTo('Settings');
+    await settings().getByRole('button', {name: subsection, exact: true}).click();
+  };
   try {
     for (const width of [1200, 720]) for (const scale of [1, 1.25, 1.5, 2]) for (const text of [1, 2]) {
       const height = width === 1200 ? 800 : 600;
@@ -75,9 +85,17 @@ export async function runDensityMatrix(page, context, {checkpoint, image}) {
       await page.evaluate(value => { document.documentElement.style.fontSize = value + '%'; }, text * 100);
       for (const view of ['Setup', 'Library', 'Jobs', 'Pipelines', 'Models', 'Settings']) {
         await checkpoint('density.' + view, async () => {
-          if (view === 'Setup') await page.getByRole('button', {name: 'Set up library', exact: true}).click();
-          else if (view === 'Library') await page.getByRole('button', {name: 'Set up later', exact: true}).click();
-          else await page.getByRole('navigation', {name: 'Workspace views'}).getByRole('button', {name: view, exact: true}).click();
+          if (view === 'Setup') {
+            await openSettings('Preferences');
+            await page.getByRole('button', {name: 'Reopen setup', exact: true}).click();
+          }
+          else if (view === 'Library') {
+            await page.getByRole('button', {name: 'Set up later', exact: true}).click();
+            await goTo('Library');
+          }
+          else if (['Pipelines', 'Models', 'Settings'].includes(view)) {
+            await openSettings(view === 'Settings' ? 'Preferences' : view);
+          } else await goTo(view);
           await page.getByRole('heading', {name: view, level: 1, exact: true}).waitFor();
           await idle();
           await page.evaluate(() => { document.querySelector('.desktop-content').scrollTop=0; document.querySelector('.app-header').scrollTop=0; });

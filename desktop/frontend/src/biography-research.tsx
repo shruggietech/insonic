@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useRef, useState } from 'react';
 import { Actions, Button, Card, Check, Facts, Input, Select } from './components';
+import { useCatalogSave } from './catalog-save';
 import { Client, type Obj } from './client';
 import { uuid } from './forms';
 import type { Run } from './screens';
@@ -25,6 +26,7 @@ export function BiographyPolicy({ client, run, recordingID }: { client: Client; 
   const [stale, setStale] = useState('180');
   const [calls, setCalls] = useState('12');
   const [seconds, setSeconds] = useState('600');
+  const { saving, save } = useCatalogSave(client, run);
 
   function accept(value: Policy) {
     setPolicy(value);
@@ -36,28 +38,29 @@ export function BiographyPolicy({ client, run, recordingID }: { client: Client; 
     setSeconds(String(value.policy.max_run_ms / 1000));
   }
 
-  const save = () => run(async () => {
+  const savePolicy = () => save(async catalog => {
     if (!policy) return;
     const limits = recordingID ? {} : {
       stale_days: Number(stale), max_run_calls: Number(calls), max_run_ms: Number(seconds) * 1000,
       ...(model.trim() ? { configuration: { ...policy.policy.configuration, model: model.trim(), credential_id: credential.trim() } } : {}),
     };
-    accept(await client.call('speakers.biography-policy', recordingID || '', { expected_revision: policy.revision, mode, ...limits }));
+    const accepted = await catalog.call('speakers.biography-policy', recordingID || '', { expected_revision: policy.revision, mode, ...limits });
+    if (catalog.workspace === client.workspace) accept(accepted);
   });
 
   return <Card heading={recordingID ? 'Recording biography policy' : 'Workspace biography policy'}>
     {!policy ? <Button variant="secondary" onClick={() => run(async () => accept(await client.call('speakers.biography-policy', recordingID || '')))}>
       Read biography policy
-    </Button> : <form onSubmit={event => { event.preventDefault(); save(); }}>
-      <Select label={recordingID ? 'Recording biography mode' : 'Default biography mode'} value={mode} onChange={setMode} options={recordingID ? [inherit, ...modes] : modes} />
+    </Button> : <form onSubmit={event => { event.preventDefault(); savePolicy(); }}>
+      <Select label={recordingID ? 'Recording biography mode' : 'Default biography mode'} value={mode} onChange={setMode} options={recordingID ? [inherit, ...modes] : modes} disabled={saving} />
       {recordingID ? <p>Effective mode {modes.find(option => option.value === policy.policy.mode)?.label ?? policy.policy.mode}</p> : <>
-        <Input label="OpenAI research model" value={model} onChange={setModel} />
-        <Input label="Research credential ID" value={credential} onChange={setCredential} description="Use the ID of a saved workspace credential." required={Boolean(model.trim())} />
-        <Input type="number" label="Refresh after days" value={stale} onChange={setStale} required />
-        <Input type="number" label="Provider requests per run" value={calls} onChange={setCalls} required />
-        <Input type="number" label="Seconds per run" value={seconds} onChange={setSeconds} required />
+        <Input label="OpenAI research model" value={model} onChange={setModel} disabled={saving} />
+        <Input label="Research credential ID" value={credential} onChange={setCredential} description="Use the ID of a saved workspace credential." required={Boolean(model.trim())} disabled={saving} />
+        <Input type="number" label="Refresh after days" value={stale} onChange={setStale} required disabled={saving} />
+        <Input type="number" label="Provider requests per run" value={calls} onChange={setCalls} required disabled={saving} />
+        <Input type="number" label="Seconds per run" value={seconds} onChange={setSeconds} required disabled={saving} />
       </>}
-      <Button type="submit">Save biography policy</Button>
+      <Button type="submit" disabled={saving}>Save biography policy</Button>
     </form>}
   </Card>;
 }

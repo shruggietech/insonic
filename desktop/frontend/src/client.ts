@@ -36,12 +36,17 @@ export interface NativeBridge {
   CompleteSmoke(response: Response): Promise<void>;
   NativeQualificationData?(): Promise<Response>;
   QualificationStep?(stage: string): Promise<boolean>;
+  QualificationMenuAction?(label: string): Promise<boolean>;
   QualificationProgress?(stage: string, elapsedMilliseconds: number): Promise<boolean>;
 }
 declare global {
   interface Window {
     go: { desktop: { Bridge: NativeBridge } };
-    runtime?: { EventsOn(name: string, callback: (data?: unknown) => void): (() => void) | void };
+    runtime?: {
+      EventsOn(name: string, callback: (data?: unknown) => void): (() => void) | void;
+      ClipboardGetText?(): Promise<string>;
+      ClipboardSetText?(text: string): Promise<boolean>;
+    };
     insonicQualification?: () => Promise<void>;
   }
 }

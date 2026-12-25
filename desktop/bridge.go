@@ -41,6 +41,8 @@ type Bridge struct {
 	playbackCall          func(*workspace.Workspace, contracts.Request) contracts.Response
 	qualification         map[string]any
 	qualificationProgress *qualificationProgress
+	qualificationPicker   []string
+	qualificationMenu     func(string) bool
 	Workspace             *workspace.Workspace
 	CLIExecutable         string
 	SmokeResult           func(contracts.Response)
@@ -53,7 +55,14 @@ func (b *Bridge) CompleteSmoke(response contracts.Response) {
 	}
 }
 func (b *Bridge) Show() contracts.Response {
-	return b.Operate(contracts.Request{Operation: "workspace.show"})
+	selected := SelectedWorkspace(b)
+	response := b.Operate(contracts.Request{Operation: "workspace.show"})
+	if selected != nil && selected.Config.WorkspaceID == response.WorkspaceID {
+		if value, ok := response.Result.(map[string]any); ok {
+			value["path"] = selected.Root
+		}
+	}
+	return response
 }
 
 func operationContext(operation string) (context.Context, context.CancelFunc) {

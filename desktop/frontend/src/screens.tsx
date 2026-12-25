@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LibraryBrowse, libraryViews, readDesktopPreference, writeDesktopPreference, type BrowseView, type LibraryView } from './library-browse';
+import { LibraryBrowse, libraryViews, readDesktopPreference, writeDesktopPreference, type BrowseView, type LibraryDrill, type LibraryView } from './library-browse';
+import { jobViews, type JobView } from './desktop-routes';
 import { clockLabel, type OpenRelationships, type SourceLink } from './source-link';
 import {
   Actions,
@@ -15,6 +16,7 @@ import {
   Table,
 } from './components';
 import { appendCapture, Client, rationalSeconds, type Obj } from './client';
+import { useCatalogSave } from './catalog-save';
 import { ModelChoice } from './models';
 import { ImportProgress } from './import-progress';
 import { Originals } from './originals';
@@ -114,28 +116,37 @@ export function CatalogChoice({
     </>
   );
 }
-function useList(client: Client, operation: string, run: Run) {
+function useList(client: Client, operation: string, run: Run, active = true) {
   const [page, setPage] = useState<Obj>({ items: [] });
-  const load = async (after = '') => {
-    const page = await client.call(operation, '', {
+  const loadedWorkspace = useRef<string | undefined>(undefined);
+  const load = async (after = '', source = client) => {
+    const workspace = source.workspace;
+    const page = await source.call(operation, '', {
       limit: 25,
       ...(after ? { after_id: after } : {}),
     });
+    if (workspace !== client.workspace) return;
     setPage({
       ...page,
       items: page.items.map((item: Obj) => catalogItem(operation, item)),
     });
+    loadedWorkspace.current = workspace;
   };
   useEffect(() => {
-    run(() => load());
-  }, [client.workspace]);
+    if (active && loadedWorkspace.current !== client.workspace) run(() => load());
+  }, [client.workspace, active]);
   return { page, load };
 }
 const recordingSections = ['Overview & playback', 'Transcript', 'People', 'Metadata & originals', 'Processing history'] as const;
-export type LibraryRequest = { view: LibraryView } | { source: SourceLink };
-export function Library({ client, run, openJob, active, request, openPresets, openRelationships, returnToExplore }: Props & {
+type RecordingSection = typeof recordingSections[number];
+type DetailRequest = ({ recording: string; source?: never } | { source: SourceLink; recording?: never }) & {
+  origin?: LibraryView; drill?: LibraryDrill; section?: RecordingSection;
+};
+export type LibraryRequest = { view: LibraryView; drill?: LibraryDrill } | DetailRequest;
+export function Library({ client, run, openJob, active, request, onRoute, onReturn, openPresets, openRelationships, returnToExplore }: Props & {
   openJob?: (id: string) => void; active: boolean;
-  request?: LibraryRequest; openPresets: () => void;
+  request?: LibraryRequest; onRoute: (request: LibraryRequest) => void; onReturn: (request: LibraryRequest) => void;
+  openPresets: () => void;
   openRelationships?: OpenRelationships; returnToExplore?: () => void;
 }) {
   const preference = 'insonic.library.view.' + client.workspace;
@@ -143,6 +154,7 @@ export function Library({ client, run, openJob, active, request, openPresets, op
     libraryViews.find(v => v.value === readDesktopPreference(preference))?.value ?? 'overview');
   const [browseView, setBrowseView] = useState<BrowseView>(() =>
     view === 'timeline' || view === 'recordings' ? view : 'overview');
+  const [drill, setDrill] = useState<LibraryDrill>();
   const [detailView, setDetailView] = useState<typeof recordingSections[number]>(recordingSections[0]);
   const [refreshKey, setRefreshKey] = useState(0);
   const onImportSettled = useCallback(() => setRefreshKey(value => value + 1), []);
@@ -150,7 +162,9 @@ export function Library({ client, run, openJob, active, request, openPresets, op
   const focusReturn = useRef('');
   const restoreRecordingFocus = useCallback(() => {
     if (!focusReturn.current) return;
-    document.getElementById('open-recording-' + focusReturn.current)?.querySelector('button')?.focus();
+    const control = document.getElementById('open-recording-' + focusReturn.current)?.querySelector('button');
+    if (!control) return;
+    control.focus();
     focusReturn.current = '';
   }, []);
   const detailHeading = useRef<HTMLHeadingElement>(null);
@@ -213,6 +227,7 @@ export function Library({ client, run, openJob, active, request, openPresets, op
   const [localVoice, setLocalVoice] = useState(''),
     [person, setPerson] = useState('');
   const selected = useRef(0);
+  const [playbackReady, setPlaybackReady] = useState(false);
   const playback = usePlayback(client, () => {
     setCues(undefined);
     setMappings({ items: [] });
@@ -223,14 +238,14 @@ export function Library({ client, run, openJob, active, request, openPresets, op
     });
   });
   const entryID = entry?.id ?? entry?.media_id ?? '';
-  const navigate = (next: LibraryView) => {
+  const showBrowse = (next: LibraryView, selection?: LibraryDrill) => {
     ++selected.current;
     loadedRequest.current = request;
-    focusReturn.current = '';
     setSourceLink(undefined);
     pendingSource.current = undefined;
     setFromExplore(false);
     if (next !== 'import') setBrowseView(next);
+    setDrill(selection);
     setView(next);
     writeDesktopPreference(preference, next);
     playback.clear();
@@ -245,6 +260,7 @@ export function Library({ client, run, openJob, active, request, openPresets, op
     setRoster(undefined);
     setRosterRefs('');
     playback.clear();
+    setPlaybackReady(false);
     setPlaybackTrack('');
     setCues(undefined);
     setMetadata(undefined);
@@ -278,15 +294,20 @@ export function Library({ client, run, openJob, active, request, openPresets, op
     } catch (error) {
       if ((error as Obj).code !== 'not_found') throw error;
     }
+    if (generation === selected.current) setPlaybackReady(true);
   };
-  const openRecording = (id: string, source?: SourceLink, loaded?: () => void) => {
-    if (view !== 'detail') origin.current = view;
+  const showRecording = (detail: DetailRequest) => {
+    const { source } = detail;
+    const id = source?.mediaID ?? detail.recording!;
+    loadedRequest.current = undefined;
+    origin.current = detail.origin ?? (view === 'detail' ? origin.current : view);
+    setDrill(detail.drill);
     setDate('');
     setPrecision('date');
     setZone('');
     setFold('');
     setGap('');
-    setDetailView(recordingSections[0]);
+    setDetailView(detail.section ?? recordingSections[0]);
     setView('detail');
     setSourceLink(undefined);
     pendingSource.current = undefined;
@@ -301,27 +322,37 @@ export function Library({ client, run, openJob, active, request, openPresets, op
         pendingSource.current = source;
         setSourceLink(source);
       }
-      loaded?.();
+      loadedRequest.current = detail;
     });
   };
   useEffect(() => {
     if (!request || !active || loadedRequest.current === request) return;
     if ('view' in request) {
-      navigate(request.view);
+      if (view === 'detail' && entryID) focusReturn.current = entryID;
+      showBrowse(request.view, request.drill);
+      return;
+    }
+    const previous = loadedRequest.current;
+    if (view === 'detail' && entryID && previous && !('view' in previous) &&
+        previous.recording === request.recording && previous.source === request.source) {
+      setDetailView(request.section ?? recordingSections[0]);
+      loadedRequest.current = request;
       return;
     }
     // A detail read invalidated by navigation can be retried without
     // replaying an already-open citation each time Library comes back.
-    openRecording(request.source.mediaID, request.source, () => { loadedRequest.current = request; });
+    showRecording(request);
     return () => {
       if (loadedRequest.current !== request) ++selected.current;
     };
   }, [request, active]);
+  const navigate = (next: LibraryView, selection?: LibraryDrill) => onRoute({ view: next, drill: selection });
+  const openRecording = (recording: string) => onRoute({
+    recording, origin: view === 'detail' ? origin.current : view, drill,
+  });
   const returnFromRecording = () => {
-    selected.current++;
-    navigate(origin.current);
     if (fromExplore) returnToExplore?.();
-    else if (origin.current === 'recordings') focusReturn.current = entryID;
+    else onReturn({ view: origin.current, drill });
   };
   const refresh = async () => {
     if (entryID) await select(entryID);
@@ -387,10 +418,12 @@ export function Library({ client, run, openJob, active, request, openPresets, op
           variant={view === value || value === 'recordings' && view === 'detail' ? 'primary' : 'ghost'}
           aria-current={view === value || value === 'recordings' && view === 'detail' ? 'page' : undefined}
           onClick={() => navigate(value)}>{value === 'import' ? 'Import recordings' : label}</Button>)}
+        <Button variant="ghost" onClick={openPresets}>Import presets</Button>
       </nav>
       <div hidden={view === 'import' || view === 'detail'}>
-        <LibraryBrowse client={client} view={browseView} enabled={active && view !== 'import' && view !== 'detail'}
-          navigate={navigate} openRecording={openRecording} refreshKey={refreshKey} restoreRecordingFocus={restoreRecordingFocus} />
+        <LibraryBrowse client={client} view={browseView} enabled={active && view !== 'import' && view !== 'detail'} selection={drill}
+          navigate={navigate} returnTo={view => onReturn({ view })} openRecording={openRecording}
+          refreshKey={refreshKey} restoreRecordingFocus={restoreRecordingFocus} />
       </div>
       <div hidden={view !== 'import'}>
       <Card heading="Add audio or video">
@@ -520,7 +553,9 @@ export function Library({ client, run, openJob, active, request, openPresets, op
           <h2 ref={detailHeading} tabIndex={-1}>{entry.title ?? 'Recording details'}</h2>
           <nav className="library-browse-nav" aria-label="Recording sections">
             {recordingSections.map(section => <Button key={section} variant={section === detailView ? 'primary' : 'ghost'}
-              aria-current={section === detailView ? 'page' : undefined} onClick={() => setDetailView(section)}>{section}</Button>)}
+              aria-current={section === detailView ? 'page' : undefined} onClick={() => {
+                if (request && !('view' in request)) onRoute({ ...request, section });
+              }}>{section}</Button>)}
           </nav>
           <div hidden={detailView !== 'Overview & playback'}>
           <Card heading="Recording">
@@ -544,7 +579,7 @@ export function Library({ client, run, openJob, active, request, openPresets, op
               {(entry.facts?.streams??[]).filter((stream:Obj)=>stream.codec_type==='audio').length>1 && <Select label="Playback audio track" value={playbackTrack} onChange={track=>{playback.keepOnly(playbackIdentity(track));setPlaybackTrack(track)}} options={[
                 {value:'',label:'First audio track'},...(entry.facts?.streams??[]).filter((stream:Obj)=>stream.codec_type==='audio').map((stream:Obj)=>({value:String(stream.index),label:`Track ${stream.index}: ${stream.tags?.language??'unknown language'}, ${stream.channels??'?'} channels`}))
               ]}/>}
-              <Button onClick={() => run(() => play())}>Play recording audio</Button>
+              <Button disabled={!playbackReady} onClick={() => run(() => play())}>Play recording audio</Button>
               {openRelationships && <Button variant="secondary" onClick={() => openRelationships('media:' + entryID)}>Explore relationships</Button>}
               {entry.subtitle_publication_id && <Button variant="secondary" onClick={()=>run(async()=>{
                 await client.call('media.import','',{kind:'import-manifest',schema_version:'1.8.0',defaults:{replace_transcript:replaceTranscript,attribution:admissionAttribution,...(admissionAttribution==='diarize'?{diarization_model_id:diarizationModel}:{})},items:[{record:entryID,transcript:'<managed>'}]});await refresh();
@@ -1180,7 +1215,9 @@ export function Library({ client, run, openJob, active, request, openPresets, op
     </>
   );
 }
-export function Jobs({ client, run, initialWorkID }: Props & { initialWorkID?: string }) {
+export function Jobs({ client, run, initialWorkID, view, onView, onJob }: Props & {
+  initialWorkID?: string; view?: JobView; onView?: (view: JobView) => void; onJob?: (id: string) => void;
+}) {
   const { page, load } = useList(client, 'work.list', run);
   const [detail, setDetail] = useState<Obj>(),
     [results, setResults] = useState<Obj>();
@@ -1197,10 +1234,21 @@ export function Jobs({ client, run, initialWorkID }: Props & { initialWorkID?: s
   };
   useEffect(() => {
     if (initialWorkID) run(() => inspect(initialWorkID));
+    else { setDetail(undefined); setResults(undefined); }
     return () => { detailRequest.current++; };
   }, [initialWorkID]);
+  const jobs = page.items.filter((job: Obj) => {
+    if (!view) return true;
+    if (view === 'Active') return ['pending', 'running'].includes(job.state);
+    if (view === 'Needs attention') return ['failed', 'interrupted', 'blocked'].includes(job.state);
+    return !['pending', 'running', 'failed', 'interrupted', 'blocked'].includes(job.state);
+  });
   return (
     <Card heading="Jobs">
+      {onView && <nav className="library-browse-nav" aria-label="Job views">
+        {jobViews.map(section => <Button key={section} variant={section === view ? 'primary' : 'ghost'}
+          aria-current={section === view ? 'page' : undefined} onClick={() => onView(section)}>{section}</Button>)}
+      </nav>}
       <Actions>
         <Button variant="secondary" onClick={() => run(() => load())}>
           Refresh jobs
@@ -1210,7 +1258,7 @@ export function Jobs({ client, run, initialWorkID }: Props & { initialWorkID?: s
         caption="Durable work"
         heads={['Operation', 'State', 'Stage', 'Actions']}
       >
-        {page.items.map((job: Obj) => (
+        {jobs.map((job: Obj) => (
           <tr key={job.id}>
             <td>{job.kind}</td>
             <td>
@@ -1231,7 +1279,7 @@ export function Jobs({ client, run, initialWorkID }: Props & { initialWorkID?: s
               <Actions>
                 <Button
                   variant="ghost"
-                  onClick={() => run(() => inspect(job.id))}
+                  onClick={() => onJob ? onJob(job.id) : run(() => inspect(job.id))}
                 >
                   Inspect job
                 </Button>
@@ -1272,6 +1320,8 @@ export function Jobs({ client, run, initialWorkID }: Props & { initialWorkID?: s
           </tr>
         ))}
       </Table>
+      {view && !jobs.length && <p>No {view === 'Active' ? 'active jobs' : view === 'Needs attention' ?
+        'jobs needing attention' : 'jobs in history'} on this page.</p>}
       <Pager next={page.next_id} load={() => run(() => load(page.next_id))} />
       {detail && (
         <>
@@ -1557,9 +1607,12 @@ export function Pipelines({ client, run }: Props) {
     </>
   );
 }
-export function Speakers({ client, run, openRelationships }: Props & { openRelationships?: OpenRelationships }) {
+export function Speakers({ client, run, openRelationships, active = true }: Props & {
+  openRelationships?: OpenRelationships; active?: boolean;
+}) {
   const [selectedForResearch, setSelectedForResearch] = useState<string[]>([]);
-  const { page, load } = useList(client, 'speakers.list', run);
+  const { page, load } = useList(client, 'speakers.list', run, active);
+  const { saving, save } = useCatalogSave(client, run);
   const [current, setCurrent] = useState<Obj>(),
     [values, setValues] = useState<Obj>({
       name: '',
@@ -1574,7 +1627,12 @@ export function Speakers({ client, run, openRelationships }: Props & { openRelat
   useEffect(() => {
     const url = evidence?.playback?.url;
     if (!url) return;
-    let active = true,
+    if (!active) {
+      sourceAudio.current?.pause();
+      setEvidence(undefined);
+      return;
+    }
+    let observing = true,
       checking = false;
     const generation = client.generation;
     const timer = setInterval(async () => {
@@ -1582,10 +1640,10 @@ export function Speakers({ client, run, openRelationships }: Props & { openRelat
       checking = true;
       try {
         const response = await client.bridge.VerifyPlayback(url);
-        if (!active || generation !== client.generation) return;
+        if (!observing || generation !== client.generation) return;
         if (response.error) throw new Error(response.error.message);
       } catch {
-        if (!active || generation !== client.generation) return;
+        if (!observing || generation !== client.generation) return;
         sourceAudio.current?.pause();
         setEvidence(undefined);
         run(async () => {
@@ -1598,18 +1656,16 @@ export function Speakers({ client, run, openRelationships }: Props & { openRelat
       }
     }, 5000);
     return () => {
-      active = false;
+      observing = false;
       clearInterval(timer);
       void client.bridge.ClosePlayback(url).catch(() => {});
     };
-  }, [evidence?.playback?.url]);
+  }, [evidence?.playback?.url, active]);
   const update = (key: string, value: string) =>
     setValues((v) => ({ ...v, [key]: value }));
-  const select = async (id: string) => {
-    client.invalidate();
-    const s = await client.call('speakers.show', id);
+  const applySpeaker = (s: Obj, draft?: Obj) => {
     setCurrent(s);
-    setValues({
+    setValues(previous => draft && previous !== draft ? previous : {
       name: s.speaker.name,
       state: s.speaker.state,
       aliases: s.aliases.map((a: Obj) => a.text).join('\n'),
@@ -1618,11 +1674,16 @@ export function Speakers({ client, run, openRelationships }: Props & { openRelat
     });
     setEvidence(undefined);
   };
+  const select = async (id: string) => {
+    client.invalidate();
+    applySpeaker(await client.call('speakers.show', id));
+  };
   return (
     <>
       <Card heading="Speakers">
         <Button
           variant="secondary"
+          disabled={saving}
           onClick={() => {
             setCurrent(undefined);
             setValues({
@@ -1647,7 +1708,7 @@ export function Speakers({ client, run, openRelationships }: Props & { openRelat
               <td>{s.state}</td>
               <td>{s.revision}</td>
               <td>
-                <Button variant="ghost" onClick={() => run(() => select(s.id))}>
+                <Button variant="ghost" disabled={saving} onClick={() => run(() => select(s.id))}>
                   Edit {s.name}
                 </Button>
                 {openRelationships && <Button variant="secondary" onClick={() => openRelationships('speaker:' + s.id)}>Explore relationships</Button>}
@@ -1666,11 +1727,14 @@ export function Speakers({ client, run, openRelationships }: Props & { openRelat
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            run(async () => {
+            save(async catalog => {
               const payload = speakerPayload(values, current);
-              await client.call('speakers.set', payload.speaker.id, payload);
-              await select(payload.speaker.id);
-              await load();
+              await catalog.call('speakers.set', payload.speaker.id, payload);
+              if (catalog.workspace !== client.workspace) return;
+              const saved = await catalog.call('speakers.show', payload.speaker.id);
+              if (catalog.workspace !== client.workspace) return;
+              applySpeaker(saved, values);
+              await load('', catalog);
             });
           }}
         >
@@ -1702,7 +1766,7 @@ export function Speakers({ client, run, openRelationships }: Props & { openRelat
             value={values.scope}
             onChange={(v) => update('scope', v)}
           />
-          <Button type="submit">Save speaker and aliases</Button>
+          <Button type="submit" disabled={saving}>Save speaker and aliases</Button>
         </form>
         {current && (
           <>
@@ -1849,8 +1913,11 @@ export function Speakers({ client, run, openRelationships }: Props & { openRelat
     </>
   );
 }
-export function Terms({ client, run, openRelationships }: Props & { openRelationships?: OpenRelationships }) {
-  const { page, load } = useList(client, 'terms.list', run);
+export function Terms({ client, run, openRelationships, active = true }: Props & {
+  openRelationships?: OpenRelationships; active?: boolean;
+}) {
+  const { page, load } = useList(client, 'terms.list', run, active);
+  const { saving, save } = useCatalogSave(client, run);
   const [current, setCurrent] = useState<Obj>(),
     [values, setValues] = useState<Obj>({
       canonical: '',
@@ -1864,21 +1931,24 @@ export function Terms({ client, run, openRelationships }: Props & { openRelation
   const [pipeline, setPipeline] = useState('');
   const update = (key: string, value: string) =>
     setValues((v) => ({ ...v, [key]: value }));
-  const select = async (id: string) => {
-    client.invalidate();
-    const t = await client.call('terms.show', id);
+  const applyTerm = (t: Obj, draft?: Obj) => {
     setCurrent(t);
-    setValues({
+    setValues(previous => draft && previous !== draft ? previous : {
       ...t,
       variants: t.variants.join('\n'),
       speaker_id: t.speaker_id ?? '',
     });
+  };
+  const select = async (id: string) => {
+    client.invalidate();
+    applyTerm(await client.call('terms.show', id));
   };
   return (
     <>
       <Card heading="Terms">
         <Button
           variant="secondary"
+          disabled={saving}
           onClick={() => {
             setCurrent(undefined);
             setValues({
@@ -1903,7 +1973,7 @@ export function Terms({ client, run, openRelationships }: Props & { openRelation
               <td>{t.language || 'Any'}</td>
               <td>{t.state}</td>
               <td>
-                <Button variant="ghost" onClick={() => run(() => select(t.id))}>
+                <Button variant="ghost" disabled={saving} onClick={() => run(() => select(t.id))}>
                   Edit {t.canonical}
                 </Button>
                 {openRelationships && <Button variant="secondary" onClick={() => openRelationships('term:' + t.id)}>Explore relationships</Button>}
@@ -1917,11 +1987,14 @@ export function Terms({ client, run, openRelationships }: Props & { openRelation
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            run(async () => {
+            save(async catalog => {
               const payload = termPayload(values, current);
-              await client.call('terms.set', payload.term.id, payload);
-              await select(payload.term.id);
-              await load();
+              await catalog.call('terms.set', payload.term.id, payload);
+              if (catalog.workspace !== client.workspace) return;
+              const saved = await catalog.call('terms.show', payload.term.id);
+              if (catalog.workspace !== client.workspace) return;
+              applyTerm(saved, values);
+              await load('', catalog);
             });
           }}
         >
@@ -1954,6 +2027,7 @@ export function Terms({ client, run, openRelationships }: Props & { openRelation
             onChange={(value) => update('speaker_id', value)}
             client={client}
             run={run}
+            enabled={active}
           />
           <Input
             label="Term speaker ID"
@@ -1966,7 +2040,7 @@ export function Terms({ client, run, openRelationships }: Props & { openRelation
             onChange={(v) => update('state', v)}
             options={states}
           />
-          <Button type="submit">Save term</Button>
+          <Button type="submit" disabled={saving}>Save term</Button>
         </form>
       </Card>
       <Card heading="Recognition context preview">
@@ -1977,6 +2051,7 @@ export function Terms({ client, run, openRelationships }: Props & { openRelation
           onChange={setPipeline}
           client={client}
           run={run}
+          enabled={active}
           empty="Local recognition default context"
         />
         <Input

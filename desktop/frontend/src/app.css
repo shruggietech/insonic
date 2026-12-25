@@ -53,6 +53,86 @@ nav,
 .app-header span {
   color: var(--bb-text-muted);
 }
+.desktop-shell {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+.desktop-shell [hidden] {
+  display: none !important;
+}
+.desktop-shell > .desktop-content {
+  grid-column: 2;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+.desktop-shell:not(:has(.desktop-view-rail)) > .desktop-content {
+  grid-column: 1 / -1;
+}
+.desktop-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.desktop-toolbar .active-library {
+  min-inline-size: 0;
+  flex: 1 1 auto;
+}
+.desktop-toolbar .active-library span {
+  overflow-wrap: anywhere;
+}
+.desktop-view-rail {
+  display: grid;
+  align-content: start;
+  align-self: start;
+  justify-items: stretch;
+  max-block-size: 100%;
+  overflow: auto;
+  padding: var(--in-space-3);
+  border-inline-end: 1px solid var(--bb-border-subtle);
+}
+.desktop-toolbar .compact-navigation {
+  display: none;
+}
+.recent-libraries {
+  display: grid;
+  gap: var(--in-space-2);
+  padding-inline-start: var(--in-space-3);
+}
+.recent-libraries li > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 55rem) {
+  .desktop-toolbar .compact-navigation {
+    display: block;
+  }
+  .desktop-shell {
+    display: block;
+  }
+  .desktop-shell > .desktop-view-rail {
+    display: none;
+  }
+  .desktop-toolbar:has(.active-library) > strong {
+    display: none;
+  }
+  .desktop-toolbar .active-library {
+    flex-basis: 100%;
+    flex-wrap: nowrap;
+  }
+  .desktop-toolbar .active-library span {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .desktop-toolbar .active-library button {
+    flex-shrink: 0;
+  }
+}
 section,
 form,
 fieldset,

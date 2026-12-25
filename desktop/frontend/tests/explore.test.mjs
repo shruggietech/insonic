@@ -10,8 +10,13 @@ const {act,createElement}=await import('react'),{createRoot}=await import('react
 const wid='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',mid='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',qid='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 let root;
 const tick=async()=>{for(let i=0;i<4;i++)await act(()=>new Promise(r=>setTimeout(r,0)))};
-function button(text){const b=[...document.querySelectorAll('button')].find(b=>b.textContent===text);assert.ok(b,'Missing '+text);return b}
-async function click(text){await act(async()=>button(text).click());await tick()}
+function button(text){const b=[...document.querySelectorAll('button')].find(b=>b.textContent===text&&!b.closest('[hidden]'));assert.ok(b,'Missing '+text);return b}
+async function click(text){
+ if(text==='Speakers'&&!document.querySelector('[aria-label="People & Terms subsections"]')){
+  await act(async()=>button('People & Terms').click());await tick();
+ }
+ await act(async()=>button(text).click());await tick();
+}
 async function fill(label,value){const l=[...document.querySelectorAll('label')].find(l=>l.textContent===label);assert.ok(l,'Missing '+label);const f=document.getElementById(l.htmlFor);await act(async()=>{const proto=f.tagName==='SELECT'?HTMLSelectElement.prototype:f.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(f,value);f.dispatchEvent(new Event('input',{bubbles:true}));f.dispatchEvent(new Event('change',{bubbles:true}))});await tick()}
 const row={id:'cue:'+mid,kind:'cue',label:'Source statement',text:'Source statement',media_id:mid,media_revision:4,recording_revision:9,document_digest:'5'.repeat(64),source_start_us:'2000000',source_end_us:'3000000',seek_seconds:2,local_speaker_ids:[mid],speaker_ids:[]};
 function mock(){
@@ -38,7 +43,7 @@ function mock(){
   VerifyPlayback:async()=>({result:{valid:true}}),Credential:async()=>({}),CompleteSmoke:async()=>{}
  };return bridge;
 }
-async function mount(b){document.body.innerHTML='<div id="root"></div>';root=createRoot(document.getElementById('root'));await act(async()=>root.render(createElement(App,{bridge:b})));await tick();await click('Explore')}
+async function mount(b){window.localStorage.clear();document.body.innerHTML='<div id="root"></div>';root=createRoot(document.getElementById('root'));await act(async()=>root.render(createElement(App,{bridge:b})));await tick();await click('Explore')}
 async function unmount(){await act(async()=>root.unmount())}
 test('Find searches by phrase and known speaker and plays the accepted source time', async()=>{
  const b=mock(), operate=b.Operate;
@@ -121,6 +126,7 @@ test('Find passes selected current cues across searches to Ask and can clear the
     await fill('Workspace path','C:/fixture/restored');
     await click('Open workspace');
     await click('Explore');
+    await click('Find');
     assert.equal(document.querySelector('[aria-label="Find"] input').value,'');
     await click('Ask');
     assert.equal(document.querySelector('[aria-label="Ask"] textarea').value,'');
@@ -249,6 +255,54 @@ test('Relationships expands and inspects a late citation, then restores list sta
  } finally {await unmount();}
 });
 
+test('Back recovers the previous recording after a different citation partially loads', async () => {
+ const b=mock(),operate=b.Operate,first='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+ const speaker='speaker:'+qid,cue='cue:'+mid+':'+row.document_digest+':later';
+ const citation={media_id:mid,media_revision:4,recording_revision:9,document_digest:row.document_digest,
+  source_digest:'4'.repeat(64),cue_id:'later',quote:'Later passage',start_us:'18950000',end_us:'20000000'};
+ let holdNext=false,finishSecond;
+ b.Operate=async request=>{
+  const response=await operate(request);
+  const current=value=>({...response,result:value});
+  if(request.operation==='timeline.library'&&request.data?.view==='recordings')
+   return current({...emptyLibrary(),total:1,items:[{id:first,title:'First recording',media_type:'audio',transcript:'ready'}]});
+  if(request.operation==='speakers.list')return current({items:[{speaker:{id:qid,name:'Alex'}}]});
+  if(request.operation==='graph.neighborhood')return current({
+   root:{id:speaker,kind:'speaker',label:'Alex'},nodes:[{id:cue,kind:'cue',label:'Later passage'}],
+   adapter:'ladybugdb',graph_state:'current',basis:'basis',
+   edges:[{id:'edge-one',kind:'mentions-term',from:cue,to:speaker,citation}],
+  });
+  if(request.operation==='media.show'){
+   if(request.item_id===mid)holdNext=true;
+   return current({id:request.item_id,title:request.item_id===first?'First recording':'Cited recording',
+    class:'audio',revision:4,digest:citation.source_digest});
+  }
+  if(request.operation==='pipelines.list'&&holdNext){
+   holdNext=false;
+   return new Promise(resolve=>{finishSecond=()=>resolve(response)});
+  }
+  if(request.operation==='recordings.cues')return current({revision:9,document_digest:row.document_digest,cues:[]});
+  return response;
+ };
+ await mount(b);
+ try {
+  await click('Relationships');
+  await fill('Start with','speaker');await fill('Speaker',qid);
+  await click('Show connections');await click('List view');await click('Inspect connection');
+  await click('Library');await click('Recordings');await click('Open First recording');
+  await click('Explore');
+  await click('Play cited source');
+  const title=()=>document.querySelector('[aria-label="Recording details"] h2')?.textContent;
+  assert.equal(title(),'Cited recording');
+  assert.equal(typeof finishSecond,'function');
+  await click('Back');await click('Back');
+  await act(async()=>finishSecond());
+  await tick();
+  assert.equal(document.querySelector('h1').textContent,'Library');
+  assert.equal(title(),'First recording');
+ } finally {await unmount()}
+});
+
 test('a contextual Relationships seed resumes after navigating away during its first read', async () => {
  const b=mock(), operate=b.Operate;
  const seed='speaker:'+qid;
@@ -276,6 +330,131 @@ test('a contextual Relationships seed resumes after navigating away during its f
   assert.match(document.querySelector('[aria-label="Relationships"]').textContent,/Alex.*No connections/s);
   assert.ok(b.calls.filter(call=>call.operation==='graph.neighborhood').every(call=>call.data.node===seed));
  } finally {await unmount();}
+});
+
+test('Terms refreshes its pipeline choices after leaving during the first read', async () => {
+  const b = mock(), operate = b.Operate;
+  let finish, reads = 0;
+  b.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation !== 'pipelines.list') return response;
+    if (++reads === 1) return new Promise(resolve => { finish = () => resolve(response); });
+    return { ...response, result: { items: [{ id: qid, name: 'Saved recognition pipeline' }] } };
+  };
+  await mount(b);
+  try {
+    await click('People & Terms');
+    await click('Terms');
+    await fill('Canonical term', 'Unsubmitted vocabulary');
+    assert.equal(typeof finish, 'function');
+    await click('Library');
+    await act(async () => finish());
+    await click('Back');
+    assert.equal(reads, 2);
+    const field = label => [...document.querySelectorAll('label')].find(node => node.textContent === label)?.control;
+    assert.match(field('Preview pipeline').textContent, /Saved recognition pipeline/);
+    assert.equal(field('Canonical term').value, 'Unsubmitted vocabulary');
+  } finally {
+    await unmount();
+  }
+});
+
+for (const { catalog, view, noun, field, submit, initialRevision } of [
+  { catalog: 'terms', view: 'Terms', noun: 'term', field: 'Canonical term', submit: 'Save term', initialRevision: 0 },
+  { catalog: 'speakers', view: 'Speakers', noun: 'speaker', field: 'Speaker name', submit: 'Save speaker and aliases', initialRevision: 3 },
+]) {
+  test(`${view} reconciles a save after leaving and returning while it is pending`, async () => {
+    const b = mock(), operate = b.Operate;
+    let item = initialRevision ? { speaker: { id: qid, name: 'Original', state: 'active', revision: initialRevision }, aliases: [] } : undefined;
+    let finish, acceptedID;
+    const revisions = [];
+    b.Operate = async request => {
+      const response = await operate(request);
+      if (request.operation === catalog + '.list')
+        return { ...response, result: { items: item ? [item] : [] } };
+      if (request.operation === catalog + '.show')
+        return { ...response, result: item };
+      if (request.operation === catalog + '.set') {
+        revisions.push(request.data.expected_revision);
+        const revision = request.data.expected_revision + 1;
+        item = catalog === 'terms'
+          ? { ...request.data.term, revision }
+          : { speaker: { ...request.data.speaker, revision }, aliases: request.data.aliases };
+        if (revisions.length === 1) {
+          acceptedID = request.item_id;
+          return new Promise(resolve => { finish = () => resolve({ ...response, result: item }); });
+        }
+        assert.equal(request.item_id, acceptedID);
+        return { ...response, result: item };
+      }
+      return response;
+    };
+    await mount(b);
+    try {
+      await click('People & Terms');
+      if (view === 'Terms') await click('Terms');
+      if (initialRevision) await click('Edit Original');
+      await fill(field, 'Accepted update');
+      await click(submit);
+      assert.equal(typeof finish, 'function');
+      await click('Library');
+      await click('Back');
+      assert.equal(button(submit).disabled, true);
+      await fill(field, 'Next draft');
+      await act(async () => finish());
+      await tick();
+      assert.ok(button('Edit Accepted update'));
+      assert.ok([...document.querySelectorAll('h2')].some(heading => heading.textContent === 'Edit ' + noun));
+      await click(submit);
+      assert.deepEqual(revisions, [initialRevision, initialRevision + 1]);
+      assert.ok(button('Edit Next draft'));
+    } finally {
+      await unmount();
+    }
+  });
+}
+
+test('a biography policy save reconciles its accepted revision after leaving Speakers', async () => {
+  const b = mock(), operate = b.Operate;
+  let policy = {
+    revision: 2, selected_mode: 'off',
+    policy: {mode: 'off', stale_days: 180, max_run_calls: 12, max_run_ms: 600000},
+  };
+  let finish;
+  const revisions = [];
+  b.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation !== 'speakers.biography-policy') return response;
+    if (request.data) {
+      const { expected_revision, mode } = request.data;
+      assert.equal(expected_revision, policy.revision);
+      revisions.push(expected_revision);
+      policy = {revision: expected_revision + 1, selected_mode: mode, policy: {...policy.policy, mode}};
+      if (revisions.length === 1)
+        return new Promise(resolve => { finish = () => resolve({...response, result: policy}); });
+    }
+    return {...response, result: policy};
+  };
+  await mount(b);
+  try {
+    await click('People & Terms');
+    await click('Read biography policy');
+    await fill('Default biography mode', 'saved-only');
+    await click('Save biography policy');
+    assert.equal(typeof finish, 'function');
+    await click('Library');
+    await click('Back');
+    assert.equal(button('Save biography policy').disabled, true);
+    await act(async () => finish());
+    await tick();
+    assert.equal(button('Save biography policy').disabled, false);
+    await fill('Default biography mode', 'off');
+    await click('Save biography policy');
+    assert.deepEqual(revisions, [2, 3]);
+    assert.equal(policy.selected_mode, 'off');
+  } finally {
+    await unmount();
+  }
 });
 
 test('Explore graph and accessible table share nodes, save immutable definitions and separate layout with CAS',async()=>{

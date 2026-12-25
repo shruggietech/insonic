@@ -62,11 +62,40 @@ function fixture(selected = false) {
         result = { revision: 0, configuration: null }; return { workspace_id: wid, result }; };
     return b;
 }
-function button(name) { const b = [...document.querySelectorAll('button')].find(x => x.textContent === name); assert.ok(b, name); return b; }
+function button(name) { const b = [...document.querySelectorAll('button')].find(x => x.textContent === name && !x.closest('[hidden]') && (name !== 'Back' || !x.closest('header'))); assert.ok(b, name); return b; }
 function field(name) { const l = [...document.querySelectorAll('label')].find(x => x.textContent === name); assert.ok(l, name); return document.getElementById(l.htmlFor); }
-async function click(name) { await act(async () => button(name).click()); }
+async function click(name) {
+    if (name === 'Set up library' && !document.querySelector('[aria-label="Library chooser"]')) {
+        await act(async () => button('Settings').click());
+        name = 'Reopen setup';
+    }
+    await act(async () => button(name).click());
+}
 async function fill(name, value) { const c = field(name); await act(async () => { Object.getOwnPropertyDescriptor(c.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype, 'value').set.call(c, value); c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); }); }
-async function mount(b) { window.localStorage.clear(); const root = createRoot(document.getElementById('root')); await act(async () => root.render(createElement(App, { bridge: b }))); return () => act(async () => root.unmount()); }
+async function mount(b) {
+    window.localStorage.clear();
+    const root = createRoot(document.getElementById('root'));
+    await act(async () => root.render(createElement(App, { bridge: b })));
+    if (document.querySelector('[aria-label="Library chooser"]')) {
+        await click('New Library');
+        await click('Set up library');
+    }
+    return () => act(async () => root.unmount());
+}
+test('starting guided creation leaves the currently open library and its setup intact', async () => {
+    const b = fixture(true), close = await mount(b);
+    try {
+        await click('Change library');
+        await click('New Library');
+        await click('Set up library');
+        assert.ok(field('Library location'));
+        assert.equal(b.calls.some(call => call.operation === 'setup.show'), false);
+        await fill('Library location', 'C:/Users/fixture/Another archive');
+        await click('Set up later');
+        assert.match(document.querySelector('.active-library').textContent, /Voice archive/);
+        assert.equal(b.calls.some(call => call.operation === 'setup.save'), false);
+    } finally { await close(); }
+});
 test('fresh optional setup saves location without provisioning then reuses backends and reaches import', async () => { const b = fixture(), close = await mount(b); try {
     assert.match(document.body.textContent, /Step 1 of 5/);
     assert.equal(document.activeElement.textContent, 'Workspace and location (Step 1 of 5)');

@@ -95,7 +95,7 @@ func run() (exitCode int) {
 		// returned, including runtime cancellation and fixture removal.
 		defer func() {
 			if exitCode == 0 && smokePassed.Load() {
-				json.NewEncoder(os.Stdout).Encode(map[string]any{"schema_version": contracts.Version, "native_webview": "passed", "frontend_bridge_ipc": "passed", "desktop_journeys": "passed", "ui_model_references": "passed", "audio_video_playback": "passed", "model_execution": "not-run", "ui_compact_density": "passed", "ui_daily_find": "passed", "ui_daily_answer": "passed", "ui_daily_originals": "passed", "ui_daily_import_outcome": "passed", "ui_visual_library": "passed", "ui_relationships": "passed", "answer_synthesis": "deterministic-fixture"})
+				json.NewEncoder(os.Stdout).Encode(map[string]any{"schema_version": contracts.Version, "native_webview": "passed", "frontend_bridge_ipc": "passed", "desktop_journeys": "passed", "ui_model_references": "passed", "audio_video_playback": "passed", "model_execution": "not-run", "ui_compact_density": "passed", "ui_daily_find": "passed", "ui_daily_answer": "passed", "ui_daily_originals": "passed", "ui_daily_import_outcome": "passed", "ui_visual_library": "passed", "ui_relationships": "passed", "ui_library_switching": "passed", "answer_synthesis": "deterministic-fixture"})
 			}
 		}()
 	}
@@ -173,6 +173,30 @@ func run() (exitCode int) {
 			}
 			fmt.Fprintln(os.Stderr, "Desktop qualification cleanup: runtime complete")
 		}()
+		alternate, err := workspace.Init(filepath.Join(directory, "alternate"), "Qualification switch target")
+		if err != nil || desktop.ConfigureQualificationTools(alternate) != nil {
+			fmt.Fprintln(os.Stderr, "Desktop alternate library setup failed.")
+			return 1
+		}
+		stopAlternate, alternateDone, err := startWebviewFixture(alternate)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Desktop alternate library runtime unavailable:", err)
+			return 1
+		}
+		defer func() {
+			stopAlternate()
+			if err := <-alternateDone; err != nil {
+				fmt.Fprintln(os.Stderr, "Desktop alternate library cleanup failed.")
+				exitCode = 1
+			}
+		}()
+		switchCtx, finishSwitch := context.WithTimeout(context.Background(), qualificationtiming.Duration("admission_seconds"))
+		err = desktop.PrepareSwitchQualification(switchCtx, bridge, alternate)
+		finishSwitch()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Desktop alternate library fixture failed:", err)
+			return 1
+		}
 		startup = func(ctx context.Context) {
 			smokeContext = ctx
 			go func() {
@@ -197,7 +221,7 @@ func run() (exitCode int) {
 			for _, name := range []string{"ui_library_import", "ui_metadata_date", "ui_current_assembly", "ui_audio_playback", "ui_video_source_audio_playback", "ui_cue_seek", "ui_terms", "ui_speakers", "ui_pipelines", "ui_jobs", "ui_settings", "ui_model_references", "ui_keyboard_help", "ui_offline_help_activation", "ui_explore_calendar", "ui_explore_query", "ui_explore_graph", "ui_query_assistance", "ui_compact_density"} {
 				passed = passed && result[name] == "passed"
 			}
-			for _, name := range []string{"ui_daily_find", "ui_daily_answer", "ui_daily_originals", "ui_daily_import_outcome", "ui_visual_library", "ui_relationships"} {
+			for _, name := range []string{"ui_daily_find", "ui_daily_answer", "ui_daily_originals", "ui_daily_import_outcome", "ui_visual_library", "ui_relationships", "ui_library_switching"} {
 				passed = passed && result[name] == "passed"
 			}
 			smokePassed.Store(passed && !smokeTimedOut.Load())

@@ -20,7 +20,14 @@ Use the capability matrix to find the controls available in each client. Desktop
 
 CLI groups include `setup`, `workspace`, `media`, `import-presets`, `transcript`, `recordings`, `pipelines`, `work`, `jobs`, `speakers`, `terms`, `search`, `query`, `answers`, `export`, `models`, `workers`, `processing`, `settings` and `doctor`. Human output is concise; `--json` provides versioned machine-readable records, diagnostics go to stderr, and exit statuses distinguish failure and partial completion. Noninteractive invocations never prompt. Secret entry uses a protected input channel, not command-line values.
 
-The desktop exposes Library, Import presets, Jobs, Pipelines, Speakers, Terms, Models, Explore and Settings screens. The native bridge uses the same workspace/runtime requests and protected credential channel as the CLI. Library details support captured metadata, date corrections, reference relocation, explicit audio replacement and transcript policies, initial/current declared rosters, current recording assembly/processing, inspection, rerun, native export and known-speaker mappings. See [subtitles](subtitles.md), [pipelines](pipelines.md), [credential commands](secrets.md), [downloaded models](models.md) and [import](ingestion.md) for shared validation and executable operations.
+The desktop groups work into **Library**, **Explore**, **People & Terms**, and
+**Jobs**, with **Settings** and **Offline help** in the shell. Library contains
+Overview, Timeline, Recordings, Import, and Import presets. Explore contains
+Find, Relationships, Ask, and Saved Queries. People & Terms contains Speakers
+and Terms. Jobs separates Active, Needs attention, and History. Settings
+provides Preferences, Pipelines, Models, and a route back into setup. The
+native bridge uses the same workspace requests and protected credential
+channel as the CLI.
 
 ## Browse your library
 
@@ -84,13 +91,23 @@ Repeated daylight-saving wall times accept an explicit offset or `--dst-fold ear
 
 ## First-run experience
 
-1. Open optional Setup and preview the editable library location, or open an existing library. An existing identity and accepted routes are preserved.
+1. Choose **Open Existing Library** and select its folder, or choose **New
+   Library**. The new-library panel also opens optional setup, which previews
+   the editable location and provides backend choices. Opening an existing
+   library reuses its identity, profiles, and credentials.
 2. For a fresh library, choose local defaults or complete backend fields and preflight before provisioning. Filesystem/SQLite/LadybugDB need no account or API key.
 3. Elect processing only when wanted. Use shared managed local setup or inspect an existing environment, prepare exact selected models and save a pipeline. Preview requirements before accepting work; Jobs retains preparation progress.
 4. Discover connected-service metadata and explicitly elect a route when wanted. Protected credential entry generates opaque references; discovery alone changes no routing.
 5. Open normal Import controls, inspect captured metadata and known recording dates, then follow admission and elected processing separately in Jobs. Save reusable destination/date/pipeline choices in Import presets.
 
 Each optional stage has Skip, and Set up later leaves ordinary Library and commands available. Back and later reopening retain saved progress. Closing setup or skipping processing does not cancel accepted downloads or undo configuration; use the selected work's explicit cancellation/retry controls. Stage completion is checked against current observations, so changed settings can require attention without blocking unrelated work.
+
+The desktop remembers recent folders and the last valid subsection in each
+library on this machine. The first visit opens **Library → Overview**, where
+an empty library offers Import. Use **Change library** to switch. Cancelling
+or choosing an inaccessible folder leaves the current library open. A missing
+folder can be located again, and an incompatible library needs a matching
+Insonic version. **Back** and **Forward** navigate within the current library.
 
 [First-run setup](setup.md) documents shared CLI inputs, revision conflicts, replay reconciliation and offline paths. [Local processing setup](processing-setup.md) documents hardware observations, managed worker/model prerequisites and task-specific readiness. A configuration declaration or stored credential reference alone does not establish successful authentication or usable inference.
 
@@ -125,11 +142,27 @@ Use the CLI for [backup and recovery](storage.md#portable-backup-commands).
 
 ## Desktop surfaces
 
-The Library accepts audio and video inputs and retains canonical audio with import/indexing state. Media details contain playback, captured metadata, date provenance, transcript tracks, speaker intervals, related derivatives and processing history. Raw metadata remains inspectable beside normalized facts. Jobs show current stage, elapsed time and the next useful action on failure. Speakers and Terms expose the catalogs without requiring schema knowledge; speaker details include source-linked audio corpora and revisions. Explore contains passage search, grounded answers, the calendar/media timeline and saved graph queries. Settings shows current workspace profiles, provides complete backend plan/preflight/fresh-provisioning controls, and edits appearance, tool overrides and model references. Import presets and Pipelines have separate management screens. Profile migration remains an advanced CLI operation.
+The recording inspector contains playback, transcript tracks, speaker
+intervals, captured metadata, originals, and processing history. Raw
+metadata remains inspectable beside normalized facts. Speaker details
+include source-linked audio corpora and revisions. Settings shows workspace
+profiles, backend plan, preflight, and provisioning controls, and settings
+for appearance, tools, credentials, and model references. Profile migration
+uses the advanced CLI operation.
 
 AI query assistance shows proposed read-only queries by default. An explicit `mode: "auto-run"` request or saved auto-run preference can execute suggestions after parsing, read-only validation and configured limits. This preference avoids repeated confirmation while retaining direct queries when assistance is disabled. Invalid or unsupported suggestions report their error without execution.
 
-The native File menu contains Exit. On Windows, Alt+F opens File and X chooses Exit; Alt+F4 and the window close control retain their ordinary behavior. Exit also works before selecting a library. Closing the desktop releases its playback tickets, materialization handles and loopback playback listener. The shared runtime owns accepted work independently of the window.
+Use **File** to create, open, or switch to a recent library, import, open
+Settings, or exit. **Ctrl+O** opens the folder picker. **Edit** acts on the
+focused control. **View** provides navigation, including Back, Forward,
+Library Overview, Timeline, Relationships, and Find Passages. **Window**
+provides minimize, maximize, and restore. **Help** provides offline
+documentation (**F1**) and About, even before opening a library.
+
+On Windows, Alt+F opens File and X chooses Exit. Alt+F4 and the window close
+control retain their ordinary behavior. Closing the desktop releases its
+playback tickets, materialization handles, and loopback playback listener.
+The shared runtime owns accepted work independently of the window.
 
 Progress distinguishes decoding, model download, inference, subtitle publication and graph indexing. Closing the window does not silently cancel durable jobs. Users can keep work running, cancel selected jobs and retry interrupted durable operations. Runtime restarts show interrupted attempts explicitly and offer resumable work.
 
@@ -145,7 +178,9 @@ Unsupported media and nonzero source clocks receive a bounded temporary WAV or M
 
 Desktop forms use compact spacing and content-sized actions. Checkboxes retain a small square native glyph inside an associated label with a minimum 44 by 44 pixel activation target. Clicking the label or pressing Space on the focused checkbox changes its value. Keyboard focus remains visible.
 
-The window opens at 1200 by 800 and supports a 720 by 600 minimum. Enlarged text can wrap commands; the header and content scroll independently so commands remain reachable. Wide tables keep their own horizontal scrolling region.
+The window opens at 1200 by 800 and supports a 720 by 600 minimum. A compact
+**Go to view** control replaces the view rail in a narrow window. Enlarged
+text can wrap commands, and wide tables keep their own scrolling region.
 
 ## Native package layouts
 
