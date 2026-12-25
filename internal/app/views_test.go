@@ -78,6 +78,86 @@ func TestPagedLargeWorkResultsAndTypedRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkListFiltersBeforePaging(t *testing.T) {
+	w, err := workspace.Init(t.TempDir(), "job groups")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	ctx := context.Background()
+	ids := []string{
+		"10000000-0000-4000-8000-000000000001",
+		"10000000-0000-4000-8000-000000000002",
+		"10000000-0000-4000-8000-000000000003",
+	}
+	for _, id := range ids {
+		if _, err = a.Catalog.EnqueueWork(ctx, id, "recordings.assemble", json.RawMessage(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = a.Catalog.CancelWork(ctx, contracts.ID(), ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	list := func(data map[string]any, wantID, wantNext string) {
+		t.Helper()
+		out := realRequest(a, "work.list", "", data)
+		if out.Error != nil {
+			t.Fatal(out.Error)
+		}
+		page := out.Result.(map[string]any)
+		rows := page["items"].([]any)
+		if len(rows) != 1 || rows[0].(map[string]any)["id"] != wantID || page["next_id"] != wantNext {
+			t.Fatalf("wrong work page: %v", page)
+		}
+	}
+	list(map[string]any{"limit": 1}, ids[0], ids[0])
+	list(map[string]any{"group": "active", "limit": 1}, ids[1], ids[1])
+	list(map[string]any{"group": "active", "limit": 1, "after_id": ids[1]}, ids[2], "")
+	list(map[string]any{"group": "history", "limit": 1}, ids[0], "")
+	if out := realRequest(a, "work.list", "", map[string]any{"group": "other"}); out.Error == nil {
+		t.Fatal("accepted an unknown group")
+	}
+}
+
+func TestRealWorkCancelReplayLeavesNewAttemptRunning(t *testing.T) {
+	w, err := workspace.Init(t.TempDir(), "real cancel replay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := mustNew(t, w)
+	ctx := context.Background()
+	work, err := a.Catalog.EnqueueWork(ctx, contracts.ID(), "recordings.assemble", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := contracts.Request{Operation: "work.cancel", ItemID: work.ID, RequestID: contracts.ID()}
+	if _, err := a.domainDispatch(request); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Catalog.RetryWork(ctx, contracts.ID(), work.ID); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := a.Catalog.ClaimWork(ctx, work.ID, contracts.ID(), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workerCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	a.workMu.Lock()
+	a.workers[work.ID] = &realWorker{claim: claim, cancel: cancel}
+	a.workMu.Unlock()
+	if _, err := a.domainDispatch(request); err != nil {
+		t.Fatal(err)
+	}
+	if workerCtx.Err() != nil {
+		t.Fatal("an old cancellation stopped the new attempt")
+	}
+}
 func TestCompleteToolSupportManifestAndSelectionRollback(t *testing.T) {
 	w, e := workspace.Init(t.TempDir(), "large tools")
 	if e != nil {

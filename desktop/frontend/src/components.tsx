@@ -15,6 +15,7 @@ export function Input({
   onChange,
   type = 'text',
   description,
+  error,
   required = false,
   disabled = false,
 }: {
@@ -23,6 +24,7 @@ export function Input({
   onChange: (value: string) => void;
   type?: string;
   description?: string;
+  error?: string;
   required?: boolean;
   disabled?: boolean;
 }) {
@@ -31,7 +33,7 @@ export function Input({
     <Field
       id={id}
       label={label}
-      description={description}
+      description={error || description}
       control={
         <FormControls.TextInput
           type={type}
@@ -39,6 +41,7 @@ export function Input({
           onChange={(e) => onChange(e.target.value)}
           required={required}
           disabled={disabled}
+          aria-invalid={error ? true : undefined}
           autoComplete={type === 'password' ? 'new-password' : 'off'}
         />
       }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LibraryBrowse, libraryViews, readDesktopPreference, writeDesktopPreference, type BrowseView, type LibraryDrill, type LibraryView } from './library-browse';
-import { jobViews, type JobView } from './desktop-routes';
+export { Jobs } from './jobs';
 import { clockLabel, type OpenRelationships, type SourceLink } from './source-link';
 import {
   Actions,
@@ -19,6 +19,7 @@ import { appendCapture, Client, rationalSeconds, type Obj } from './client';
 import { useCatalogSave } from './catalog-save';
 import { ModelChoice } from './models';
 import { ImportProgress } from './import-progress';
+import { JobStatus } from './job-status';
 import { Originals } from './originals';
 import { PlaybackPlayer, usePlayback } from './playback';
 import { SpeakerBiography } from './speaker-biography';
@@ -202,7 +203,8 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
     [fold, setFold] = useState(''),
     [gap, setGap] = useState('');
   const [relocation, setRelocation] = useState('');
-  const [processingJob, setProcessingJob] = useState<{ recording: string; id: string }>();
+  const [processingJob, setProcessingJob] = useState<{ recording: string; id: string; work: Obj }>();
+  const [importError, setImportError] = useState<{ field: string; message: string }>();
   const [cues, setCues] = useState<Obj>(),
     [mappings, setMappings] = useState<Obj>({ items: [] }),
     [pipelines, setPipelines] = useState<Obj[]>([]),
@@ -430,20 +432,26 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
       <Button variant="secondary" onClick={openPresets}>Manage import presets</Button>
  <CatalogChoice label="Saved import preset" operation="import-presets.list" value={importPreset} onChange={setImportPreset} client={client} run={run} empty="Explicit import choices" enabled={active && view === 'import'}/>
  {importFeedback?.kind==='admission' && importFeedback.result.work_id ? <ImportProgress key={importFeedback.result.work_id} client={client} workID={importFeedback.result.work_id}
-   openRecording={openRecording} openJob={openJob} onSettled={onImportSettled} /> : importFeedback && <Facts value={importFeedback.result}/>}
+   active={active && view === 'import'} openRecording={openRecording} openJob={openJob} onSettled={onImportSettled} /> : importFeedback && <Facts value={importFeedback.result}/>}
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            run(async () => {
-              const invalidTranscriptMax = transcriptMax !== '' &&
+            const invalidTranscriptMax = transcriptMax !== '' &&
                 (!/^\d+$/.test(transcriptMax) || Number(transcriptMax) < 1 || Number(transcriptMax) > 32 * 1024 * 1024);
-              const invalidTranscriptTimeout = transcriptTimeout !== '' &&
+            const invalidTranscriptTimeout = transcriptTimeout !== '' &&
                 (!/^\d+$/.test(transcriptTimeout) || Number(transcriptTimeout) < 1 || Number(transcriptTimeout) > 600000);
-              const invalidStreamIndex = embeddedIndex !== '' &&
+            const invalidStreamIndex = embeddedIndex !== '' &&
                 (!/^\d+$/.test(embeddedIndex) || !Number.isSafeInteger(Number(embeddedIndex)));
-              if (invalidTranscriptMax || invalidTranscriptTimeout || invalidStreamIndex) {
-                throw new Error('Enter valid transcript limits and a nonnegative stream index.');
-              }
+            const correction = invalidStreamIndex ?
+              { field: 'Embedded subtitle stream index (optional)', message: 'Enter a nonnegative whole stream index.' } :
+              invalidTranscriptMax ? { field: 'Transcript byte limit', message: 'Enter 1 to 33,554,432 bytes.' } :
+              invalidTranscriptTimeout ? { field: 'Transcript timeout in milliseconds', message: 'Enter 1 to 600,000 milliseconds.' } : undefined;
+            setImportError(correction);
+            if (correction) {
+              Array.from(e.currentTarget.querySelectorAll('label')).find(label => label.textContent === correction.field)?.control?.focus();
+              return;
+            }
+            run(async () => {
               const admitted=await client.call('media.import', '', {
                 kind: 'import-manifest',
                 schema_version: '1.8.0',
@@ -472,6 +480,7 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
             });
           }}
         >
+          {importError && <p role="alert">{importError.field}: {importError.message}</p>}
           <Check label="Import transcript into an existing recording" value={transcriptOnly} onChange={(v)=>{setTranscriptOnly(v);if(v)setTargetAudio(false)}}/>
           <Check label="Target existing recording audio" value={targetAudio} onChange={(v)=>{setTargetAudio(v);if(v)setTranscriptOnly(false)}}/>
           {targetAudio && <>
@@ -532,12 +541,15 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
           <Select label="Transcript format" value={transcriptHint} onChange={setTranscriptHint} options={[
             {value:'',label:'Detect from bytes'},...['cueson','srt','vtt','ass','ssa'].map(value=>({value,label:value.toUpperCase()}))
           ]}/>
-          <Input label="Embedded subtitle stream index (optional)" value={embeddedIndex} onChange={setEmbeddedIndex}/>
+          <Input label="Embedded subtitle stream index (optional)" value={embeddedIndex} onChange={value => { setEmbeddedIndex(value); setImportError(undefined); }}
+            error={importError?.field === 'Embedded subtitle stream index (optional)' ? importError.message : undefined}/>
           <Input label="Embedded subtitle language (optional)" value={embeddedLanguage} onChange={setEmbeddedLanguage}/>
           <Input label="Media credential ID (optional)" value={mediaCredential} onChange={setMediaCredential}/>
           <Input label="Transcript credential ID (optional)" value={transcriptCredential} onChange={setTranscriptCredential}/>
-          <Input label="Transcript byte limit" value={transcriptMax} onChange={setTranscriptMax}/>
-          <Input label="Transcript timeout in milliseconds" value={transcriptTimeout} onChange={setTranscriptTimeout}/>
+          <Input label="Transcript byte limit" value={transcriptMax} onChange={value => { setTranscriptMax(value); setImportError(undefined); }}
+            error={importError?.field === 'Transcript byte limit' ? importError.message : undefined}/>
+          <Input label="Transcript timeout in milliseconds" value={transcriptTimeout} onChange={value => { setTranscriptTimeout(value); setImportError(undefined); }}
+            error={importError?.field === 'Transcript timeout in milliseconds' ? importError.message : undefined}/>
           <Check
             label="Create a distinct library entry for this source"
             value={newEntry}
@@ -885,7 +897,7 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
                       diarization,
                     });
                     const jobID = work.work_id ?? work.id;
-                    if (jobID) setProcessingJob({ recording: entryID, id: jobID });
+                    if (jobID) setProcessingJob({ recording: entryID, id: jobID, work: { kind: 'recordings.process', ...work } });
                     await refresh();
                   })
                 }
@@ -898,6 +910,8 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
               {openJob && processingJob && processingJob.recording === entryID &&
                 <Button variant="secondary" onClick={() => openJob(processingJob.id)}>Open recording processing job</Button>}
             </Actions>
+            {processingJob && processingJob.recording === entryID && <JobStatus client={client} id={processingJob.id}
+              active={active && view === 'detail' && detailView === 'Processing history'} accepted={processingJob.work} />}
             <p>
               Configured stages run without fallback. Processing continues when
               the desktop closes.
@@ -1213,171 +1227,6 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
         </section>
       )}
     </>
-  );
-}
-export function Jobs({ client, run, initialWorkID, view, onView, onJob }: Props & {
-  initialWorkID?: string; view?: JobView; onView?: (view: JobView) => void; onJob?: (id: string) => void;
-}) {
-  const { page, load } = useList(client, 'work.list', run);
-  const [detail, setDetail] = useState<Obj>(),
-    [results, setResults] = useState<Obj>();
-  const detailRequest = useRef(0);
-  const inspect = async (id: string) => {
-    const request = ++detailRequest.current;
-    setDetail(undefined);
-    setResults(undefined);
-    const work = await client.call('work.show', id);
-    const page = await client.call('work.results', id, { limit: 25 });
-    if (request !== detailRequest.current) return;
-    setDetail(work);
-    setResults(page);
-  };
-  useEffect(() => {
-    if (initialWorkID) run(() => inspect(initialWorkID));
-    else { setDetail(undefined); setResults(undefined); }
-    return () => { detailRequest.current++; };
-  }, [initialWorkID]);
-  const jobs = page.items.filter((job: Obj) => {
-    if (!view) return true;
-    if (view === 'Active') return ['pending', 'running'].includes(job.state);
-    if (view === 'Needs attention') return ['failed', 'interrupted', 'blocked'].includes(job.state);
-    return !['pending', 'running', 'failed', 'interrupted', 'blocked'].includes(job.state);
-  });
-  return (
-    <Card heading="Jobs">
-      {onView && <nav className="library-browse-nav" aria-label="Job views">
-        {jobViews.map(section => <Button key={section} variant={section === view ? 'primary' : 'ghost'}
-          aria-current={section === view ? 'page' : undefined} onClick={() => onView(section)}>{section}</Button>)}
-      </nav>}
-      <Actions>
-        <Button variant="secondary" onClick={() => run(() => load())}>
-          Refresh jobs
-        </Button>
-      </Actions>
-      <Table
-        caption="Durable work"
-        heads={['Operation', 'State', 'Stage', 'Actions']}
-      >
-        {jobs.map((job: Obj) => (
-          <tr key={job.id}>
-            <td>{job.kind}</td>
-            <td>
-              <StatusBadge
-                status={
-                  job.state === 'failed'
-                    ? 'error'
-                    : job.state === 'succeeded'
-                      ? 'success'
-                      : 'neutral'
-                }
-              >
-                {job.state}
-              </StatusBadge>
-            </td>
-            <td>{job.phase}</td>
-            <td>
-              <Actions>
-                <Button
-                  variant="ghost"
-                  onClick={() => onJob ? onJob(job.id) : run(() => inspect(job.id))}
-                >
-                  Inspect job
-                </Button>
-                {['pending', 'running', 'interrupted'].includes(job.state) && (
-                  <Button
-                    variant="secondary"
-                    onClick={() =>
-                      run(async () => {
-                        await client.call('work.cancel', job.id);
-                        await load();
-                      })
-                    }
-                  >
-                    Cancel selected job
-                  </Button>
-                )}
-                {['failed', 'cancelled', 'interrupted'].includes(job.state) &&
-                  (job.kind === 'recordings.assemble' ? (
-                    <p>
-                      Open this recording in Library, supply the intended turns
-                      and submit assembly again. Assembly recovery requires
-                      those inputs again.
-                    </p>
-                  ) : (
-                    <Button
-                      onClick={() =>
-                        run(async () => {
-                          await client.call('work.retry', job.id);
-                          await load();
-                        })
-                      }
-                    >
-                      Retry selected job
-                    </Button>
-                  ))}
-              </Actions>
-            </td>
-          </tr>
-        ))}
-      </Table>
-      {view && !jobs.length && <p>No {view === 'Active' ? 'active jobs' : view === 'Needs attention' ?
-        'jobs needing attention' : 'jobs in history'} on this page.</p>}
-      <Pager next={page.next_id} load={() => run(() => load(page.next_id))} />
-      {detail && (
-        <>
-          <h3>Job details</h3>
-          <Actions>
-            <Button variant="secondary" onClick={() => run(() => inspect(detail.id ?? detail.work_id))}>Refresh selected job</Button>
-            {['pending', 'running', 'interrupted'].includes(detail.state) && <Button variant="secondary" onClick={() => run(async () => {
-              const id = detail.id ?? detail.work_id;
-              await client.call('work.cancel', id);
-              await inspect(id);
-              await load();
-            })}>Cancel this job</Button>}
-            {['failed', 'cancelled', 'interrupted'].includes(detail.state) && detail.kind !== 'recordings.assemble' && <Button onClick={() => run(async () => {
-              const id = detail.id ?? detail.work_id;
-              const retry = await client.call('work.retry', id);
-              await inspect(retry.work_id ?? retry.id ?? id);
-              await load();
-            })}>Retry this job</Button>}
-          </Actions>
-          <Facts
-            value={{
-              id: detail.id,
-              state: detail.state,
-              phase: detail.phase,
-              selected_models: detail.model_selections,
-              selected_model_count: detail.model_selection_count,
-              acquisition_jobs: detail.acquisition_ids,
-              acquisition_job_count: detail.acquisition_count,
-              attempt: detail.generation,
-              error: detail.error,
-              result: results,
-            }}
-          />
-          <Pager
-            next={
-              results?.next_ordinal !== null &&
-              results?.next_ordinal !== undefined
-            }
-            load={() =>
-              run(async () => {
-                const request = detailRequest.current;
-                const page = await client.call('work.results', detail.id, {
-                  after_ordinal: results?.next_ordinal,
-                  limit: 25,
-                });
-                if (request === detailRequest.current) setResults(page);
-              })
-            }
-          />
-        </>
-      )}
-      <p>
-        Stage and attempt state come from the runtime. Closing this window
-        leaves jobs running. Refresh after interruption to inspect recovery.
-      </p>
-    </Card>
   );
 }
 export function Pipelines({ client, run }: Props) {

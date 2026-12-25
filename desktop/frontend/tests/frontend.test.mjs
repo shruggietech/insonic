@@ -880,7 +880,7 @@ test('import outcomes open the accepted recording and the durable processing job
     await click('Import recordings');
     await fill('Media path or URL', '/new-recording.wav');
     await click('Import');
-    assert.match(document.body.textContent, /Added to the library.*Original verified.*interrupted.*recognition/);
+    assert.match(document.body.textContent, /Added to the library.*Original verified.*Interrupted.*recognition/);
     await click('Open recording');
     assert.ok(bridge.calls.some(call => call.operation === 'media.show' && call.item_id === mid));
     await click('Back to import');await click('Open processing job');
@@ -1187,7 +1187,7 @@ test('job details distinguish frozen models and acquisition work from processing
     return original(request);
   };
   await mount(bridge);await click('Jobs');await click('Inspect job');
-  assert.match(document.body.textContent,/acquiring-models/);assert.match(document.body.textContent,/selected models/);assert.match(document.body.textContent,/acquisition jobs/);assert.match(document.body.textContent,/speech/);await unmount();
+  assert.match(document.body.textContent,/acquiring models/);assert.match(document.body.textContent,/Selected models/);assert.match(document.body.textContent,/acquisition jobs/);assert.match(document.body.textContent,/speech/);await unmount();
 });
 test('rendered terminology form persists and rereads the shared contract', async () => {
   const bridge = mock();
@@ -1591,6 +1591,50 @@ test('rendered Jobs recovery acts on the selected real work ID', async () => {
   );
   await unmount();
 });
+test('Jobs preserves committed status and repeats an unconfirmed action with the same ID', async () => {
+  const bridge = mock(), operate = bridge.Operate;
+  let pending = false, failRead = false;
+  const retries = [];
+  bridge.Operate = async request => {
+    const work = {id: mid, work_id: mid, kind: 'media.import', generation: 2,
+      state: pending ? 'succeeded' : 'failed', phase: 'complete'};
+    if (request.operation === 'work.list') {
+      assert.ok(['active', 'attention', 'history'].includes(request.data.group));
+      return {workspace_id: wid, result: {items: [work], next_id: ''}};
+    }
+    if (request.operation === 'work.show') return {workspace_id: wid, result: work};
+    if (request.operation === 'work.results') {
+      if (failRead) throw new Error('fixture read disconnected');
+      return {workspace_id: wid, result: {items: []}};
+    }
+    if (request.operation === 'work.retry') {
+      retries.push(request.request_id);
+      if (retries.length === 1) throw new Error('fixture response lost');
+      pending = true;
+      failRead = true;
+      return {workspace_id: wid, result: {...work, state: 'pending'}};
+    }
+    return operate(request);
+  };
+  await mount(bridge);
+  try {
+    await click('Jobs');
+    await click('Needs attention');
+    await click('Retry selected job');
+    assert.match(document.body.textContent, /could not be confirmed/);
+    await click('Retry selected job');
+    assert.equal(retries.length, 2);
+    assert.equal(retries[0], retries[1]);
+    assert.match(document.body.textContent, /This job completed. Results are temporarily unavailable/);
+    failRead = false;
+    await click('Refresh selected job');
+    assert.doesNotMatch(document.body.textContent, /Results are temporarily unavailable/);
+    assert.match(document.body.textContent, /Import: Completed/);
+  } finally {
+    await unmount();
+  }
+});
+
 test('failed supplied assembly asks for current inputs rather than queuing an unrecoverable retry', async () => {
   const bridge = mock(),
     original = bridge.Operate;
@@ -2211,8 +2255,21 @@ test('rendered standalone transcript keeps independent limits and replacement el
  const request=bridge.calls.find(c=>c.operation==='media.import');assert.equal(request.data.items[0].record,mid);assert.equal(request.data.items[0].source,undefined);assert.equal(request.data.defaults.replace_transcript,true);assert.equal(request.data.defaults.attribution,'off');assert.equal(request.data.defaults.transcript_max_bytes,4096);assert.equal(request.data.defaults.transcript_timeout_ms,30000);assert.equal(validateNativeRequest(request).valid,true);await unmount();
 });
 
-test('invalid numeric admission controls fail before native submission',async()=>{
- const bridge=mock();await mount(bridge);await fill('Media path or URL','/fixture.wav');await fill('Transcript byte limit','NaN');await click('Import');assert.equal(bridge.calls.some(c=>c.operation==='media.import'),false);assert.match(document.body.textContent,/Enter valid transcript limits/);await unmount();
+test('invalid numeric admission controls focus the correction and retain the source draft', async () => {
+  const bridge = mock();
+  await mount(bridge);
+  try {
+    await fill('Media path or URL', '/fixture.wav');
+    await fill('Transcript byte limit', 'NaN');
+    await click('Import');
+    assert.equal(bridge.calls.some(call => call.operation === 'media.import'), false);
+    assert.match(document.querySelector('[role="alert"]').textContent, /Transcript byte limit: Enter 1 to 33,554,432 bytes/);
+    assert.equal(document.activeElement, field('Transcript byte limit'));
+    assert.equal(field('Transcript byte limit').getAttribute('aria-invalid'), 'true');
+    assert.equal(field('Media path or URL').value, '/fixture.wav');
+  } finally {
+    await unmount();
+  }
 });
 
 test('rendered replacement submits explicit stable-target elections',async()=>{

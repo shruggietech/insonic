@@ -166,6 +166,13 @@ The shared runtime owns accepted work independently of the window.
 
 Progress distinguishes decoding, model download, inference, subtitle publication and graph indexing. Closing the window does not silently cancel durable jobs. Users can keep work running, cancel selected jobs and retry interrupted durable operations. Runtime restarts show interrupted attempts explicitly and offer resumable work.
 
+Jobs filters the active library before dividing results into pages. The CLI
+equivalents are `insonic work list --group active`,
+`insonic work list --group attention`, and `insonic work list --group history`.
+Open a job from Import, recording processing, Ask, or model setup to inspect
+its current attempt. A temporary read failure can leave the last known outcome
+visible. Refresh the job or reconnect to read its current status.
+
 Failed or interrupted supplied-turn assembly requires resubmitting its transient inputs through the Library assembly controls. Jobs explains this action; generic retry does not reconstruct unsaved turn inputs. Durable import, processing and model-acquisition work retains its shared retry behavior.
 
 Playback uses the managed playback audio or a preview prepared for the desktop player. Selecting a cue, assertion or graph evidence opens the matching source time. While the player is open, seeking within the same verified recording version and track reuses the active playback copy. For a legacy entry with a moved external file, the application offers relocation and verifies the asset identity before reconnecting it.

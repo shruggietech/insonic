@@ -871,6 +871,29 @@
                 "minimum": 1,
                 "maximum": 100,
                 "description": "Maximum entries, default100."
+              },
+              "group": {
+                "enum": ["active", "attention", "history"],
+                "description": "For work.list, select a job group before applying the cursor."
+              }
+            }
+          }
+        },
+        "if": {
+          "properties": {
+            "operation": {
+              "enum": ["media.list", "models.list"],
+              "description": "List operations without durable work groups."
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "data": {
+              "type": "object",
+              "description": "Media and model pages accept only the existing cursor and limit.",
+              "properties": {
+                "group": { "not": {}, "description": "Job groups are exclusive to work.list." }
               }
             }
           }

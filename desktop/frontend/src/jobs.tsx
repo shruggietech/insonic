@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: Apache-2.0
+import { useEffect, useRef, useState } from 'react';
+import { Client, RuntimeError, type Obj } from './client';
+import { Actions, Button, Card, Facts, StatusBadge, Table } from './components';
+import { jobViews, type JobView } from './desktop-routes';
+import { uuid } from './forms';
+import { isActiveJob, jobName, jobStage, jobState, useWorkSnapshot } from './job-status';
+
+const groups: Record<JobView, string> = { Active: 'active', 'Needs attention': 'attention', History: 'history' };
+const canCancel = (job: Obj) => isActiveJob(job) || job.state === 'interrupted';
+const canRetry = (job: Obj) => ['failed', 'cancelled', 'interrupted'].includes(job.state);
+const jobID = (job: Obj) => job.work_id ?? job.id;
+const inputLabel = (job: Obj) => job.input_count ? `${job.input_count} import items`
+  : job.recording_id ? `Recording ${job.recording_id}` : job.model_selections?.[0]?.model_id ??
+    job.election?.provider?.model ?? 'Active library';
+
+export function Jobs({ client, initialWorkID, view, onView, onJob, openRecording }: {
+  client: Client; initialWorkID?: string; view?: JobView; onView?: (view: JobView) => void;
+  onJob?: (id: string) => void; openRecording?: (id: string) => void;
+}) {
+  const [selected, select] = useState<string>();
+  const id = initialWorkID ?? selected;
+  const [cursor, setCursor] = useState<{ view?: JobView; after: string }>();
+  const after = cursor?.view === view ? cursor?.after : undefined;
+  const [refresh, setRefresh] = useState(0);
+  const [list, setList] = useState<{ view?: JobView; after?: string; data?: Obj; error?: string }>();
+  const page = list?.view === view && list?.after === after ? list : undefined;
+  const work = useWorkSnapshot(client, id, true, refresh);
+  const [resultCursor, setResultCursor] = useState<{ id: string; offset: number }>();
+  const ordinal = resultCursor?.id === id ? resultCursor?.offset : undefined;
+  const [results, setResults] = useState<{ id: string; value?: Obj; error?: string }>();
+  const [notice, setNotice] = useState('');
+  const [actionPending, setActionPending] = useState(false);
+  const mutation = useRef<{ key: string; request: string } | undefined>(undefined);
+  const acting = useRef(false);
+  const mounted = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const selectFocus = useRef(Boolean(initialWorkID));
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    void client.call('work.list', '', {
+      limit: 25, ...(view ? { group: groups[view] } : {}), ...(after ? { after_id: after } : {}),
+    }, signal).then(data => {
+      if (!signal.aborted) setList({ view, after, data });
+    }).catch(() => {
+      if (!signal.aborted) setList(previous => ({
+        view, after, data: previous?.view === view && previous?.after === after ? previous?.data : undefined,
+        error: 'The job list is temporarily unavailable. Refresh jobs to reconnect.',
+      }));
+    });
+    return () => controller.abort();
+  }, [client, view, after, refresh]);
+
+  const detail = work?.work;
+  // Results are a separate read. A failure here cannot erase the known job outcome.
+  useEffect(() => {
+    if (!id || !detail || isActiveJob(detail)) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void client.call('work.results', id, {
+      limit: 25, ...(ordinal !== undefined ? { after_ordinal: ordinal } : {}),
+    }, signal).then(value => {
+      if (!signal.aborted) setResults({ id, value });
+    }).catch(() => {
+      if (!signal.aborted) setResults({ id, error: 'Results are temporarily unavailable. Refresh the selected job to try again.' });
+    });
+    return () => controller.abort();
+  }, [client, id, detail?.generation, detail?.state, ordinal, refresh]);
+
+  useEffect(() => {
+    if (!id || !selectFocus.current || !heading.current) return;
+    selectFocus.current = false;
+    heading.current.focus();
+  }, [id, detail, work?.error]);
+
+  const open = (next: string) => {
+    selectFocus.current = true;
+    if (next === id) heading.current?.focus();
+    if (onJob) onJob(next);
+    else select(next);
+  };
+
+  const act = async (job: Obj, action: 'cancel' | 'retry') => {
+    if (acting.current) return;
+    const target: string = jobID(job);
+    const key = `${action}:${target}:${job.generation ?? 0}`;
+    if (mutation.current?.key !== key) mutation.current = { key, request: uuid() };
+    const acceptedClient = new Client(client.bridge);
+    acceptedClient.select(client.workspace);
+    acting.current = true;
+    setActionPending(true);
+    setNotice(`${action === 'cancel' ? 'Cancelling' : 'Retrying'} ${jobName(job.kind).toLowerCase()}…`);
+    try {
+      const updated = await acceptedClient.call('work.' + action, target, undefined, undefined, mutation.current.request);
+      mutation.current = undefined;
+      if (!mounted.current || acceptedClient.workspace !== client.workspace) return;
+      setNotice(action === 'cancel' ? 'Cancellation accepted.' : 'Retry accepted. Check the new attempt below.');
+      open(jobID(updated) ?? target);
+      setResultCursor(undefined);
+    } catch (error) {
+      if (!mounted.current || acceptedClient.workspace !== client.workspace) return;
+      if (error instanceof RuntimeError && !['unavailable', 'cancelled'].includes(error.code)) {
+        mutation.current = undefined;
+        setNotice(error.message);
+      } else {
+        setNotice('The action could not be confirmed. Refresh the job; repeating the action will check the same request.');
+      }
+    } finally {
+      acting.current = false;
+      if (mounted.current) {
+        setActionPending(false);
+        setRefresh(value => value + 1);
+      }
+    }
+  };
+
+  const actions = (job: Obj, inspected: boolean) => <Actions>
+    {!inspected && <Button variant="ghost" aria-label={`Inspect job ${jobID(job)}`}
+      onClick={() => open(jobID(job))}>Inspect job</Button>}
+    {canCancel(job) && <Button variant="secondary" disabled={actionPending} onClick={() => void act(job, 'cancel')}>
+      {inspected ? 'Cancel this job' : 'Cancel selected job'}
+    </Button>}
+    {canRetry(job) && (job.kind === 'recordings.assemble' ?
+      <p>Open this recording in Library, supply the intended turns, and submit assembly again.</p> :
+      <Button disabled={actionPending} onClick={() => void act(job, 'retry')}>
+        {inspected ? 'Retry this job' : 'Retry selected job'}
+      </Button>)}
+    {job.state === 'blocked' && <p>Check the prerequisite or model acquisition jobs below.</p>}
+  </Actions>;
+
+  const jobs: Obj[] = page?.data?.items ?? [];
+  const outcome = results?.id === id ? results : undefined;
+  const refreshJobs = () => { setCursor(undefined); setRefresh(value => value + 1); };
+  return <Card heading="Jobs">
+    {onView && <nav className="library-browse-nav" aria-label="Job views">
+      {jobViews.map(section => <Button key={section} variant={section === view ? 'primary' : 'ghost'}
+        aria-current={section === view ? 'page' : undefined} onClick={() => {
+          setCursor(undefined);
+          onView(section);
+        }}>{section}</Button>)}
+    </nav>}
+    <Button variant="secondary" onClick={refreshJobs}>Refresh jobs</Button>
+    <p role="status">{notice}</p>
+    {page?.error && <p role="alert">{page.error}{page.data && ' Last known jobs are shown.'}</p>}
+    {!page && <p role="status">Reading {view?.toLowerCase() ?? 'library'} jobs…</p>}
+    {page?.data && <Table caption="Durable work" heads={['Operation', 'State', 'Stage', 'Input', 'Actions']}>
+      {jobs.map(job => <tr key={jobID(job)}>
+        <td>{jobName(job.kind)}</td>
+        <td><StatusBadge status={job.state === 'failed' ? 'error' : job.state === 'succeeded' ? 'success' : 'neutral'}>
+          {jobState(job)}
+        </StatusBadge></td>
+        <td>{jobStage(job)}</td>
+        <td>{inputLabel(job)}</td>
+        <td>{actions(job, false)}</td>
+      </tr>)}
+    </Table>}
+    {page?.data && !jobs.length && !page.error && <p role="status">No {view === 'Active' ? 'active jobs'
+      : view === 'Needs attention' ? 'jobs needing attention' : view === 'History' ? 'jobs in history' : 'jobs'}.</p>}
+    {page?.data?.next_id && <Button variant="secondary"
+      onClick={() => setCursor({ view, after: page.data!.next_id })}>Next page</Button>}
+    {id && <section aria-label="Job details">
+      <h3 tabIndex={-1} ref={heading}>Job details</h3>
+      <Button variant="secondary" onClick={() => setRefresh(value => value + 1)}>Refresh selected job</Button>
+      {work?.error && <p role="alert">{work.error}{detail && ' Last known outcome is shown.'}</p>}
+      {!detail && !work?.error && <p role="status">Reading the selected job…</p>}
+      {detail && <>
+        <p role="status">{jobName(detail.kind)}: {jobState(detail)} · {jobStage(detail)}</p>
+        <p>Input: {inputLabel(detail)}</p>
+        <p>Job ID: <code aria-label="Job ID">{id}</code></p>
+        <p>Attempt {detail.generation ?? 0}</p>
+        {!!detail.model_selections?.length && <><h4>Selected models</h4><Facts value={detail.model_selections} /></>}
+        {detail.error && <p>Reason: {String(detail.error).replace(/[_-]/g, ' ')}</p>}
+        {detail.recording_id && openRecording &&
+          <Button variant="secondary" onClick={() => openRecording(detail.recording_id)}>Open job recording</Button>}
+        {!!detail.acquisition_ids?.length && <><h4>Model acquisition jobs</h4><Actions>{detail.acquisition_ids.map((dependency: string) =>
+          <Button key={dependency} variant="secondary" onClick={() => open(dependency)}>Open model acquisition job</Button>)}</Actions></>}
+        {actions(detail, true)}
+        {outcome?.error && <p role="alert">{detail.state === 'succeeded' && 'This job completed. '}{outcome.error}</p>}
+        {outcome?.value && <Facts value={outcome.value} />}
+        {outcome?.value?.next_ordinal != null && <Button variant="secondary"
+          onClick={() => setResultCursor({ id, offset: outcome.value!.next_ordinal })}>Next page</Button>}
+      </>}
+    </section>}
+    <p>Closing this window leaves accepted jobs running. Reopen Jobs to check their latest state.</p>
+  </Card>;
+}

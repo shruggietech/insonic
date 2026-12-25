@@ -345,6 +345,7 @@
         "desktop/frontend/src/assistance.tsx",
         "desktop/frontend/src/forms.ts",
         "desktop/frontend/src/import-progress.tsx",
+        "desktop/frontend/src/job-status.tsx",
         "desktop/frontend/src/screens.tsx",
         "desktop/frontend/src/settings.tsx",
         "desktop/playback.go",

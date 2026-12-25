@@ -42,6 +42,7 @@ var optionDefinitions = func() map[string]cliOption {
 		out[key] = cliOption{}
 	}
 	out["--local-directory"] = cliOption{Value: true}
+	out["--group"] = cliOption{Value: true, Values: "active|attention|history"}
 	enums := map[string]string{"--dst-fold": "earlier|later", "--dst-gap": "shift-forward", "--date-precedence": "owner-first|embedded-first|filesystem-fallback", "--attribution": "auto|native|off|diarize", "--transcript-format": "cueson|srt|vtt|ass|ssa", "--existing-transcript": "keep|clear|replace", "--existing-roster": "retain|clear", "--mode": "self-contained|reference-only", "--operation": "transcription|diarization|voice-matching|speaker-model-training", "--dialect": "ladybug-cypher|arcade-opencypher|arcade-sql", "--credential-backend": "native|vault|session"}
 	for key, values := range enums {
 		o := out[key]
@@ -251,7 +252,7 @@ var commandDefinitions = func() []commandDefinition {
 	for _, a := range strings.Fields("list show results wait cancel retry") {
 		n, operand, opts := 1, "WORK_UUID", ""
 		if a == "list" {
-			n, operand, opts = 0, "", "--after --limit"
+			n, operand, opts = 0, "", "--after --limit --group"
 		}
 		if a == "results" {
 			opts = "--after-ordinal --limit"

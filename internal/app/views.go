@@ -20,6 +20,10 @@ func pageInput(raw []byte) (listPage, error) {
 	if len(raw) > 0 && strictPayload(raw, &p) != nil {
 		return p, contracts.Fail("invalid_request")
 	}
+	return normalizePage(p)
+}
+
+func normalizePage(p listPage) (listPage, error) {
 	if p.Limit == 0 {
 		p.Limit = 100
 	}
@@ -27,6 +31,34 @@ func pageInput(raw []byte) (listPage, error) {
 		return p, contracts.Fail("invalid_request")
 	}
 	return p, nil
+}
+
+func workPageInput(raw []byte) (listPage, string, error) {
+	var input struct {
+		listPage
+		Group string `json:"group,omitempty"`
+	}
+	if len(raw) > 0 && strictPayload(raw, &input) != nil {
+		return input.listPage, "", contracts.Fail("invalid_request")
+	}
+	switch input.Group {
+	case "", "active", "attention", "history":
+		page, err := normalizePage(input.listPage)
+		return page, input.Group, err
+	default:
+		return input.listPage, "", contracts.Fail("invalid_request")
+	}
+}
+
+func workGroup(state string) string {
+	switch state {
+	case "pending", "running":
+		return "active"
+	case "failed", "blocked", "interrupted":
+		return "attention"
+	default:
+		return "history"
+	}
 }
 func pageViews[T any](all []T, p listPage, id func(T) string, view func(T) any) any {
 	sort.Slice(all, func(i, j int) bool { return id(all[i]) < id(all[j]) })
@@ -83,6 +115,37 @@ func workView(w catalog.Work) any {
 		result = map[string]any{"state": "paged", "operation": "work.results"}
 	}
 	view := map[string]any{"work_id": w.ID, "id": w.ID, "kind": w.Kind, "state": w.State, "generation": w.Generation, "phase": w.Phase, "result": result, "error": w.Error}
+	switch w.Kind {
+	case "media.import":
+		var input library.ImportRequest
+		if json.Unmarshal(w.Payload, &input) == nil && len(input.Items) > 0 {
+			view["input_count"] = len(input.Items)
+		}
+		var outcome struct {
+			Partial bool `json:"partial"`
+			Items   []struct {
+				State string `json:"state"`
+			} `json:"items"`
+		}
+		if json.Unmarshal(w.Result, &outcome) == nil {
+			failed := 0
+			for _, item := range outcome.Items {
+				if item.State == "failed" {
+					failed++
+				}
+			}
+			if failed < len(outcome.Items) && (outcome.Partial || failed > 0) {
+				view["partial"] = true
+			}
+		}
+	case "recordings.process", "recordings.assemble", "recordings.repair", "recordings.match":
+		var input struct {
+			MediaID string `json:"media_id"`
+		}
+		if json.Unmarshal(w.Payload, &input) == nil && contracts.ValidID(input.MediaID) {
+			view["recording_id"] = input.MediaID
+		}
+	}
 	if w.Kind == "answers.request" {
 		var p answerPayload
 		if json.Unmarshal(w.Payload, &p) == nil && p.Configuration.MaxRepairs != nil {

@@ -14,6 +14,7 @@ import {
 import { Client, result, type Obj } from './client';
 import { uuid } from './forms';
 import { Pager, type Run } from './screens';
+import { JobStatus } from './job-status';
 import { ModelSettings } from './model-settings';
 import {BackendSetup} from './backend-setup';
 import {Workers} from './workers';
@@ -60,7 +61,8 @@ function ToolFields({
     </fieldset>
   );
 }
-export function Settings({ client, run, appearance,onWorkspace,onSetup }: Props) {
+export function Settings({ client, run, appearance,onWorkspace,onSetup,openJob }: Props & { openJob?: (id: string) => void }) {
+  const [modelJob, setModelJob] = useState<{ id: string; work: Obj }>();
   const [settings, setSettings] = useState<Obj>(),
     [mediaTools, setMediaTools] = useState<Obj>({}),
     [processingTools, setProcessingTools] = useState<Obj>({}),
@@ -610,7 +612,9 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup }: Props)
                     ...(modelCompatibility.trim()?{compatibility:JSON.parse(modelCompatibility)}:{}),
                     files,
                   };
-                  await client.call(`models.${action}`, '', { manifest });
+                  const work = await client.call(`models.${action}`, '', { manifest });
+                  const id = work.work_id ?? work.id;
+                  if (id) setModelJob({ id, work: { kind: `models.${action}`, ...work } });
                   await load();
                 })
               }
@@ -621,6 +625,10 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup }: Props)
             </Button>
           ))}
         </Actions>
+        {modelJob && <>
+          <JobStatus key={modelJob.id} client={client} id={modelJob.id} active accepted={modelJob.work} />
+          {openJob && <Button variant="secondary" onClick={() => openJob(modelJob.id)}>Open model job</Button>}
+        </>}
         <p>
           Model weights download when you choose Download pinned model.
           Registering a manifest records its identity without downloading files.

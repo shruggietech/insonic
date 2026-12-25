@@ -64,7 +64,7 @@ function configured(provider?: Provider): provider is Provider {
   return Boolean(provider?.enabled && provider.model && ['local', 'hosted'].includes(provider.route));
 }
 
-export function Answers({ client, run, passages, onClear, active, scope, onScope, openSource }: {
+export function Answers({ client, run, passages, onClear, active, scope, onScope, openSource, openJob }: {
   client: Client;
   run: Run;
   passages: AskPassage[];
@@ -73,6 +73,7 @@ export function Answers({ client, run, passages, onClear, active, scope, onScope
   scope: 'selected' | 'all';
   onScope: (scope: 'selected' | 'all') => void;
   openSource: OpenSource;
+  openJob?: (id: string) => void;
 }) {
   const [question, setQuestion] = useState('');
   const [includeBiography, setIncludeBiography] = useState(false);
@@ -352,6 +353,7 @@ export function Answers({ client, run, passages, onClear, active, scope, onScope
       {readError && <p role="status">{readError}</p>}
       <Actions>
         <Button variant="secondary" disabled={busy} onClick={() => setRefresh(value => value + 1)}>Refresh answer</Button>
+        {work && openJob && <Button variant="secondary" onClick={() => openJob(work.work_id)}>Open answer job</Button>}
         {work && (running(work.state) || work.state === 'interrupted') && <Button variant="secondary" disabled={busy}
           onClick={() => perform(async signal => setWork(await client.call('work.cancel', work.work_id, undefined, signal)))}>Cancel answer</Button>}
         {work && retryable(work.state) && <Button variant="secondary" disabled={busy} onClick={() => admit('answers.retry', work.work_id)}>Retry answer</Button>}

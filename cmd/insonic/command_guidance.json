@@ -477,6 +477,11 @@
       "default": "initial page (ordinal 0)",
       "conditions": "nonnegative integer; use this option rather than --after"
     },
+    "--group": {
+      "meaning": "Select a work group before pagination.",
+      "default": "all work",
+      "conditions": "work list only; reuse the same group when continuing a page"
+    },
     "--limit": {
       "meaning": "Bound the number of returned page items.",
       "default": "100 items",

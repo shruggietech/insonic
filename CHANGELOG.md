@@ -20,6 +20,10 @@ All notable changes to this project will be documented here. The format follows 
 
 ### Fixed
 
+- Keep Jobs filters consistent across pages. Open the originating job from
+  imports, recording processing, models, or Ask, and distinguish successful
+  work from temporary failures to read its status or results.
+
 - Restore the previous Windows installation after a failed or cancelled Setup
   upgrade. Setup validates and retains the old MSI before removing the old
   version. Raw MSI deployments can reinstall the previous version from its
