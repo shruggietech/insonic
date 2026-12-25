@@ -410,8 +410,10 @@ class NativeUI:
                     elif page=='Ready':
                         if name=='enlarged-font-cancel' and navigation==0:navigation=1;self.click(controls,'Back')
                         elif cancel=='ready':
-                            if navigation!=6:raise RuntimeError('configuration Back round trip did not complete')
-                            state['navigation_selections_preserved']=True;self.click(controls,'Cancel');cancel_sent=True
+                            if name=='enlarged-font-cancel':
+                                if navigation!=6:raise RuntimeError('configuration Back round trip did not complete')
+                                state['navigation_selections_preserved']=True
+                            self.click(controls,'Cancel');cancel_sent=True
                         else:self.click(controls,{'install':'Install','upgrade':'Update','change':'Apply changes'}[operation])
                     elif page=='Maintenance':self.click(controls,{'repair':'Repair','remove':'Remove','change':'Next'}[operation])
                     else:
