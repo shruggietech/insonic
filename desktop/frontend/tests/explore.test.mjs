@@ -332,6 +332,33 @@ test('a contextual Relationships seed resumes after navigating away during its f
  } finally {await unmount();}
 });
 
+test('Terms refreshes its pipeline choices after leaving during the first read', async () => {
+  const b = mock(), operate = b.Operate;
+  let finish, reads = 0;
+  b.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation !== 'pipelines.list') return response;
+    if (++reads === 1) return new Promise(resolve => { finish = () => resolve(response); });
+    return { ...response, result: { items: [{ id: qid, name: 'Saved recognition pipeline' }] } };
+  };
+  await mount(b);
+  try {
+    await click('People & Terms');
+    await click('Terms');
+    await fill('Canonical term', 'Unsubmitted vocabulary');
+    assert.equal(typeof finish, 'function');
+    await click('Library');
+    await act(async () => finish());
+    await click('Back');
+    assert.equal(reads, 2);
+    const field = label => [...document.querySelectorAll('label')].find(node => node.textContent === label)?.control;
+    assert.match(field('Preview pipeline').textContent, /Saved recognition pipeline/);
+    assert.equal(field('Canonical term').value, 'Unsubmitted vocabulary');
+  } finally {
+    await unmount();
+  }
+});
+
 for (const { catalog, view, noun, field, submit, initialRevision } of [
   { catalog: 'terms', view: 'Terms', noun: 'term', field: 'Canonical term', submit: 'Save term', initialRevision: 0 },
   { catalog: 'speakers', view: 'Speakers', noun: 'speaker', field: 'Speaker name', submit: 'Save speaker and aliases', initialRevision: 3 },

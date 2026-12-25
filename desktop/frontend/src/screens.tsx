@@ -2045,6 +2045,7 @@ export function Terms({ client, run, openRelationships, active = true }: Props &
             onChange={(value) => update('speaker_id', value)}
             client={client}
             run={run}
+            enabled={active}
           />
           <Input
             label="Term speaker ID"
@@ -2068,6 +2069,7 @@ export function Terms({ client, run, openRelationships, active = true }: Props &
           onChange={setPipeline}
           client={client}
           run={run}
+          enabled={active}
           empty="Local recognition default context"
         />
         <Input
