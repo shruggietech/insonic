@@ -720,14 +720,18 @@ async function qualifyJourney(
   const selected=await call('models.resolve','',{reference:'native-speech',operation:'transcription'});
   if(!selected.compatible||selected.target.id!==fixtures.model_id||selected.state!=='available')throw new Error('Native reference did not retain its exact verified model.');
   flags.ui_model_references='passed';
-  const observeCompact = async () => {
-    desktopDensityGeometry();
-    const main=document.querySelector('.desktop-content');
-    const action=[...(main?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
+  const observeCompact = async (view: string) => {
+    stage(`Check ${view} compact controls`);
+    const selector = view === 'Setup' ? '[aria-label="First-run setup"]' : `[aria-label="${view} controls"]`;
+    const content = () => document.querySelector<HTMLElement>(selector);
+    const focusTarget = () => [...(content()?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
       .find(node => node.getClientRects().length > 0);
-    if(!action)throw new Error('Workflow focus target missing.');
+    await wait(() => !!focusTarget(), `The ${view} view did not show an enabled control.`);
+    desktopDensityGeometry();
+    const current = content()!;
+    const action=focusTarget()!;
     action.focus();if(document.activeElement!==action)throw new Error('Workflow action could not receive keyboard focus.');
-    const input=[...(main?.querySelectorAll<HTMLInputElement>('.desktop-selection input[type="checkbox"]:not(:disabled)') ?? [])]
+    const input=[...current.querySelectorAll<HTMLInputElement>('.desktop-selection input[type="checkbox"]:not(:disabled)')]
       .find(node => node.getClientRects().length > 0);
     if(input){
       const label=input.closest('label'),before=input.checked;
@@ -742,11 +746,11 @@ async function qualifyJourney(
   for (const view of ['Jobs', 'Pipelines', 'Models', 'Settings', 'Library']) {
     if (view === 'Pipelines' || view === 'Models') await manage(view);
     else await goTo(view);
-    await observeCompact();
+    await observeCompact(view);
   }
   await goTo('Settings');
   await click('Reopen setup');
-  await observeCompact();
+  await observeCompact('Setup');
   await click('Set up later');
   flags.ui_compact_density='passed';
   await qualificationProgress(bridge, 'visual-library');
