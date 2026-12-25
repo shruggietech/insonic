@@ -12,8 +12,12 @@ result 1603. The failure reproduces on the S092 base commit.
 - Use the validated local full MSI for recovery and respect Windows Installer
   authorization. Retain the original transaction result and pending recovery
   state if the engine refuses restoration.
-- Keep the raw MSI's documented limits. Its owned QA fixture must be reset
-  through supported Windows Installer operations before later test cases.
+- Finish validating the upgrade before committing old-version removal, then
+  start the replacement transaction. Preserve existing wizard choices and
+  cancellation before commitment.
+- Preserve direct raw MSI upgrades. If removal has committed and replacement
+  fails, reinstalling the original full MSI must restore the prior registration
+  and files. Document the manual recovery path and qualify it in both contexts.
 - Verify the ordinary-user Setup and interactive package scopes and their
   exact-byte join on the candidate Windows packages.
 
@@ -21,4 +25,4 @@ result 1603. The failure reproduces on the S092 base commit.
 
 - [Reproduction on main](https://github.com/shruggietech/insonic/actions/runs/51617663976)
 - [S092 Setup diagnostic](https://github.com/shruggietech/insonic/actions/runs/51642439744/artifacts/17792320964)
-- [Supported removal of advertised products](https://learn.microsoft.com/en-us/windows/win32/msi/removing-an-advertised-application)
+- [Supported Windows Installer removal sequencing](https://learn.microsoft.com/en-us/windows/win32/msi/removeexistingproducts-action)

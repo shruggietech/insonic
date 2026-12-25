@@ -134,7 +134,12 @@ class InstallerModelTests(unittest.TestCase):
     def test_per_user_no_machine_integration(self):
         self.assertNotIn('ALLUSERS',dict(self.model['tables']['Property']));self.assertTrue(all(r[1]==1 for r in self.model['tables']['Registry']));self.assertNotIn('Environment',self.model['tables'])
     def test_upgrade_rollback_and_downgrade(self):
-        sequence={r[0]:r[2] for r in self.model['tables']['InstallExecuteSequence']};self.assertLess(sequence['InstallInitialize'],sequence['RemoveExistingProducts']);self.assertLess(sequence['RemoveExistingProducts'],sequence['InstallFinalize']);self.assertIn('NOT NEWPRODUCTS',dict(self.model['tables']['LaunchCondition']))
+        sequence={r[0]:r[2] for r in self.model['tables']['InstallExecuteSequence']}
+        self.assertLess(sequence['LaunchConditions'],sequence['Preflight'])
+        self.assertLess(sequence['Preflight'],sequence['InstallValidate'])
+        self.assertLess(sequence['InstallValidate'],sequence['RemoveExistingProducts'])
+        self.assertLess(sequence['RemoveExistingProducts'],sequence['InstallInitialize'])
+        self.assertIn('NOT NEWPRODUCTS',dict(self.model['tables']['LaunchCondition']))
     def test_component_identity_stable_across_version(self):
         newer=m.installer_model(self.inv,m.digest(m.inventory_bytes(self.inv)),(ROOT/'LICENSE').read_text(),version=str(int(self.inv['schema_version'].split('.')[0])+1)+'.0.0');self.assertEqual(newer['tables']['Component'],self.model['tables']['Component']);self.assertNotEqual(newer['product_code'],self.model['product_code']);self.assertEqual(newer['upgrade_code'],self.model['upgrade_code'])
     def test_ui_controls_form_single_cycle(self):

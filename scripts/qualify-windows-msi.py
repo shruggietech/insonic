@@ -1762,10 +1762,26 @@ def qualify(path,receipt,lane='all'):
             phase('administrator-cancellation-and-rollback')
             # Deliberately remove Desktop before upgrading to prove feature migration.
             run_installer(call(old,'Core,CLI',REMOVE='Desktop',REINSTALLMODE='omus'),logs/'cli-election.log');installed_hashes(install,model,False)
-            cancellation_evidence=cancellation(new,install,logs/'cancelled-upgrade.json');installed_hashes(install,model,False)
+            import ctypes as C
+            import ctypes.wintypes as W
+            state=C.WinDLL('msi').MsiQueryProductStateW
+            state.argtypes=[W.LPCWSTR];state.restype=C.c_int
+            old_product=installed;new_product=m.product_code(new_version,upgrade)
+            def restore_raw(label):
+                if state(old_product)!=-1 or state(new_product)!=-1 or any((install/f['path']).exists() for f in model['payload']):
+                    raise RuntimeError('raw MSI rollback did not remove both registrations and all owned program files')
+                run_installer(call(old,'Core,CLI',REMOVE='Desktop',START_MENU='0',DESKTOP_SHORTCUT='0'),logs/(label+'-manual-restore.log'))
+                if state(old_product)!=5 or state(new_product)!=-1:
+                    raise RuntimeError('manual raw-MSI restoration did not restore the previous registration')
+                installed_hashes(install,model,False)
+                assert_unchecked_shortcuts()
+            cancellation_evidence=cancellation(new,install,logs/'cancelled-upgrade.json')
+            restore_raw('cancelled-upgrade')
+            cancellation_evidence['manual_restore_from_original']=True
             if sentinel.read_bytes()!=b'preserve library media settings models credentials':raise ValueError('cancelled MSI changed user data')
             result['cancellation_rollback']='passed'
-            run_installer(call(bad),logs/'upgrade-rollback.log',False,'Intentional transactional fixture failure','FixtureFailure');installed_hashes(install,model,False)
+            run_installer(call(bad),logs/'upgrade-rollback.log',False,'Intentional transactional fixture failure','FixtureFailure')
+            restore_raw('failed-upgrade')
             run_installer(call(new),logs/'upgrade-success.log');installed=m.product_code(new_version,upgrade);installed_hashes(install,model,False);assert_unchecked_shortcuts();result['upgrade_rollback']='passed'
             run_installer(call(old),logs/'downgrade-rejected.log',False,'A newer insonic version is installed.');installed_hashes(install,model,False);result['downgrade_rejection']='passed'
             final_shortcut_elections=saved_shortcut_elections()

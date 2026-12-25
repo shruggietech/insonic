@@ -232,13 +232,11 @@ func (e *nativeEngine) logging(name string) error {
 	}
 	return checked("MsiEnableLogW", 0x1000, target, 0)
 }
-func (e *nativeEngine) RemoveAdvertised(source Source) uint32 {
+func (e *nativeEngine) Remove(product string) uint32 {
 	if e.logging("recovery-remove") != nil {
 		return 1603
 	}
-	// Supply the complete source already validated and pinned for this
-	// recovery. An advertised registration may no longer have a usable cache.
-	code, err := native("MsiInstallProductW", source.Path, "REMOVE=ALL LAUNCH=0 OPEN_DOCUMENTATION=0 REBOOT=ReallySuppress")
+	code, err := native("MsiConfigureProductExW", product, 0, 2, "REMOVE=ALL LAUNCH=0 OPEN_DOCUMENTATION=0 REBOOT=ReallySuppress")
 	if err != nil {
 		return 1603
 	}
