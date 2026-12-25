@@ -1627,7 +1627,7 @@ test('failed supplied assembly asks for current inputs rather than queuing an un
   assert.ok(button('Inspect job'));
   await unmount();
 });
-test('appearance save waits for deferred settings readback and uses its authoritative revision', async () => {
+test('appearance controls wait for deferred settings readback and save with its revision', async () => {
   const bridge = mock();
   await mount(bridge);
   const original = bridge.Operate;
@@ -1642,19 +1642,29 @@ test('appearance save waits for deferred settings readback and uses its authorit
   };
   await click('Settings');
   assert.equal(typeof complete, 'function');
+  const theme = field('Theme preference');
+  const motion = field('Reduce motion');
+  assert.equal(theme.disabled, true);
+  assert.equal(motion.disabled, true);
+  await act(async () => motion.closest('label').click());
+  assert.equal(motion.checked, false);
   assert.equal(button('Save appearance').disabled, true);
   await click('Save appearance');
   assert.equal(bridge.calls.some((call) => call.operation === 'settings.set'), false);
   await act(async () => complete());
   await tick();
+  assert.equal(theme.disabled, false);
+  assert.equal(motion.disabled, false);
   assert.equal(button('Save appearance').disabled, false);
   await fill('Theme preference', 'light');
+  await act(async () => motion.closest('label').click());
+  assert.equal(motion.checked, true);
   await click('Save appearance');
   const saves = bridge.calls.filter((call) => call.operation === 'settings.set');
   assert.equal(saves.length, 1);
   assert.deepEqual(saves[0].data, {
     section: 'appearance', revision: '3'.repeat(64),
-    value: { theme: 'light', reduced_motion: false },
+    value: { theme: 'light', reduced_motion: true },
   });
   await unmount();
 });

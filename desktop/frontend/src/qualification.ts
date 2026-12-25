@@ -725,7 +725,7 @@ async function qualifyJourney(
     const selector = view === 'Setup' ? '[aria-label="First-run setup"]' : `[aria-label="${view} controls"]`;
     const content = () => document.querySelector<HTMLElement>(selector);
     const focusTarget = () => [...(content()?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
-      .find(node => node.getClientRects().length > 0);
+      .find(node => node.getClientRects().length > 0 && (view !== 'Settings' || node.textContent === 'Save appearance'));
     await wait(() => !!focusTarget(), `The ${view} view did not show an enabled control.`);
     desktopDensityGeometry();
     const current = content()!;
