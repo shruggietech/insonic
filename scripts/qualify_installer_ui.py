@@ -271,12 +271,17 @@ class NativeUI:
         state={'name':name,'operation':operation,'fixture_msi_sha256':m.sha(msi),'pages':[],'actions':[],'progress_messages':0,'progress_observed':False,'bar_positions':[],'visible_phases':[],'terminal':None,'captures':[]}
         action_text=m.table_rows(m.CompoundFile(msi).streams,'ActionText');descriptions={row[1] for row in action_text if row[1]};described_actions={row[0] for row in action_text if row[1]}
         action_ready=threading.Event();progress_seen=threading.Event();done=threading.Event();inspection=ProgressInspection(progress_seen)
+        install_files_starts=0
+        required_file_actions=2 if operation=='upgrade' and cancel=='execution' else 1
         def observe(_,kind,message):
+            nonlocal install_files_starts
             category=kind&0xff000000
             if category==0x08000000:
                 action=(message or '').split(': ',1)[-1].split('.',1)[0]
                 state['actions'].append((message or '')[:350])
-                if action=='InstallFiles':action_ready.set()
+                if action=='InstallFiles':
+                    install_files_starts+=1
+                    if install_files_starts>=required_file_actions:action_ready.set()
                 if action in described_actions:inspection.start()
             if category==0x0a000000:
                 state['progress_messages']+=1

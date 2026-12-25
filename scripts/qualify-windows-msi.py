@@ -1632,14 +1632,18 @@ def cancellation_worker(installer,directory,output):
     import ctypes.wintypes as W
     dll=native_installer_dll(output.with_suffix('.msi.log'))
     Callback=C.WINFUNCTYPE(C.c_int,C.c_void_p,W.UINT,W.LPCWSTR)
-    state={'armed':False,'cancelled':False,'actions':[]}
+    state={'install_files_starts':0,'cancelled':False,'actions':[]}
     def handler(context,kind,message):
         kind=kind&0xff000000
         if kind==0x08000000:
             # ActionStart contains the standard action name, independent of paths.
-            if message and 'InstallFiles' in message:state['armed']=True;state['actions'].append('InstallFiles')
+            if message and 'InstallFiles' in message:
+                # The old product also executes InstallFiles during removal.
+                # Cancel during replacement, after that separate operation.
+                state['install_files_starts']+=1
+                state['actions'].append('InstallFiles')
             elif message and 'RemoveExistingProducts' in message:state['actions'].append('RemoveExistingProducts')
-        elif kind==0x0a000000 and state['armed']:
+        elif kind==0x0a000000 and state['install_files_starts']>=2:
             state['cancelled']=True;return 2 # IDCANCEL during progress is MSI cancellation.
         return 0
     callback=Callback(handler)
@@ -1650,7 +1654,7 @@ def cancellation_worker(installer,directory,output):
     dll.MsiSetExternalUIW(callback,(1<<8)|(1<<10),None)
     properties='INSTALLDIR="'+str(directory)+'" LICENSE_ACCEPTED=1 START_MENU=0 DESKTOP_SHORTCUT=0 LAUNCH=0 REBOOT=ReallySuppress'
     code=dll.MsiInstallProductW(str(installer),properties)
-    evidence={'exit_code':code,'callback_requested_cancel':state['cancelled'],'phase':'InstallFiles progress','actions':state['actions'],'policy_mutations':False}
+    evidence={'exit_code':code,'callback_requested_cancel':state['cancelled'],'phase':'replacement InstallFiles progress','actions':state['actions'],'policy_mutations':False}
     output.write_text(json.dumps(evidence,indent=2,sort_keys=True)+'\n',encoding='utf-8',newline='\n')
     if code!=1602 or not state['cancelled']:raise RuntimeError('native MSI cancellation did not return ERROR_INSTALL_USEREXIT: '+str(code))
 
@@ -1768,8 +1772,10 @@ def qualify(path,receipt,lane='all'):
             state.argtypes=[W.LPCWSTR];state.restype=C.c_int
             old_product=installed;new_product=m.product_code(new_version,upgrade)
             def restore_raw(label):
-                if state(old_product)!=-1 or state(new_product)!=-1 or any((install/f['path']).exists() for f in model['payload']):
-                    raise RuntimeError('raw MSI rollback did not remove both registrations and all owned program files')
+                old_state,new_state=state(old_product),state(new_product)
+                remaining=sum((install/f['path']).exists() for f in model['payload'])
+                if (old_state,new_state)!=(-1,-1) or remaining:
+                    raise RuntimeError(f'{label} left old state {old_state}, new state {new_state}, and {remaining} owned files')
                 run_installer(call(old,'Core,CLI',REMOVE='Desktop',START_MENU='0',DESKTOP_SHORTCUT='0'),logs/(label+'-manual-restore.log'))
                 if state(old_product)!=5 or state(new_product)!=-1:
                     raise RuntimeError('manual raw-MSI restoration did not restore the previous registration')
