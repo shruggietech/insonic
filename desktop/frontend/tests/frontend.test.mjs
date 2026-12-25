@@ -206,8 +206,8 @@ function mock() {
   };
   return bridge;
 }
-async function mount(bridge) {
-  window.localStorage.clear();
+async function mount(bridge, preservePreferences = false) {
+  if (!preservePreferences) window.localStorage.clear();
   document.body.innerHTML = '<div id="root"></div>';
   root = createRoot(document.getElementById('root'));
   await act(async () => root.render(createElement(App, { bridge })));
@@ -1630,6 +1630,14 @@ test('Jobs preserves committed status and repeats an unconfirmed action with the
     await click('Refresh selected job');
     assert.doesNotMatch(document.body.textContent, /Results are temporarily unavailable/);
     assert.match(document.body.textContent, /Import: Completed/);
+  } finally {
+    await unmount();
+  }
+  await mount(bridge, true);
+  try {
+    assert.equal(document.querySelector('[aria-label="Job ID"]').textContent, mid);
+    assert.match(document.body.textContent, /Import: Completed/);
+    assert.equal(retries.length, 2, 'reopening a job never resubmits its mutation');
   } finally {
     await unmount();
   }

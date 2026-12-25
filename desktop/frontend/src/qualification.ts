@@ -1034,6 +1034,14 @@ async function qualifyJourney(
   const retried = await call('work.results', importID, { limit: 25 });
   if (retried.items.find((item: Obj) => item.state !== 'failed')?.media_id !== admittedID)
     throw new Error('Retry duplicated the accepted recording.');
+  await click('Change library');
+  await click('Qualification switch target');
+  await wait(() => document.querySelector('.active-library')?.textContent?.includes('Qualification switch target') === true,
+    'The neighboring library did not open during job recovery.');
+  await click('Change library');
+  await click(fixtures.primary_label);
+  await wait(() => showsJob(importID) && details()?.textContent?.includes('Partial outcome') === true,
+    'Reopening the library did not restore the exact inspected job and outcome.');
   flags.ui_jobs_recovery = 'passed';
 
   await qualificationProgress(bridge, 'keyboard-help');

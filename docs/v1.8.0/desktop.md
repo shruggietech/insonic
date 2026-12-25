@@ -171,7 +171,8 @@ equivalents are `insonic work list --group active`,
 `insonic work list --group attention`, and `insonic work list --group history`.
 Open a job from Import, recording processing, Ask, or model setup to inspect
 its current attempt. A temporary read failure can leave the last known outcome
-visible. Refresh the job or reconnect to read its current status.
+visible. Refresh the job or reconnect to read its current status. Reopening the
+same library restores the last inspected job when Jobs was the last view.
 
 Failed or interrupted supplied-turn assembly requires resubmitting its transient inputs through the Library assembly controls. Jobs explains this action; generic retry does not reconstruct unsaved turn inputs. Durable import, processing and model-acquisition work retains its shared retry behavior.
 

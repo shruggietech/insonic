@@ -9,4 +9,5 @@
 Local verification passed the root, frontend, and shared-runtime checks and the
 hidden Windows WebView replay. The native recovery fixture uses real jobs,
 injects an unavailable results read, then verifies that the original accepted
-recording survives retry. The final hosted archives remain the package proof.
+recording survives retry and reopens the same job when the library returns.
+The final hosted archives remain the package proof.

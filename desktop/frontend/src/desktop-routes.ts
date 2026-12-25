@@ -29,6 +29,7 @@ export function routeGroup(screen: Screen) {
 const routeScreens: Screen[] = ['Library', 'Explore', 'Jobs', 'Speakers', 'Terms',
   'Settings', 'Pipelines', 'Models', 'Import presets'];
 const exploreSections = ['Find', 'Relationships', 'Ask', 'Saved Queries'];
+const jobIdentity = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 export function restoreRoute(id: string): Route {
   const overview: Route = { screen: 'Library', library: { view: 'overview' } };
@@ -43,7 +44,8 @@ export function restoreRoute(id: string): Route {
       return { screen: 'Explore', explore: exploreSections.includes(saved.explore) ? saved.explore : 'Find' };
     }
     if (saved.screen === 'Jobs') {
-      return { screen: 'Jobs', jobs: jobViews.includes(saved.jobs) ? saved.jobs : 'Active' };
+      const jobID = typeof saved.jobID === 'string' && jobIdentity.test(saved.jobID) ? saved.jobID : undefined;
+      return { screen: 'Jobs', jobs: jobViews.includes(saved.jobs) ? saved.jobs : 'Active', jobID };
     }
     return { screen: saved.screen };
   } catch {
@@ -54,9 +56,9 @@ export function restoreRoute(id: string): Route {
 
 export function rememberRoute(id: string, route: Route) {
   if (route.screen === 'Setup') return;
-  const { screen, library, explore, jobs } = route;
+  const { screen, library, explore, jobs, jobID } = route;
   writeDesktopPreference('insonic.desktop.route.' + id, JSON.stringify({
-    screen, explore, jobs,
+    screen, explore, jobs, jobID: screen === 'Jobs' ? jobID : undefined,
     library: library && 'view' in library ? { view: library.view } :
       screen === 'Library' ? { view: 'recordings' } : undefined,
   }));

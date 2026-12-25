@@ -152,7 +152,7 @@ export function Jobs({ client, initialWorkID, view, onView, onJob, openRecording
     {!page && <p role="status">Reading {view?.toLowerCase() ?? 'library'} jobs…</p>}
     {page?.data && <Table caption="Durable work" heads={['Operation', 'State', 'Stage', 'Input', 'Actions']}>
       {jobs.map(job => <tr key={jobID(job)}>
-        <td>{jobName(job.kind)}</td>
+        <td>{jobName(job.kind)} <code title={jobID(job)}>{String(jobID(job)).slice(0, 8)}</code></td>
         <td><StatusBadge status={job.state === 'failed' ? 'error' : job.state === 'succeeded' ? 'success' : 'neutral'}>
           {jobState(job)}
         </StatusBadge></td>
