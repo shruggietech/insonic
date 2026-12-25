@@ -16,6 +16,7 @@ import {
   Table,
 } from './components';
 import { appendCapture, Client, rationalSeconds, type Obj } from './client';
+import { useCatalogSave } from './catalog-save';
 import { ModelChoice } from './models';
 import { ImportProgress } from './import-progress';
 import { Originals } from './originals';
@@ -135,25 +136,6 @@ function useList(client: Client, operation: string, run: Run, active = true) {
     if (active && loadedWorkspace.current !== client.workspace) run(() => load());
   }, [client.workspace, active]);
   return { page, load };
-}
-function useCatalogSave(client: Client, run: Run) {
-  const [saving, setSaving] = useState(false);
-  const save = (action: (catalog: Client) => Promise<void>) => {
-    if (saving) return;
-    // A submitted mutation belongs to this workspace even when its retained
-    // editor is hidden by navigation.
-    const catalog = new Client(client.bridge);
-    catalog.select(client.workspace);
-    setSaving(true);
-    run(async () => {
-      try {
-        await action(catalog);
-      } finally {
-        setSaving(false);
-      }
-    });
-  };
-  return { saving, save };
 }
 const recordingSections = ['Overview & playback', 'Transcript', 'People', 'Metadata & originals', 'Processing history'] as const;
 type RecordingSection = typeof recordingSections[number];

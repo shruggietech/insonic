@@ -414,6 +414,49 @@ for (const { catalog, view, noun, field, submit, initialRevision } of [
   });
 }
 
+test('a biography policy save reconciles its accepted revision after leaving Speakers', async () => {
+  const b = mock(), operate = b.Operate;
+  let policy = {
+    revision: 2, selected_mode: 'off',
+    policy: {mode: 'off', stale_days: 180, max_run_calls: 12, max_run_ms: 600000},
+  };
+  let finish;
+  const revisions = [];
+  b.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation !== 'speakers.biography-policy') return response;
+    if (request.data) {
+      const { expected_revision, mode } = request.data;
+      assert.equal(expected_revision, policy.revision);
+      revisions.push(expected_revision);
+      policy = {revision: expected_revision + 1, selected_mode: mode, policy: {...policy.policy, mode}};
+      if (revisions.length === 1)
+        return new Promise(resolve => { finish = () => resolve({...response, result: policy}); });
+    }
+    return {...response, result: policy};
+  };
+  await mount(b);
+  try {
+    await click('People & Terms');
+    await click('Read biography policy');
+    await fill('Default biography mode', 'saved-only');
+    await click('Save biography policy');
+    assert.equal(typeof finish, 'function');
+    await click('Library');
+    await click('Back');
+    assert.equal(button('Save biography policy').disabled, true);
+    await act(async () => finish());
+    await tick();
+    assert.equal(button('Save biography policy').disabled, false);
+    await fill('Default biography mode', 'off');
+    await click('Save biography policy');
+    assert.deepEqual(revisions, [2, 3]);
+    assert.equal(policy.selected_mode, 'off');
+  } finally {
+    await unmount();
+  }
+});
+
 test('Explore graph and accessible table share nodes, save immutable definitions and separate layout with CAS',async()=>{
  const b=mock();await mount(b);await click('Saved Queries');await fill('Search operation','graph-view');await click('Run current query');assert.ok(document.querySelector('svg[aria-label^="Evidence graph"]'));assert.match(document.body.textContent,/Accessible graph nodes/);await click('Save query version');const first=b.calls.find(r=>r.operation==='query.save');assert.equal(first.data.expected_revision,0);assert.equal(first.data.query.definition.operation,'graph-view');
  await click('Save query version');assert.equal(b.calls.filter(r=>r.operation==='query.save').at(-1).data.expected_revision,1);await click('Save graph layout');const layout=b.calls.find(r=>r.operation==='views.save');assert.equal(layout.data.query_id,first.item_id);assert.equal(layout.data.expected_revision,0);assert.ok(Object.keys(layout.data.layout.positions).length>0);assert.ok(!JSON.stringify(layout.data).includes('Source statement'));await click('Expand relationships');assert.deepEqual(b.calls.filter(r=>r.operation==='query.run').at(-1).data.definition.filters.entity_ids,[row.id]);await unmount();
