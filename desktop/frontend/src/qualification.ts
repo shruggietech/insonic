@@ -883,8 +883,9 @@ async function qualifyJourney(
   // Playback can advance catalog authority. Request current counts before
   // starting a second drill-down, as a user can after returning to the chart.
   await click('Refresh library', true);
-  const timelineTable = () => document.querySelector<HTMLElement>('[aria-label="Library controls"] .library-browse-chart + details summary');
-  await requireLibraryMatches(() => !!timelineTable()?.getClientRects().length, 'The refreshed timeline table did not appear.');
+  const timelineTable = () => [...document.querySelectorAll<HTMLElement>('[aria-label="Library controls"] summary')]
+    .find(control => control.textContent === 'Timeline table' && control.getClientRects().length > 0);
+  await requireLibraryMatches(() => !!timelineTable(), 'The refreshed timeline table did not appear.');
   const tableToggle = timelineTable();
   if (!tableToggle) throw new Error('The timeline table has no accessible disclosure.');
   qualificationAction(() => tableToggle.click());
