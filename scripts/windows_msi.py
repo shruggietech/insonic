@@ -187,7 +187,7 @@ def installer_model(inv,inv_sha,license_text,upgrade=UPGRADE_CODE,version=None):
     for action,path,component in [('CheckGuiMenu','[InsonicMenu]insonic.lnk','GuiMenu'),('CheckCliMenu','[InsonicMenu]insonic CLI.lnk','CliMenu'),('CheckGuiDesktop','[DesktopFolder]insonic.lnk','GuiDesktop')]:add('CustomAction',action,2,'Launcher','--check-shortcut "'+path+'" '+component)
     add('CustomAction','OpenDocumentation',82,ident('f','insonic-launcher.exe'),'--documentation --interactive')
     add('CustomAction','CleanupSetupSource',66,'Launcher','--cleanup-setup [ProductCode]')
-    add('CustomAction','ReadInstallerDetails',194,'Launcher','--installer-details "[MsiLogFileLocation]"')
+    add('CustomAction','ReadInstallerDetails',66,'Launcher','--start-installer-details "[MsiLogFileLocation]"')
     add('CustomAction','ResetRemovalData',66,'Launcher','--reset-removal-data "[MsiLogFileLocation]"')
     add('CustomAction','SelectRemovalData',66,'Launcher','--select-removal-data "[MsiLogFileLocation]" [ProductCode]')
     add('CustomAction','ConfirmRemovalData',66,'Launcher','--confirm-removal-data "[MsiLogFileLocation]" [ProductCode] "[DeleteSetupSettings]"')

@@ -8,7 +8,9 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -17,13 +19,26 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const detailsPlaceholder = "Waiting for Windows Installer actions..."
-
 type detailsScroll struct {
 	size, mask      uint32
 	min, max        int32
 	page            uint32
 	position, track int32
+}
+
+// StartInstallerDetails lets the short MSI custom action finish immediately.
+// The log reader has no console, inherited streams or effect on MSI execution.
+func StartInstallerDetails(logPath string) error {
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	child := exec.Command(executable, "--installer-details", logPath)
+	child.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	if err := child.Start(); err != nil {
+		return err
+	}
+	return child.Process.Release()
 }
 
 func detailsAtEnd(pane uintptr) bool {
@@ -107,9 +122,12 @@ func (l installerDetailsLog) decode(raw []byte) string {
 // exact path. The native dialog continues to own the phase, progress and Cancel.
 func InstallerDetails(logPath string) error {
 	var pane uintptr
+	getClass := setupUI.NewProc("GetClassNameW")
 	for attempt := 0; attempt < 20; attempt++ {
 		_, pane = setupWindow("Details session "+logPath, func(control uintptr) bool {
-			return setupControlText(control) == detailsPlaceholder
+			var name [64]uint16
+			getClass.Call(control, uintptr(unsafe.Pointer(&name[0])), uintptr(len(name)))
+			return strings.HasPrefix(strings.ToLower(windows.UTF16ToString(name[:])), "richedit")
 		})
 		if pane != 0 {
 			break

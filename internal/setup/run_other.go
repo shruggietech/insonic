@@ -23,3 +23,4 @@ func ConfirmRemovalData(string, string, bool) error {
 	return errors.New("MSI removal requires Windows")
 }
 func ApplyRemovalData(string, string) error { return errors.New("MSI removal requires Windows") }
+func StartInstallerDetails(string) error    { return errors.New("MSI Details requires Windows") }

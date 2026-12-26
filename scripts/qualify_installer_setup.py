@@ -177,7 +177,7 @@ def qualify(stage,token,quiet_install):
     if ui.dll.MsiQueryProductStateW(product)!=-1:raise RuntimeError('exact setup refuses an existing ordinary-user product')
     transactions=[]
     try:
-        transactions.append(ui.run(source,directory,'setup-exact-install',selection='cli',native_process=True,setup_process=True))
+        transactions.append(ui.run(source,directory,'setup-exact-install',selection='cli',native_process=True,setup_process=True,details=True))
         if ui.dll.MsiQueryProductStateW(product)!=5:raise RuntimeError('exact setup did not install its actual product')
         q.installed_hashes(directory,json.loads((stage/'context-model.json').read_text(encoding='utf-8')),False)
         transactions.append(ui.run(source,directory,'setup-exact-remove',operation='remove',selection='cli',native_process=True,setup_process=True))

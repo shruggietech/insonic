@@ -31,6 +31,8 @@ func run(args []string) int {
 		var operation func() error
 		var errorTitle string
 		switch {
+		case len(args) == 2 && args[0] == "--start-installer-details":
+			operation = func() error { return setup.StartInstallerDetails(args[1]) }
 		case len(args) == 2 && args[0] == "--installer-details":
 			// MSI's asynchronous viewer never owns the caller's stdio.
 			_ = os.Stdin.Close()

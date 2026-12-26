@@ -6,6 +6,7 @@ package setup
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -38,7 +39,7 @@ func setupControlText(window uintptr) string {
 func setupWindow(marker string, match func(uintptr) bool) (uintptr, uintptr) {
 	var dialog, control uintptr
 	child := windows.NewCallback(func(window, _ uintptr) uintptr {
-		if setupControlText(window) == marker {
+		if strings.TrimSpace(setupControlText(window)) == marker {
 			dialog = 1
 		}
 		if match != nil && match(window) {

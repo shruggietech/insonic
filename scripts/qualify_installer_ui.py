@@ -472,6 +472,9 @@ class NativeUI:
                         if details_started and 'Hide details' in labels:
                             pane=next((c for c in controls if 'richedit' in self.klass(c).casefold()),None)
                             feed=self.text(pane,512*1024) if pane else ''
+                            if 'details_expanded' not in state:
+                                state['details_expanded']={'control':self.klass(pane) if pane else None,'initial':feed[:160]}
+                                state['captures'].append(self.capture(hwnd,name+'-details-expanded'))
                             if 'Action start' in feed and not details_sample:
                                 state['captures'].append(self.capture(hwnd,name+'-details'))
                                 details_sample=feed
@@ -666,7 +669,12 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
         if source.name not in json.dumps(before):raise RuntimeError('installed CLI did not read the retained recording metadata')
         draft=Path(os.environ['APPDATA'])/'insonic/setup-draft.json'
         draft.parent.mkdir(parents=True,exist_ok=True);draft.write_text('{}\n',encoding='utf-8')
-        checksums={path:m.sha(path) for path in (source,draft,selected/'.insonic/workspace.json',retained/'.insonic/workspace.json')}
+        preferences=Path(os.environ['APPDATA'])/'insonic-desktop.exe/EBWebView/Default/Preferences'
+        preferences.parent.mkdir(parents=True,exist_ok=True);preferences.write_text('{"theme":"dark"}\n',encoding='utf-8')
+        managed={path:m.sha(path) for path in (retained/'.insonic/artifacts').rglob('*') if path.is_file()}
+        if m.sha(source) not in managed.values():
+            raise RuntimeError('the retained library did not admit the original bytes')
+        checksums={path:m.sha(path) for path in (source,draft,preferences,selected/'.insonic/workspace.json',retained/'.insonic/workspace.json')}
         wait_for_removal_preflight(exact_directory)
         results.append(ui.run(exact_installer,exact_directory,'installed-apps-cancel',operation='remove',selection='cli',cancel='before',expected=1602,installed_apps=True))
         states(results[-1],{exact_product:5})
@@ -750,7 +758,8 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
         results.append(ui.run(exact_installer,exact_directory,'exact-reinstall',selection='cli'))
         states(results[-1],{exact_product:5})
         reopened=removal_cli(exact_directory,'--workspace',retained,'media','list')
-        if reopened!=before:raise RuntimeError('reinstalled CLI did not reopen the retained library and recording')
+        if reopened!=before or any(m.sha(path)!=digest for path,digest in managed.items()):
+            raise RuntimeError('reinstalled CLI did not reopen the retained library and recording bytes')
         wait_for_removal_preflight(exact_directory)
         results.append(ui.run(exact_installer,exact_directory,'installed-apps-delete-cancel',operation='remove',selection='cli',
             installed_apps=True,delete_library=selected,cancel='selected',expected=1602,execution_required=False))
@@ -760,7 +769,7 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
         results.append(ui.run(exact_installer,exact_directory,'installed-apps-delete',operation='remove',selection='cli',
             installed_apps=True,delete_library=selected))
         states(results[-1],{exact_product:-1})
-        if (selected/'.insonic').exists() or draft.exists() or any(m.sha(path)!=checksums[path] for path in (source,retained/'.insonic/workspace.json')):
+        if (selected/'.insonic').exists() or draft.exists() or preferences.exists() or any(m.sha(path)!=checksums[path] for path in (source,retained/'.insonic/workspace.json')):
             raise RuntimeError('selected removal did not preserve the unselected library and external original')
         results[-1]['data_verification']={'selected_library_removed':True,'settings_removed':True,
             'unselected_library_retained':True,'external_original_retained':True,'reinstall_reopened_recording':True}
