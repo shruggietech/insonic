@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RuntimeError, type Client, type Obj } from './client';
 import { Button } from './components';
 
@@ -58,12 +58,21 @@ export function useWorkSnapshot(client: Client, id: string | undefined, enabled:
   return snapshot?.id === id ? snapshot : undefined;
 }
 
-export function JobStatus({ client, id, active, accepted }: {
+export function JobStatus({ client, id, active, accepted, onSucceeded }: {
   client: Client; id: string; active: boolean; accepted: Obj;
+  onSucceeded?: () => void;
 }) {
   const [refresh, setRefresh] = useState(0);
   const current = useWorkSnapshot(client, id, active, refresh);
   const job = current?.work ?? accepted;
+  const completion = useRef('');
+  useEffect(() => {
+    if (!active || !onSucceeded || job.state !== 'succeeded') return;
+    const attempt = `${id}:${job.generation ?? 0}`;
+    if (completion.current === attempt) return;
+    completion.current = attempt;
+    onSucceeded();
+  }, [active, id, job.state, job.generation, onSucceeded]);
   return <>
     <p role="status">{jobName(job.kind)}: {jobState(job) || 'Accepted'}
       {job.phase && ` · ${jobStage(job)}`}</p>

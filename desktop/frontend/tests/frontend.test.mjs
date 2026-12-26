@@ -1075,8 +1075,26 @@ test('rendered direct processing carries named model choices and only published 
   );
   await unmount();
 });
-test('rendered pinned model registration matches the published manifest contract', async () => {
-  const bridge = mock();
+test('pinned model registration and acquisition refresh the visible installations after jobs complete', async () => {
+  const bridge = mock(), operate = bridge.Operate;
+  let finish, state = '';
+  const workIDs = { 'models.register': mid, 'models.acquire': wid };
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation === 'models.list') return { ...response, result: {
+      items: state ? [{ id: mid, name: 'Contract model', model_version: '1', state }] : [],
+    } };
+    if (Object.hasOwn(workIDs, request.operation)) return { ...response, result: {
+      work_id: workIDs[request.operation], kind: request.operation, state: 'pending',
+    } };
+    if (request.operation === 'work.show') return new Promise(resolve => {
+      finish = () => {
+        state = request.item_id === mid ? 'registered' : 'available';
+        resolve({ ...response, result: { work_id: request.item_id, generation: 1, state: 'succeeded' } });
+      };
+    });
+    return response;
+  };
   await mount(bridge);
   await click('Models & providers');
   for (const [label, value] of [
@@ -1098,6 +1116,17 @@ test('rendered pinned model registration matches the published manifest contract
     bridge.calls.some((c) => c.operation === 'models.acquire'),
     false,
   );
+  const installations = () => [...document.querySelectorAll('table')].find(table =>
+    table.caption?.textContent === 'Managed model installations');
+  assert.equal(installations().tBodies[0].rows.length, 0);
+  await act(async () => finish());
+  assert.equal(installations().tBodies[0].rows[0].cells[2].textContent, 'registered');
+  finish = undefined;
+  await click('Download pinned model');
+  assert.equal(typeof finish, 'function');
+  assert.equal(installations().tBodies[0].rows[0].cells[2].textContent, 'registered');
+  await act(async () => finish());
+  assert.equal(installations().tBodies[0].rows[0].cells[2].textContent, 'available');
   await unmount();
 });
 

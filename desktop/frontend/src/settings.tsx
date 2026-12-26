@@ -128,6 +128,12 @@ export function Settings({
     [fileSize, setFileSize] = useState('0'),
     [files, setFiles] = useState<Obj[]>([]);
   const [modelCompatibility,setModelCompatibility]=useState('');
+  const modelsRead = useRef(0);
+  const loadModels = async (afterID?: string) => {
+    const token = ++modelsRead.current;
+    const page = await client.call('models.list', '', { limit: 25, ...(afterID ? { after_id: afterID } : {}) });
+    if (token === modelsRead.current) setModels(page);
+  };
   const load = async (section?: Section) => {
     const s = await client.call('settings.show');
     if (section) {
@@ -178,10 +184,10 @@ export function Settings({
     if (active && !settings) run(load);
   }, [active, client.workspace]);
   useEffect(() => {
-    if (active && view === 'models') run(async () => {
+    if (active && view === 'models') {
       setVisitedModels(true);
-      setModels(await client.call('models.list', '', { limit: 25 }));
-    });
+      run(() => loadModels());
+    }
   }, [active, view, client.workspace]);
   useEffect(() => {
     if (!active || view !== 'credentials') {
@@ -587,6 +593,7 @@ export function Settings({
         <ModelSettings client={client} run={run} />
       </>}
       <Card heading="Downloaded models">
+        <Button variant="secondary" onClick={() => run(() => loadModels())}>Refresh model installations</Button>
         <Table
           caption="Managed model installations"
           heads={['Name', 'Version', 'State', 'Actions']}
@@ -637,16 +644,7 @@ export function Settings({
         </Table>
         <Pager
           next={models.next_id}
-          load={() =>
-            run(async () => {
-              setModels(
-                await client.call('models.list', '', {
-                  after_id: models.next_id,
-                  limit: 25,
-                }),
-              );
-            })
-          }
+          load={() => run(() => loadModels(models.next_id))}
         />
         {model && <Facts value={model} />}
       </Card>
@@ -734,7 +732,7 @@ export function Settings({
                   const work = await client.call(`models.${action}`, '', { manifest });
                   const id = work.work_id ?? work.id;
                   if (id) setModelJob({ id, work: { kind: `models.${action}`, ...work } });
-                  await load();
+                  await loadModels();
                 })
               }
             >
@@ -745,7 +743,8 @@ export function Settings({
           ))}
         </Actions>
         {modelJob && <>
-          <JobStatus key={modelJob.id} client={client} id={modelJob.id} active={active && view === 'models'} accepted={modelJob.work} />
+          <JobStatus key={modelJob.id} client={client} id={modelJob.id} active={active && view === 'models'}
+            accepted={modelJob.work} onSucceeded={() => run(() => loadModels())} />
           {openJob && <Button variant="secondary" onClick={event => openJob(modelJob.id, event.currentTarget)}>Open model job</Button>}
         </>}
         <p>
