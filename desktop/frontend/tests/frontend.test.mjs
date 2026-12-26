@@ -223,7 +223,11 @@ function button(text) {
   return found;
 }
 async function click(text) {
-  const group = { Speakers: 'People & Terms', Terms: 'People & Terms', Pipelines: 'Settings', Models: 'Settings' }[text];
+  const group = {
+    Speakers: 'People & Terms', Terms: 'People & Terms',
+    'Appearance & accessibility': 'Settings', 'Library & storage': 'Settings',
+    'Processing & pipelines': 'Settings', 'Models & providers': 'Settings', Credentials: 'Settings',
+  }[text];
   if (group && ![...document.querySelectorAll('button')].some(b => b.textContent === text && !b.closest('[hidden]'))) {
     await act(async () => button(group).click());
     await tick();
@@ -1071,10 +1075,28 @@ test('rendered direct processing carries named model choices and only published 
   );
   await unmount();
 });
-test('rendered pinned model registration matches the published manifest contract', async () => {
-  const bridge = mock();
+test('pinned model registration and acquisition refresh the visible installations after jobs complete', async () => {
+  const bridge = mock(), operate = bridge.Operate;
+  let finish, state = '';
+  const workIDs = { 'models.register': mid, 'models.acquire': wid };
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation === 'models.list') return { ...response, result: {
+      items: state ? [{ id: mid, name: 'Contract model', model_version: '1', state }] : [],
+    } };
+    if (Object.hasOwn(workIDs, request.operation)) return { ...response, result: {
+      work_id: workIDs[request.operation], kind: request.operation, state: 'pending',
+    } };
+    if (request.operation === 'work.show') return new Promise(resolve => {
+      finish = () => {
+        state = request.item_id === mid ? 'registered' : 'available';
+        resolve({ ...response, result: { work_id: request.item_id, generation: 1, state: 'succeeded' } });
+      };
+    });
+    return response;
+  };
   await mount(bridge);
-  await click('Settings');
+  await click('Models & providers');
   for (const [label, value] of [
     ['Model name', 'Contract model'],
     ['Model version', '1'],
@@ -1094,6 +1116,17 @@ test('rendered pinned model registration matches the published manifest contract
     bridge.calls.some((c) => c.operation === 'models.acquire'),
     false,
   );
+  const installations = () => [...document.querySelectorAll('table')].find(table =>
+    table.caption?.textContent === 'Managed model installations');
+  assert.equal(installations().tBodies[0].rows.length, 0);
+  await act(async () => finish());
+  assert.equal(installations().tBodies[0].rows[0].cells[2].textContent, 'registered');
+  finish = undefined;
+  await click('Download pinned model');
+  assert.equal(typeof finish, 'function');
+  assert.equal(installations().tBodies[0].rows[0].cells[2].textContent, 'registered');
+  await act(async () => finish());
+  assert.equal(installations().tBodies[0].rows[0].cells[2].textContent, 'available');
   await unmount();
 });
 
@@ -1119,7 +1152,7 @@ test('model aliases and configured source discovery use revisioned shared reques
     }
     return original(request);
   };
-  await mount(bridge);await click('Settings');
+  await mount(bridge);await click('Models & providers');
   await fill('Model alias name','speech');await fill('Exact model target JSON',JSON.stringify({kind:'base',id:mid,operation:'transcription'}));await click('Save model alias');
   assert.match(document.body.textContent,/speech/);assert.match(document.body.textContent,/Expected alias revision: 7/);
   await click('Edit alias speech');await fill('Exact model target JSON',JSON.stringify({kind:'base',id:wid,operation:'transcription'}));await click('Save model alias');
@@ -1172,8 +1205,8 @@ test('local import, processing and pipeline choices offer base aliases while ret
   await fill('Local recognition model reference','hosted-transcription');
   assert.equal([...field('Local recognition model').options].find(option=>option.value==='hosted-transcription').disabled,true);
   await click('Inspect local recognition model reference');assert.match(document.body.textContent,/Unavailable for local processing: hosted-only/);
-  await click('Pipelines');choices('recognition model','transcription');choices('diarization model','diarization');
-  await click('Settings');
+  await click('Processing & pipelines');choices('recognition model','transcription');choices('diarization model','diarization');
+  await click('Models & providers');
   const table=[...document.querySelectorAll('table')].find(table=>table.querySelector('caption')?.textContent==='Workspace model aliases');
   assert.match(table.textContent,/speaker-transcription/);assert.match(table.textContent,/hosted-transcription/);
   await unmount();
@@ -1263,7 +1296,7 @@ test('buffered playback is paused and current evidence removed after authority r
 test('connected pipeline dedicated fields save elected routes and inspect without executing them', async () => {
   const bridge = mock();
   await mount(bridge);
-  await click('Pipelines');
+  await click('Processing & pipelines');
   await fill('Pipeline name', 'Hosted route');
   await fill('Preset', 'connected');
   for (const stage of ['recognition', 'diarization']) {
@@ -1405,6 +1438,7 @@ test('speaker detail reads saved facts and literal sources in independent revisi
     speakerID = bridge.calls.find((call) => call.operation === 'speakers.set').item_id;
     const reads = () => bridge.calls.filter((call) => call.operation === 'speakers.biography');
     assert.equal(reads().length, 0);
+    await click('Biography');
     await click('Read saved biography');
     assert.match(document.body.textContent, /Saved café biography.*Context name/s);
     assert.match(document.body.textContent, /First accepted fact.*Exact source excerpt.*Workshop notes/s);
@@ -1425,6 +1459,7 @@ test('speaker detail reads saved facts and literal sources in independent revisi
     await fill('Speaker name', 'Another speaker');
     await click('Save speaker and aliases');
     assert.doesNotMatch(document.body.textContent, /Saved café biography/);
+    await click('Biography');
     await click('Read saved biography');
     assert.match(document.body.textContent, /No saved biography for this speaker/);
   } finally {
@@ -1458,6 +1493,7 @@ test('desktop submits one previewed biography election and retains its job when 
     await click('Speakers');
     await fill('Speaker name', 'Research fixture');
     await click('Save speaker and aliases');
+    await click('Biography');
     await click('Preview biography research');
     assert.match(document.body.textContent, /Research fixture.*fixture-model|fixture-model.*Research fixture/s);
     await click('Start biography research');
@@ -1470,6 +1506,98 @@ test('desktop submits one previewed biography election and retains its job when 
     await click('Read research status');
     assert.equal(bridge.calls.filter(call => call.operation === 'work.retry').at(-1).item_id, workID);
     assert.equal(bridge.calls.filter(call => call.operation === 'work.show').at(-1).item_id, workID);
+  } finally {
+    await unmount();
+  }
+});
+
+test('speaker models open the exact version and originating training job with a return to the person', async () => {
+  const bridge = mock(), operate = bridge.Operate;
+  const speakerID = '18dd9ee8-4ba4-49d1-8c27-6290c77a3c4e';
+  const modelID = 'a86569b9-5b0c-43b1-a39c-c508014e38b1';
+  const workID = 'c868cf60-45c1-4f37-a51f-31fea3e59886';
+  const speaker = { speaker: { id: speakerID, name: 'Model owner', state: 'active', revision: 1 }, aliases: [] };
+  const other = { speaker: { id: mid, name: 'Second person', state: 'active', revision: 1 }, aliases: [] };
+  const output = { id: modelID, speaker_id: speakerID, work_id: workID, kind: 'voice-embedding', name: 'Fixture profile' };
+  bridge.Operate = async request => {
+    let result;
+    switch (request.operation) {
+      case 'speakers.list': result = { items: [speaker, other] }; break;
+      case 'speakers.show': result = request.item_id === speakerID ? speaker : other; break;
+      case 'models.speaker.list': result = { items: [output] }; break;
+      case 'models.speaker.show': result = { output }; break;
+      case 'work.show': result = { work_id: workID, kind: 'models.train', state: 'succeeded', generation: 1 }; break;
+      case 'graph.neighborhood': return { error: { code: 'unavailable', message: 'Fixture graph offline.' } };
+      default: return operate(request);
+    }
+    assert.equal(validateNativeRequest(request).valid, true);
+    bridge.calls.push(request);
+    return { workspace_id: wid, result };
+  };
+  await mount(bridge);
+  try {
+    await click('Speakers');
+    await click('Edit Model owner');
+    await click('Speaker models');
+    const versionLink = button('Open model version');
+    await click('Open model version');
+    assert.equal(bridge.calls.find(call => call.operation === 'models.speaker.list').data.speaker_id, speakerID);
+    assert.equal(bridge.calls.find(call => call.operation === 'models.speaker.show').item_id, modelID);
+    await click('Open model training job');
+    assert.equal(bridge.calls.filter(call => call.operation === 'work.show').at(-1).item_id, workID);
+    await click('Return to Settings');
+    assert.equal(document.activeElement, button('Open model training job'));
+    await click('Return to Speakers');
+    assert.equal(document.activeElement, versionLink);
+    assert.equal(button('Speaker models').getAttribute('aria-current'), 'page');
+
+    await click('Open model version');
+    await click('Open model owner');
+    await click('Edit Second person');
+    const relationships = button("Explore this person's relationships");
+    await click("Explore this person's relationships");
+    const beforeReturn = bridge.calls.filter(call => call.operation === 'speakers.show').length;
+    await click('Return to Speakers');
+    assert.equal(field('Speaker name').value, 'Second person');
+    assert.equal(document.activeElement, relationships);
+    assert.equal(bridge.calls.filter(call => call.operation === 'speakers.show').length, beforeReturn);
+  } finally {
+    await unmount();
+  }
+});
+
+test('late speaker evidence never populates a different person', async () => {
+  const bridge = mock(), operate = bridge.Operate;
+  let finish;
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation !== 'speakers.select') return response;
+    return new Promise(resolve => {
+      finish = () => resolve({ ...response, result: {
+        selection: {
+          items: [{ reference: { recording_id: 'First person only', cue_id: 'fixture' }, source_intervals: [] }],
+        },
+      } });
+    });
+  };
+  await mount(bridge);
+  try {
+    await click('Speakers');
+    await fill('Speaker name', 'First person');
+    await click('Save speaker and aliases');
+    await click('New speaker');
+    await fill('Speaker name', 'Second person');
+    await click('Save speaker and aliases');
+    await click('Edit First person');
+    await click('Evidence & source audio');
+    await click('Inspect current speaker evidence');
+    assert.equal(typeof finish, 'function');
+
+    await click('Edit Second person');
+    await click('Evidence & source audio');
+    await act(async () => finish());
+    assert.equal(field('Speaker name').value, 'Second person');
+    assert.doesNotMatch(document.querySelector('[aria-label="Evidence & source audio"]').textContent, /First person only/);
   } finally {
     await unmount();
   }
@@ -1551,6 +1679,7 @@ test('mixed untimed speaker participation retains playable source intervals', as
   await click('Speakers');
   await fill('Speaker name', 'Mixed participation');
   await click('Save speaker and aliases');
+  await click('Evidence & source audio');
   await click('Inspect current speaker evidence');
   assert.match(
     document.querySelector('table caption').parentElement.textContent,
@@ -1780,6 +1909,7 @@ test('settings appearance CAS and credential protected entry keep secrets out of
     revision: '3'.repeat(64),
     value: { theme: 'light', reduced_motion: false },
   });
+  await click('Credentials');
   await fill('Credential reference ID', mid);
   await fill('New credential value', 'synthetic-test-only');
   await click('Add credential');
@@ -1795,6 +1925,69 @@ test('settings appearance CAS and credential protected entry keep secrets out of
     false,
   );
   await unmount();
+});
+
+test('settings conflicts reload only the affected section and use the new revision', async () => {
+  const bridge = mock(), operate = bridge.Operate;
+  let revision = '3'.repeat(64), theme = 'system';
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation === 'settings.set' && request.data.section === 'appearance') {
+      if (request.data.revision !== revision)
+        return { error: { code: 'conflict', message: 'Settings changed.' } };
+      theme = request.data.value.theme;
+    }
+    if (request.operation === 'settings.show') {
+      response.result.sections.appearance = { revision, value: { theme, reduced_motion: false } };
+    }
+    return response;
+  };
+  await mount(bridge);
+  try {
+    await click('Processing & pipelines');
+    await act(async () => field('Edit explicit workspace media tools').click());
+    await fill('ffprobe executable path', '/draft/ffprobe');
+    await click('Appearance & accessibility');
+    revision = 'b'.repeat(64);
+    theme = 'dark';
+    await fill('Theme preference', 'light');
+    await click('Save appearance');
+    assert.match(document.querySelector('[role="alert"]').textContent, /changed since you opened it/);
+    assert.equal(field('Theme preference').value, 'light');
+    assert.equal(button('Save appearance').disabled, true);
+    await click('Reload appearance');
+    assert.equal(field('Theme preference').value, 'dark');
+    await fill('Theme preference', 'light');
+    await click('Save appearance');
+    assert.equal(bridge.calls.filter(request => request.operation === 'settings.set').at(-1).data.revision, revision);
+    await click('Processing & pipelines');
+    assert.equal(field('ffprobe executable path').value, '/draft/ffprobe');
+  } finally {
+    await unmount();
+  }
+});
+
+test('contextual credential help opens the installed topic and Escape restores its opener', async () => {
+  const bridge = mock();
+  let opened;
+  bridge.OpenHelpTopic = async topic => {
+    opened = topic;
+    return { result: { url: '/assets/help/docs/latest/secrets/index.html' } };
+  };
+  await mount(bridge);
+  try {
+    await click('Credentials');
+    const opener = button('Help with credentials');
+    await click('Help with credentials');
+    assert.equal(opened, 'secrets');
+    assert.equal(document.activeElement, button('Close documentation'));
+    await act(async () => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })));
+    assert.equal(document.querySelector('iframe'), null);
+    assert.equal(document.activeElement, opener);
+    assert.equal(button('Credentials').getAttribute('aria-current'), 'page');
+  } finally {
+    await unmount();
+  }
 });
 test('reopened vault and session selections remain authoritative until an explicit backend change', async () => {
   for (const selected of ['vault', 'session']) {
@@ -1813,7 +2006,7 @@ test('reopened vault and session selections remain authoritative until an explic
       return { result: { state: 'configured' } };
     };
     await mount(bridge);
-    await click('Settings');
+    await click('Credentials');
     assert.equal(field('Credential backend').value, selected);
     assert.equal(button('Select credential backend').disabled, true);
     await click('Select credential backend');
@@ -1847,7 +2040,7 @@ test('failed authoritative settings reads never guess or submit a credential bac
         })
       : original(request);
   await mount(bridge);
-  await click('Settings');
+  await click('Credentials');
   assert.equal(field('Credential backend').value, '');
   assert.equal(button('Select credential backend').disabled, true);
   await click('Select credential backend');
@@ -1878,7 +2071,7 @@ test('effective package tools remain read-only and unchanged saves never persist
     return response;
   };
   await mount(bridge);
-  await click('Settings');
+  await click('Processing & pipelines');
   assert.match(document.body.textContent, /\/package-A\/ffprobe.exe/);
   assert.match(document.body.textContent, /\/package-A\/cueson.exe/);
   assert.equal(field('ffprobe executable path').value, '');
@@ -1930,7 +2123,7 @@ test('explicit media overrides are intentional and resetting rereads relocated p
     return response;
   };
   await mount(bridge);
-  await click('Settings');
+  await click('Processing & pipelines');
   await act(async () => field('Edit explicit workspace media tools').click());
   await tick();
   assert.equal(field('ffprobe executable path').value, '');
@@ -2001,7 +2194,7 @@ test('saved tool settings reopen and save under the current contract', async () 
   };
   await mount(bridge);
   try {
-    await click('Settings');
+    await click('Processing & pipelines');
     assert.equal(field('ffprobe executable path').value, media.ffprobe.path);
     assert.equal(field('Cueson executable path').value, processing.cueson.executable);
     const advancedMedia = JSON.parse(field('Advanced media tool contract').value);
@@ -2057,7 +2250,7 @@ test('processing tool reset uses the observed workspace revision and clears expl
     return response;
   };
   await mount(bridge);
-  await click('Settings');
+  await click('Processing & pipelines');
   assert.equal(field('Cueson executable path').value, '/explicit/cueson.exe');
   await click('Reset processing tools to installed defaults');
   assert.deepEqual(
@@ -2361,7 +2554,7 @@ test('initial desktop roster preserves explicit empty membership',async()=>{
 test('six backend forms use shared bootstrap and keep initial credentials out of runtime requests',async()=>{
  const b=mock(),bootstrap=[];
  b.BackendSetup=async(action,path,plan,protectedInput,mode,id)=>{const draft=JSON.parse(plan);bootstrap.push({action,path,draft,protected:JSON.parse(protectedInput),mode,id});if(action==='plan'){return {result:{configuration:{...draft,kind:'workspace-config',control_directory:'.insonic',profiles:draft.profiles}}}};if(action==='preflight')return {result:{roles:[{role:'catalog',dimensions:{authentication:'passed'}}]}};return {error:{code:'unavailable',message:'Fixture rejected provisioning'}}};
- b.CancelOperation=async()=>true;await mount(b);await click('Settings');
+ b.CancelOperation=async()=>true;await mount(b);await click('Library & storage');
  await fill('Backend workspace path','C:/fixture/new library');await fill('storage backend','s3');await fill('storage endpoint','https://storage.example');await fill('storage bucket','fixture');await fill('storage credential access key','fixture-access');await fill('storage credential secret key','initial-private-secret');await fill('catalog backend','postgresql');await fill('catalog host','db.example');await fill('graph backend','arcadedb');await fill('graph endpoint','https://graph.example');
  await click('Preflight selected backends');const probe=bootstrap.find(x=>x.action==='preflight');assert.ok(probe);assert.equal(probe.draft.profiles.storage.adapter_id,'s3');assert.equal(probe.draft.profiles.catalog.configuration.tls_mode,'verify-full');assert.equal(probe.draft.profiles.graph.adapter_id,'arcadedb');assert.ok(Object.values(probe.protected.session).some(v=>v.secret_key==='initial-private-secret'));assert.equal(JSON.stringify(probe.draft).includes('initial-private-secret'),false);assert.equal(JSON.stringify(b.calls.filter(x=>x.operation!=='Credential')).includes('initial-private-secret'),false);
  await fill('storage backend','filesystem');await fill('catalog backend','sqlite');await fill('graph backend','ladybugdb');await click('Prepare backend plan');const local=bootstrap.filter(x=>x.action==='plan').at(-1);assert.deepEqual(Object.values(local.draft.profiles).map(x=>x.adapter_id),['filesystem','sqlite','ladybugdb']);await unmount();

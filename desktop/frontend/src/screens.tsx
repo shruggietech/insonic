@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LibraryBrowse, libraryViews, readDesktopPreference, writeDesktopPreference, type BrowseView, type LibraryDrill, type LibraryView } from './library-browse';
 export { Jobs } from './jobs';
 import { clockLabel, type OpenRelationships, type SourceLink } from './source-link';
@@ -24,7 +24,8 @@ import { Originals } from './originals';
 import { PlaybackPlayer, usePlayback } from './playback';
 import { SpeakerBiography } from './speaker-biography';
 import { BiographyDiscovery, BiographyPolicy, BiographyResearch } from './biography-research';
-import { SpeakerTraining, RosterMatching } from './speaker-models';
+import { PersonModelOutputs, SpeakerTraining, RosterMatching } from './speaker-models';
+import type { HelpTopic } from './help';
 import {
   lines,
   pipelinePayload,
@@ -144,11 +145,13 @@ type DetailRequest = ({ recording: string; source?: never } | { source: SourceLi
   origin?: LibraryView; drill?: LibraryDrill; section?: RecordingSection;
 };
 export type LibraryRequest = { view: LibraryView; drill?: LibraryDrill } | DetailRequest;
-export function Library({ client, run, openJob, active, request, onRoute, onReturn, openPresets, openRelationships, returnToExplore }: Props & {
+export function Library({ client, run, openJob, active, request, onRoute, onReturn, openPresets, openRelationships, returnToExplore, openPerson, openProcessingSettings }: Props & {
   openJob?: (id: string) => void; active: boolean;
   request?: LibraryRequest; onRoute: (request: LibraryRequest) => void; onReturn: (request: LibraryRequest) => void;
   openPresets: () => void;
   openRelationships?: OpenRelationships; returnToExplore?: () => void;
+  openPerson?: (id: string, origin: HTMLElement) => void;
+  openProcessingSettings?: (origin: HTMLElement) => void;
 }) {
   const preference = 'insonic.library.view.' + client.workspace;
   const [view, setView] = useState<LibraryView | 'detail'>(() =>
@@ -592,7 +595,7 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
                 {value:'',label:'First audio track'},...(entry.facts?.streams??[]).filter((stream:Obj)=>stream.codec_type==='audio').map((stream:Obj)=>({value:String(stream.index),label:`Track ${stream.index}: ${stream.tags?.language??'unknown language'}, ${stream.channels??'?'} channels`}))
               ]}/>}
               <Button disabled={!playbackReady} onClick={() => run(() => play())}>Play recording audio</Button>
-              {openRelationships && <Button variant="secondary" onClick={() => openRelationships('media:' + entryID)}>Explore relationships</Button>}
+              {openRelationships && <Button variant="secondary" onClick={event => openRelationships('media:' + entryID, event.currentTarget)}>Explore relationships</Button>}
               {entry.subtitle_publication_id && <Button variant="secondary" onClick={()=>run(async()=>{
                 await client.call('media.import','',{kind:'import-manifest',schema_version:'1.8.0',defaults:{replace_transcript:replaceTranscript,attribution:admissionAttribution,...(admissionAttribution==='diarize'?{diarization_model_id:diarizationModel}:{})},items:[{record:entryID,transcript:'<managed>'}]});await refresh();
               })}>Convert managed legacy subtitle</Button>}
@@ -807,6 +810,9 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
                 ...pipelines.map((p) => ({ value: p.id, label: p.name })),
               ]}
             />
+            {openProcessingSettings && <Button variant="secondary" onClick={event => openProcessingSettings(event.currentTarget)}>
+              Manage processing pipelines
+            </Button>}
             {pipelineCursor && (
               <Button
                 variant="secondary"
@@ -1104,6 +1110,9 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
                     ...speakers.map((s) => ({ value: s.id, label: s.name })),
                   ]}
                 />
+                {person && openPerson && <Button variant="secondary" onClick={event => openPerson(person, event.currentTarget)}>
+                  Open known person
+                </Button>}
                 {speakerCursor && (
                   <Button
                     variant="secondary"
@@ -1456,9 +1465,16 @@ export function Pipelines({ client, run }: Props) {
     </>
   );
 }
-export function Speakers({ client, run, openRelationships, active = true }: Props & {
+const speakerViews = ['Identity & aliases', 'Evidence & source audio', 'Biography', 'Speaker models'] as const;
+
+export function Speakers({ client, run, openRelationships, active = true, person, openModel, openJob, openHelp }: Props & {
   openRelationships?: OpenRelationships; active?: boolean;
+  person?: { id: string };
+  openModel?: (speakerID: string, versionID: string | undefined, origin: HTMLElement) => void;
+  openJob?: (id: string, origin: HTMLElement) => void;
+  openHelp?: (topic: HelpTopic, origin: HTMLElement) => void;
 }) {
+  const [view, setView] = useState<typeof speakerViews[number]>('Identity & aliases');
   const [selectedForResearch, setSelectedForResearch] = useState<string[]>([]);
   const { page, load } = useList(client, 'speakers.list', run, active);
   const { saving, save } = useCatalogSave(client, run);
@@ -1473,10 +1489,28 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
     [evidence, setEvidence] = useState<Obj>();
   const [recordingScope, setRecordingScope] = useState('');
   const sourceAudio = useRef<HTMLAudioElement | null>(null);
+  const personHeading = useRef<HTMLHeadingElement>(null);
+  const selection = useRef(0);
+  const evidenceRequest = useRef(0);
+  const playbackRequest = useRef(0);
+  const consumedPeople = useRef(new WeakSet<{ id: string }>());
+  const speakerID = current?.speaker.id;
+  const viewingEvidence = active && view === 'Evidence & source audio';
+  const playbackScope = useRef({ speakerID, viewingEvidence });
+  playbackScope.current = { speakerID, viewingEvidence };
+  useLayoutEffect(() => {
+    if (speakerID && active) personHeading.current?.focus();
+  }, [speakerID]);
+  useLayoutEffect(() => {
+    if (!viewingEvidence) {
+      evidenceRequest.current++;
+      playbackRequest.current++;
+    }
+  }, [viewingEvidence]);
   useEffect(() => {
     const url = evidence?.playback?.url;
     if (!url) return;
-    if (!active) {
+    if (!viewingEvidence) {
       sourceAudio.current?.pause();
       setEvidence(undefined);
       return;
@@ -1509,10 +1543,12 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
       clearInterval(timer);
       void client.bridge.ClosePlayback(url).catch(() => {});
     };
-  }, [evidence?.playback?.url, active]);
+  }, [evidence?.playback?.url, viewingEvidence]);
   const update = (key: string, value: string) =>
     setValues((v) => ({ ...v, [key]: value }));
   const applySpeaker = (s: Obj, draft?: Obj) => {
+    evidenceRequest.current++;
+    playbackRequest.current++;
     setCurrent(s);
     setValues(previous => draft && previous !== draft ? previous : {
       name: s.speaker.name,
@@ -1523,17 +1559,45 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
     });
     setEvidence(undefined);
   };
-  const select = async (id: string) => {
-    client.invalidate();
-    applySpeaker(await client.call('speakers.show', id));
+  const select = async (id: string, requested?: { id: string }) => {
+    const token = ++selection.current;
+    evidenceRequest.current++;
+    playbackRequest.current++;
+    const value = await client.call('speakers.show', id);
+    if (token !== selection.current) return;
+    applySpeaker(value);
+    setView('Identity & aliases');
+    if (requested) consumedPeople.current.add(requested);
+  };
+  useEffect(() => {
+    if (!active || !person || consumedPeople.current.has(person)) return;
+    if (speakerID === person.id) consumedPeople.current.add(person);
+    else run(() => select(person.id, person));
+  }, [active, person]);
+  const loadEvidence = async (cursor?: string) => {
+    const token = ++evidenceRequest.current;
+    playbackRequest.current++;
+    if (!cursor) setEvidence(undefined);
+    const page = await client.call('speakers.select', speakerID, {
+      limit: 25,
+      ...(recordingScope ? { recording_id: recordingScope } : {}),
+      ...(cursor ? { cursor } : {}),
+    });
+    if (token === evidenceRequest.current && playbackScope.current.viewingEvidence &&
+        playbackScope.current.speakerID === speakerID) setEvidence(page);
   };
   return (
     <>
       <Card heading="Speakers">
-        <Button
+        <Actions><Button
           variant="secondary"
           disabled={saving}
           onClick={() => {
+            if (person) consumedPeople.current.add(person);
+            ++selection.current;
+            evidenceRequest.current++;
+            playbackRequest.current++;
+            setView('Identity & aliases');
             setCurrent(undefined);
             setValues({
               name: '',
@@ -1547,6 +1611,8 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
         >
           New speaker
         </Button>
+        {openHelp && <Button variant="secondary" onClick={event => openHelp('speakers', event.currentTarget)}>Help with speakers</Button>}
+        </Actions>
         <Table
           caption="Known people"
           heads={['Name', 'State', 'Revision', 'Details', 'Research selection']}
@@ -1557,10 +1623,13 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
               <td>{s.state}</td>
               <td>{s.revision}</td>
               <td>
-                <Button variant="ghost" disabled={saving} onClick={() => run(() => select(s.id))}>
+                <Button variant="ghost" disabled={saving} onClick={() => {
+                  if (person) consumedPeople.current.add(person);
+                  run(() => select(s.id));
+                }}>
                   Edit {s.name}
                 </Button>
-                {openRelationships && <Button variant="secondary" onClick={() => openRelationships('speaker:' + s.id)}>Explore relationships</Button>}
+                {openRelationships && <Button variant="secondary" onClick={event => openRelationships('speaker:' + s.id, event.currentTarget)}>Explore relationships</Button>}
               </td>
               <td><Check label={`Select ${s.name} for research`} value={selectedForResearch.includes(s.id)}
                 onChange={checked => setSelectedForResearch(previous => checked ? [...previous, s.id] : previous.filter(id => id !== s.id))} /></td>
@@ -1569,10 +1638,22 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
         </Table>
         <Pager next={page.next_id} load={() => run(() => load(page.next_id))} />
       </Card>
-      <BiographyPolicy client={client} run={run} />
       {selectedForResearch.length > 0 && <BiographyResearch key={`selected-research:${selectedForResearch.join(',')}`}
         client={client} run={run} speakerIDs={selectedForResearch} />}
-      <Card heading={current ? 'Edit speaker' : 'Create speaker'}>
+      {!current && <details><summary>Library biography research defaults</summary>
+        <BiographyPolicy client={client} run={run} />
+      </details>}
+      {current && <>
+        <h2 ref={personHeading} tabIndex={-1}>{current.speaker.name}</h2>
+        <nav className="library-browse-nav" aria-label="Speaker details">
+          {speakerViews.map(item => <Button key={item} variant={item === view ? 'primary' : 'ghost'}
+            aria-current={item === view ? 'page' : undefined} onClick={() => setView(item)}>{item}</Button>)}
+        </nav>
+        {openRelationships && <Button variant="secondary" onClick={event =>
+          openRelationships('speaker:' + current.speaker.id, event.currentTarget)}>Explore this person's relationships</Button>}
+      </>}
+      <section aria-label="Identity & aliases" hidden={view !== 'Identity & aliases'}>
+      <Card heading={current ? 'Identity and aliases' : 'Create speaker'}>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -1617,7 +1698,10 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
           />
           <Button type="submit" disabled={saving}>Save speaker and aliases</Button>
         </form>
-        {current && (
+      </Card>
+      </section>
+      {current && <section aria-label="Evidence & source audio" hidden={view !== 'Evidence & source audio'}>
+        <Card heading="Current speaker evidence">
           <>
             <Input
               label="Evidence recording filter"
@@ -1627,20 +1711,7 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
             />
             <Button
               variant="secondary"
-              onClick={() =>
-                run(async () => {
-                  client.invalidate();
-                  setEvidence(undefined);
-                  setEvidence(
-                    await client.call('speakers.select', current.speaker.id, {
-                      limit: 25,
-                      ...(recordingScope
-                        ? { recording_id: recordingScope }
-                        : {}),
-                    }),
-                  );
-                })
-              }
+              onClick={() => run(() => loadEvidence())}
             >
               Inspect current speaker evidence
             </Button>
@@ -1671,6 +1742,7 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
                               onClick={() =>
                                 run(async () => {
                                   const generation = client.generation;
+                                  const token = ++playbackRequest.current;
                                   const start = rationalSeconds(
                                     interval.start_seconds,
                                   );
@@ -1690,7 +1762,9 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
                                   );
                                   if (response.error)
                                     throw new Error(response.error.message);
-                                  if (generation !== client.generation) {
+                                  if (token !== playbackRequest.current || generation !== client.generation ||
+                                      !playbackScope.current.viewingEvidence ||
+                                      playbackScope.current.speakerID !== speakerID) {
                                     if (response.result?.url)
                                       await client.bridge.ClosePlayback(
                                         response.result.url,
@@ -1730,40 +1804,34 @@ export function Speakers({ client, run, openRelationships, active = true }: Prop
                 )}
                 <Pager
                   next={evidence.next_cursor}
-                  load={() =>
-                    run(async () => {
-                      setEvidence(
-                        await client.call(
-                          'speakers.select',
-                          current.speaker.id,
-                          {
-                            cursor: evidence.next_cursor,
-                            limit: 25,
-                            ...(recordingScope
-                              ? { recording_id: recordingScope }
-                              : {}),
-                          },
-                        ),
-                      );
-                    })
-                  }
+                  load={() => run(() => loadEvidence(evidence.next_cursor))}
                 />
               </>
             )}
           </>
-        )}
-      </Card>
-      {current && (
+        </Card>
+      </section>}
+      {current && view === 'Biography' && <section aria-label="Biography">
         <SpeakerBiography key={`biography:${current.speaker.id}`} client={client} run={run} speakerID={current.speaker.id} />
-      )}
-      {current && !selectedForResearch.length && <BiographyResearch key={`speaker-research:${current.speaker.id}`}
-        client={client} run={run} speakerIDs={[current.speaker.id]} />}
-      {current&&<SpeakerTraining key={current.speaker.id} client={client} run={run} speakerID={current.speaker.id}/>}
+        {!selectedForResearch.length && <BiographyResearch key={`speaker-research:${current.speaker.id}`}
+          client={client} run={run} speakerIDs={[current.speaker.id]} />}
+        <details><summary>Library biography research defaults</summary>
+          <BiographyPolicy client={client} run={run} />
+        </details>
+      </section>}
+      {current && view === 'Speaker models' && <section aria-label="Speaker models">
+        {openModel && openJob && <PersonModelOutputs key={current.speaker.id} client={client} run={run}
+          speakerID={current.speaker.id} active={active} openModel={openModel} openJob={openJob} />}
+        <details><summary>Datasets and elected training</summary>
+          <SpeakerTraining key={current.speaker.id} client={client} run={run} speakerID={current.speaker.id} openJob={openJob} />
+        </details>
+      </section>}
     </>
   );
 }
-export function Terms({ client, run, openRelationships, active = true }: Props & {
+export function Terms({ client, run, openRelationships, active = true, openHelp }: Props & {
   openRelationships?: OpenRelationships; active?: boolean;
+  openHelp?: (topic: HelpTopic, origin: HTMLElement) => void;
 }) {
   const { page, load } = useList(client, 'terms.list', run, active);
   const { saving, save } = useCatalogSave(client, run);
@@ -1812,6 +1880,7 @@ export function Terms({ client, run, openRelationships, active = true }: Props &
         >
           New term
         </Button>
+        {openHelp && <Button variant="secondary" onClick={event => openHelp('terms', event.currentTarget)}>Help with recognition terms</Button>}
         <Table
           caption="Recognition terminology"
           heads={['Term', 'Language', 'State', 'Details']}
@@ -1825,7 +1894,7 @@ export function Terms({ client, run, openRelationships, active = true }: Props &
                 <Button variant="ghost" disabled={saving} onClick={() => run(() => select(t.id))}>
                   Edit {t.canonical}
                 </Button>
-                {openRelationships && <Button variant="secondary" onClick={() => openRelationships('term:' + t.id)}>Explore relationships</Button>}
+                {openRelationships && <Button variant="secondary" onClick={event => openRelationships('term:' + t.id, event.currentTarget)}>Explore relationships</Button>}
               </td>
             </tr>
           ))}
@@ -1891,6 +1960,8 @@ export function Terms({ client, run, openRelationships, active = true }: Props &
           />
           <Button type="submit" disabled={saving}>Save term</Button>
         </form>
+        {current && openRelationships && <Button variant="secondary" onClick={event =>
+          openRelationships('term:' + current.id, event.currentTarget)}>Explore this term's relationships</Button>}
       </Card>
       <Card heading="Recognition context preview">
         <CatalogChoice

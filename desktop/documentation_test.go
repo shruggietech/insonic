@@ -25,6 +25,28 @@ func TestOfflineHelpBeforeWorkspaceAndOpeningFailure(t *testing.T) {
 	}
 }
 
+func TestOfflineHelpTopicsUseInstalledPages(t *testing.T) {
+	files := fstest.MapFS{
+		"offline-manifest.json":           {Data: []byte("{\"version\":\"" + contracts.Version + "\",\"entrypoint\":\"docs/index.html\"}")},
+		"docs/index.html":                 {Data: []byte("<h1>Help</h1>")},
+		"docs/latest/secrets/index.html":  {Data: []byte("<h1>Credentials</h1>")},
+		"docs/latest/speakers/index.html": {Data: []byte("<h1>Speakers and terminology</h1>")},
+	}
+	b := &Bridge{helpAssets: files}
+	for topic, want := range map[string]string{
+		"secrets": "/assets/help/docs/latest/secrets/index.html",
+		"terms":   "/assets/help/docs/latest/speakers/index.html#specialized-terms",
+	} {
+		response := b.OpenHelpTopic(topic)
+		if response.Error != nil || response.Result.(map[string]any)["url"] != want {
+			t.Fatal(topic, response)
+		}
+	}
+	if response := b.OpenHelpTopic("storage"); response.Error == nil || response.Error.Reason != "documentation_open" {
+		t.Fatal(response)
+	}
+}
+
 func TestOfflineHelpPolicyDoesNotRestrictRuntimeRequests(t *testing.T) {
 	handler := HelpAssetPolicy(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
 	for _, name := range []string{"/assets/help/docs/index.html", "/assets/help/brand/fonts/fonts.css", "/runtime/operate"} {

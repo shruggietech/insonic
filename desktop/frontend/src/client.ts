@@ -11,6 +11,7 @@ export interface NativeBridge {
   OpenFileMenu?():Promise<Response>;
   NativeMenuReady?():Promise<boolean>;
   OpenHelp?(): Promise<Response>;
+  OpenHelpTopic?(topic: string): Promise<Response>;
   OpenHelpReference?(url:string):Promise<Response>;
   Show(): Promise<Response>;
   SetupDraft?(action: string, input: string, requestID: string): Promise<Response>;

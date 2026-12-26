@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Actions,
   Area,
@@ -11,14 +11,43 @@ import {
   Select,
   Table,
 } from './components';
-import { Client, result, type Obj } from './client';
+import { Client, result, RuntimeError, StaleResponse, type Obj } from './client';
 import { uuid } from './forms';
-import { Pager, type Run } from './screens';
+import { Pager, Pipelines, type Run } from './screens';
+import { settingsViews, type SettingsView } from './desktop-routes';
+import { SpeakerModels } from './speaker-models';
+import { helpTopics, type HelpTopic } from './help';
 import { JobStatus } from './job-status';
 import { ModelSettings } from './model-settings';
 import {BackendSetup} from './backend-setup';
 import {Workers} from './workers';
-type Props = { client: Client; run: Run; appearance: (value: Obj) => void; onWorkspace?:(value:Obj)=>void; onSetup?:()=>void };
+type Props = {
+  client: Client;
+  run: Run;
+  appearance: (value: Obj) => void;
+  onWorkspace?: (value: Obj) => void;
+  onSetup?: () => void;
+  openJob?: (id: string, origin: HTMLElement) => void;
+  active: boolean;
+  view: SettingsView;
+  onView: (view: SettingsView) => void;
+  speakerModel?: { speakerID: string; versionID?: string };
+  openPerson?: (id: string, origin: HTMLElement) => void;
+  openHelp: (topic: HelpTopic, origin: HTMLElement) => void;
+};
+type Section = 'appearance' | 'media_tools' | 'processing_tools';
+const sectionNames: Record<Section, string> = {
+  appearance: 'appearance',
+  media_tools: 'media tools',
+  processing_tools: 'processing tools',
+};
+const settingsHelp: Record<SettingsView, HelpTopic> = {
+  appearance: 'desktop',
+  storage: 'storage',
+  processing: 'pipelines',
+  models: 'models',
+  credentials: 'secrets',
+};
 function ToolFields({
   label,
   tool,
@@ -61,8 +90,16 @@ function ToolFields({
     </fieldset>
   );
 }
-export function Settings({ client, run, appearance,onWorkspace,onSetup,openJob }: Props & { openJob?: (id: string) => void }) {
+export function Settings({
+  client, run, appearance, onWorkspace, onSetup, openJob, active, view, onView,
+  speakerModel, openPerson, openHelp,
+}: Props) {
   const [modelJob, setModelJob] = useState<{ id: string; work: Obj }>();
+  const [conflicts, setConflicts] = useState<Partial<Record<Section, boolean>>>({});
+  const [settingsStatus, setSettingsStatus] = useState<Partial<Record<Section, string>>>({});
+  const saving = useRef<Section | undefined>(undefined);
+  const [savingSection, setSavingSection] = useState<Section>();
+  const [visitedModels, setVisitedModels] = useState(view === 'models');
   const [settings, setSettings] = useState<Obj>(),
     [mediaTools, setMediaTools] = useState<Obj>({}),
     [processingTools, setProcessingTools] = useState<Obj>({}),
@@ -91,14 +128,22 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup,openJob }
     [fileSize, setFileSize] = useState('0'),
     [files, setFiles] = useState<Obj[]>([]);
   const [modelCompatibility,setModelCompatibility]=useState('');
-  const load = async () => {
+  const modelsRead = useRef(0);
+  const loadModels = async (afterID?: string) => {
+    const token = ++modelsRead.current;
+    const page = await client.call('models.list', '', { limit: 25, ...(afterID ? { after_id: afterID } : {}) });
+    if (token === modelsRead.current) setModels(page);
+  };
+  const load = async (section?: Section) => {
     const s = await client.call('settings.show');
-    setSettings(s);
-    setBackend(
-      ['native', 'vault', 'session'].includes(s.credentials?.backend)
-        ? s.credentials.backend
-        : '',
-    );
+    if (section) {
+      setSettings(previous => previous ? {
+        ...previous, sections: { ...previous.sections, [section]: s.sections[section] },
+      } : s);
+    } else {
+      setSettings(s);
+      setBackend(['native', 'vault', 'session'].includes(s.credentials?.backend) ? s.credentials.backend : '');
+    }
     const mediaExplicit = s.sections.media_tools.origin !== 'package';
     const processingExplicit = s.sections.processing_tools.origin !== 'package';
     const media = mediaExplicit ? (s.sections.media_tools.value ?? {}) : {};
@@ -115,25 +160,43 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup,openJob }
       kind: 'processing-tools',
       schema_version: '1.8.0',
     };
-    setMediaOverride(mediaExplicit);
-    setProcessingOverride(processingExplicit);
-    setMediaRaw(JSON.stringify(mediaEditor, null, 2));
-    setProcessingRaw(JSON.stringify(processingEditor, null, 2));
-    setMediaTools(mediaEditor);
-    setProcessingTools(processingEditor);
+    if (!section || section === 'media_tools') {
+      setMediaOverride(mediaExplicit);
+      setMediaRaw(JSON.stringify(mediaEditor, null, 2));
+      setMediaTools(mediaEditor);
+    }
+    if (!section || section === 'processing_tools') {
+      setProcessingOverride(processingExplicit);
+      setProcessingRaw(JSON.stringify(processingEditor, null, 2));
+      setProcessingTools(processingEditor);
+    }
     const a = s.sections.appearance.value ?? {
       theme: 'system',
       reduced_motion: false,
     };
-    setTheme(a.theme);
-    setMotion(a.reduced_motion);
-    appearance(a);
-    setModels(await client.call('models.list', '', { limit: 25 }));
+    if (!section || section === 'appearance') {
+      setTheme(a.theme);
+      setMotion(a.reduced_motion);
+      appearance(a);
+    }
   };
   useEffect(() => {
-    run(load);
-  }, [client.workspace]);
-  const save = async (section: string, value: Obj | null) => {
+    if (active && !settings) run(load);
+  }, [active, client.workspace]);
+  useEffect(() => {
+    if (active && view === 'models') {
+      setVisitedModels(true);
+      run(() => loadModels());
+    }
+  }, [active, view, client.workspace]);
+  useEffect(() => {
+    if (!active || view !== 'credentials') {
+      setSecret('');
+      setPassphrase('');
+    }
+  }, [active, view]);
+  const save = async (section: Section, value: Obj | null) => {
+    if (saving.current || conflicts[section]) return;
     if (
       value !== null &&
       ((section === 'media_tools' && !mediaOverride) ||
@@ -143,13 +206,40 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup,openJob }
     const revision = settings?.sections[section]?.revision;
     if (typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision))
       throw new Error('Wait for current settings to finish loading before saving.');
-    await client.call('settings.set', '', {
-      section,
-      revision,
-      value,
-    });
-    await load();
+    saving.current = section;
+    setSavingSection(section);
+    setSettingsStatus(previous => ({ ...previous, [section]: undefined }));
+    let committed = false;
+    try {
+      await client.call('settings.set', '', { section, revision, value });
+      committed = true;
+      await load(section);
+      setSettingsStatus(previous => ({ ...previous, [section]: 'Saved.' }));
+    } catch (error) {
+      if (committed || error instanceof StaleResponse || error instanceof RuntimeError && error.code === 'conflict') {
+        setConflicts(previous => ({ ...previous, [section]: true }));
+        setSettingsStatus(previous => ({ ...previous, [section]: committed
+          ? 'Saved, but the latest settings could not be read.'
+          : error instanceof StaleResponse ? 'The save outcome could not be confirmed.' : 'This section changed since you opened it.' }));
+        return;
+      }
+      throw error;
+    } finally {
+      saving.current = undefined;
+      setSavingSection(undefined);
+    }
   };
+  const sectionFeedback = (section: Section) => <div>
+    {settingsStatus[section] && <p role={conflicts[section] ? 'alert' : 'status'}>{settingsStatus[section]}</p>}
+    {conflicts[section] && <>
+      <p>Reload the latest values for this section, then reapply your changes. Other sections keep their edits.</p>
+      <Button variant="secondary" onClick={() => run(async () => {
+        await load(section);
+        setConflicts(previous => ({ ...previous, [section]: false }));
+        setSettingsStatus(previous => ({ ...previous, [section]: 'Latest values loaded.' }));
+      })}>Reload {sectionNames[section]}</Button>
+    </>}
+  </div>;
   const credentials = async (action: string) => {
     if (
       action === 'select' &&
@@ -178,16 +268,33 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup,openJob }
           ),
         ),
       );
-      if (action === 'select') await load();
+      if (action === 'select') {
+        const current = await client.call('settings.show');
+        setSettings(previous => previous ? { ...previous, credentials: current.credentials } : current);
+      }
     } finally {
       setSecret('');
       setPassphrase('');
     }
   };
   const appearanceReady = /^[a-f0-9]{64}$/.test(settings?.sections.appearance?.revision ?? '');
+  const panel = (id: SettingsView, children: ReactNode) => <section
+    hidden={view !== id} aria-label={settingsViews.find(([key]) => key === id)?.[1]}>
+    {children}
+  </section>;
   return (
     <>
-      {onSetup&&<Card heading="Library setup"><p>Reopen the optional journey with accepted choices and current readiness. Existing configuration and work remain available.</p><Button onClick={onSetup}>Reopen setup</Button></Card>}
+      <nav className="library-browse-nav" aria-label="Settings subsections">
+        {settingsViews.map(([id, label]) => <Button key={id} variant={view === id ? 'primary' : 'ghost'}
+          aria-current={view === id ? 'page' : undefined} onClick={() => onView(id)}>{label}</Button>)}
+      </nav>
+      <Actions>
+        <span>{view === 'appearance' ? 'Desktop appearance · saved with this library' : 'Applies to the selected library'}</span>
+        <Button variant="secondary" onClick={event => openHelp(settingsHelp[view], event.currentTarget)}>
+          Help with {helpTopics[settingsHelp[view]]}
+        </Button>
+      </Actions>
+      {panel('appearance', <>
       <Card heading="Appearance">
         {settings?.sections.appearance.error && (
           <p role="alert">
@@ -200,18 +307,22 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup,openJob }
           value={theme}
           onChange={setTheme}
           options={['system', 'light', 'dark']}
-          disabled={!appearanceReady}
+          disabled={!appearanceReady || savingSection === 'appearance'}
         />
-        <Check label="Reduce motion" value={motion} onChange={setMotion} disabled={!appearanceReady} />
+        <Check label="Reduce motion" value={motion} onChange={setMotion} disabled={!appearanceReady || savingSection === 'appearance'} />
         <Button
-          disabled={!appearanceReady}
+          disabled={!appearanceReady || !!savingSection || conflicts.appearance}
           onClick={() =>
             run(() => save('appearance', { theme, reduced_motion: motion }))
           }
         >
           Save appearance
         </Button>
+        {sectionFeedback('appearance')}
       </Card>
+      </>)}
+      {panel('storage', <>
+      {onSetup && <Card heading="Library setup"><Button onClick={onSetup}>Reopen setup</Button></Card>}
       <Card heading="Workspace adapters">
         <p>
           These are the selected runtime backends. Moving an established
@@ -220,6 +331,10 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup,openJob }
         <Facts value={settings?.profiles} />
         <p>{settings?.profile_configuration}</p>
       </Card>
+      {active && view === 'storage' && <BackendSetup bridge={client.bridge} run={run} onConfigured={value => onWorkspace?.(value)} />}
+      </>)}
+      {panel('processing', <>
+      {active && view === 'processing' && <Pipelines client={client} run={run} />}
       <Card heading="Media tools">
         <p>
           Explicit workspace tools override installed package defaults. Hashes
@@ -267,8 +382,9 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup,openJob }
         >
           Reset media tools to installed defaults
         </Button>
+        {sectionFeedback('media_tools')}
       </Card>
-      <Workers client={client} run={run} onApplied={load}/>
+      {active && view === 'processing' && <Workers client={client} run={run} onApplied={() => load('processing_tools')} />}
       <details><summary>Advanced explicit processing tools</summary>
       <Card heading="Processing tools">
         <p>
@@ -403,8 +519,11 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup,openJob }
             </Button>
           </fieldset>
         </details>
+        {sectionFeedback('processing_tools')}
       </Card>
       </details>
+      </>)}
+      {panel('credentials', <>
       <Card heading="Credentials">
         <p>
           Only newly entered values travel through protected native input. Saved
@@ -465,9 +584,16 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup,openJob }
         </Actions>
         {credentialState && <Facts value={credentialState} />}
       </Card>
-      <BackendSetup bridge={client.bridge} run={run} onConfigured={value=>{if(onWorkspace)onWorkspace(value)}}/>
-      <ModelSettings client={client} run={run}/>
+      </>)}
+      {panel('models', <>
+      {visitedModels && <>
+        <SpeakerModels key={speakerModel ? `${speakerModel.speakerID}:${speakerModel.versionID ?? ''}` : 'all'} client={client} run={run}
+          initialSpeaker={speakerModel?.speakerID} initialVersion={speakerModel?.versionID}
+          openPerson={openPerson} openJob={openJob} />
+        <ModelSettings client={client} run={run} />
+      </>}
       <Card heading="Downloaded models">
+        <Button variant="secondary" onClick={() => run(() => loadModels())}>Refresh model installations</Button>
         <Table
           caption="Managed model installations"
           heads={['Name', 'Version', 'State', 'Actions']}
@@ -518,16 +644,7 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup,openJob }
         </Table>
         <Pager
           next={models.next_id}
-          load={() =>
-            run(async () => {
-              setModels(
-                await client.call('models.list', '', {
-                  after_id: models.next_id,
-                  limit: 25,
-                }),
-              );
-            })
-          }
+          load={() => run(() => loadModels(models.next_id))}
         />
         {model && <Facts value={model} />}
       </Card>
@@ -615,7 +732,7 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup,openJob }
                   const work = await client.call(`models.${action}`, '', { manifest });
                   const id = work.work_id ?? work.id;
                   if (id) setModelJob({ id, work: { kind: `models.${action}`, ...work } });
-                  await load();
+                  await loadModels();
                 })
               }
             >
@@ -626,14 +743,16 @@ export function Settings({ client, run, appearance,onWorkspace,onSetup,openJob }
           ))}
         </Actions>
         {modelJob && <>
-          <JobStatus key={modelJob.id} client={client} id={modelJob.id} active accepted={modelJob.work} />
-          {openJob && <Button variant="secondary" onClick={() => openJob(modelJob.id)}>Open model job</Button>}
+          <JobStatus key={modelJob.id} client={client} id={modelJob.id} active={active && view === 'models'}
+            accepted={modelJob.work} onSucceeded={() => run(() => loadModels())} />
+          {openJob && <Button variant="secondary" onClick={event => openJob(modelJob.id, event.currentTarget)}>Open model job</Button>}
         </>}
         <p>
           Model weights download when you choose Download pinned model.
           Registering a manifest records its identity without downloading files.
         </p>
       </Card>
+      </>)}
     </>
   );
 }

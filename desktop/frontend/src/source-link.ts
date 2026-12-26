@@ -8,7 +8,7 @@ export type SourceLink = PlaybackIdentity & {
 };
 
 export type OpenSource = (source: SourceLink, returnFocus: HTMLElement) => void;
-export type OpenRelationships = (entityID: string) => void;
+export type OpenRelationships = (entityID: string, origin?: HTMLElement) => void;
 
 export function clockSeconds(value?: string) {
   if (!value || !/^\d+$/.test(value)) return undefined;
