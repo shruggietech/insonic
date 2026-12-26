@@ -165,11 +165,11 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
   const origin = useRef<LibraryView>('recordings');
   const focusReturn = useRef('');
   const restoreRecordingFocus = useCallback(() => {
-    if (!focusReturn.current) return;
-    const control = document.getElementById('open-recording-' + focusReturn.current)?.querySelector('button');
-    if (!control) return;
-    control.focus();
+    const recording = focusReturn.current;
     focusReturn.current = '';
+    if (!recording) return;
+    const control = document.getElementById('open-recording-' + recording)?.querySelector('button');
+    (control ?? document.getElementById('library-view-title'))?.focus();
   }, []);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const [entry, setEntry] = useState<Obj>();
@@ -333,7 +333,9 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
   useEffect(() => {
     if (!request || !active || loadedRequest.current === request) return;
     if ('view' in request) {
-      if (view === 'detail' && entryID) focusReturn.current = entryID;
+      const returningToList = view === 'detail' && !fromExplore && origin.current === 'recordings' &&
+        request.view === 'recordings' && request.drill === drill;
+      focusReturn.current = returningToList ? entryID : '';
       showBrowse(request.view, request.drill);
       return;
     }

@@ -21,11 +21,12 @@ def run(binary, directory, *args):
         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         timeout=POLICY['subprocess_seconds'], check=False,
     )
+    operation = ' '.join(args[2:4] if args[0] == '--workspace' else args[:2])
     if result.returncode:
-        raise RuntimeError(f'{args[0]} {args[1]} exited {result.returncode}: {result.stderr or result.stdout}')
+        raise RuntimeError(f'{operation} exited {result.returncode}: {result.stderr or result.stdout}')
     document = json.loads(result.stdout)
     if document.get('error'):
-        raise RuntimeError(f'{args[0]} {args[1]}: {document["error"]}')
+        raise RuntimeError(f'{operation}: {document["error"]}')
     return document.get('result', document)
 
 
@@ -37,7 +38,7 @@ def write(path, data):
 
 
 def exact_utc(value):
-    return {'iso': value, 'unix_ns': str(int(datetime.fromisoformat(value).timestamp()) * 1_000_000_000)}
+    return {'iso': value, 'unix_ns': int(datetime.fromisoformat(value).timestamp()) * 1_000_000_000}
 
 
 def fixture(directory, cli):
@@ -67,7 +68,7 @@ def fixture(directory, cli):
     ]
     manifest = write(directory / 'replay-import.json', {
         'kind': 'import-manifest', 'schema_version': '1.8.0',
-        'defaults': {'new_entry': True}, 'items': items,
+        'items': [{**item, 'new_entry': True} for item in items],
     })
     admission = library('media', 'import', '--manifest', manifest, '--no-pipeline')
     if admission.get('work_id'):
@@ -81,6 +82,23 @@ def fixture(directory, cli):
     observed = library('timeline', 'library')
     if (observed['total'], observed['dated'], observed['undated']) != (29, 28, 1):
         raise RuntimeError(f'Unexpected replay totals: {observed}')
+    page_options = {'view': 'recordings', 'from': '2024-06-12', 'through': '2024-06-12'}
+    page_input = directory / 'replay-page.json'
+    first = library('timeline', 'library', '--input', write(page_input, page_options))
+    second = library('timeline', 'library', '--input', write(page_input, {
+        **page_options, 'expected_revision': first['catalog_revision'], 'after_id': first['next_id'],
+    }))
+    ids = {item['id'] for result in (first, second) for item in result['items']}
+    if first['total'] != 27 or second['total'] != 27 or len(first['items']) != 25 or len(ids) != 27:
+        raise RuntimeError('June 12 does not have 27 distinct recordings across both pages.')
+    graph = library('graph', 'neighborhood', '--input', write(directory / 'replay-graph.json', {
+        'node': 'term:' + TERM_ID,
+    }))
+    if graph['graph_state'] != 'current' or not any(
+        edge['kind'] == 'mentions-term' and str((edge.get('citation') or {}).get('start_us')) == '18950000'
+        for edge in graph['edges']
+    ):
+        raise RuntimeError('The fixture does not expose the expected active connection at 18.95 seconds.')
     print(workspace)
 
 

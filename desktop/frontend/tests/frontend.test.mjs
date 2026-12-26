@@ -684,6 +684,12 @@ test('Library timeline drills into a revisioned page and restores focus after pl
     await click('Back to timeline');
     assert.equal(button('Timeline').getAttribute('aria-current'), 'page');
     assert.equal(document.activeElement, button('1961 (2)'));
+    await click('1961 (2)');
+    await click('Open Committed speech');
+    await click('Timeline');
+    await click('1961 (2)');
+    assert.equal(document.activeElement, filtered.querySelector('h2'));
+    await click('Back to timeline');
     revised = true;
     await click('1961 (2)');
     assert.match(document.querySelector('[role=alert]').textContent, /The library changed/);
