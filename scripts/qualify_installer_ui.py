@@ -593,8 +593,9 @@ class NativeUI:
             want='Cancelled' if expected==1602 else 'FatalError' if expected else 'Finish'
             if state['terminal']!=want:raise RuntimeError('terminal page differs from actual Installer result')
             if execution_required and cancel not in ('before','ready') and (not state['progress_observed'] or not (state['progress_messages'] or installed_apps) or len(state['bar_positions'])<2 or not state['visible_phases']):raise RuntimeError('visible engine-driven bar movement/action text was not observed')
-            if details and not all(state.get(key) for key in ('details_prior_actions','details_live_actions','details_collapsed_again')):
-                raise RuntimeError('collapsed, historical and live Details behavior was not observed')
+            if details:
+                state['details_passed']=all(state.get(key) for key in
+                    ('details_prior_actions','details_live_actions','details_collapsed_again'))
             if cancel and not cancel_sent:raise RuntimeError('native Cancel control was not exercised')
             return state
         except BaseException as error:
@@ -638,6 +639,12 @@ def wait_for_removal_preflight(directory):
             return
         time.sleep(.5)
     raise RuntimeError('installed fixture runtime did not release the program files')
+
+
+def require_details(transactions):
+    failed=[case['name'] for case in transactions if case.get('details_passed') is False]
+    if failed:
+        raise RuntimeError('collapsed, historical and live Details behavior was not observed in '+', '.join(failed))
 
 
 def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
@@ -773,6 +780,7 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
             raise RuntimeError('selected removal did not preserve the unselected library and external original')
         results[-1]['data_verification']={'selected_library_removed':True,'settings_removed':True,
             'unselected_library_retained':True,'external_original_retained':True,'reinstall_reopened_recording':True}
+        require_details(results)
         return {'state':'passed','token':token,'transactions':results,'completion_cases':12,'exact_payload_full_ui':['install','remove'],'instrumented_clients':'owned native token reporters, production launcher and MSI model','outcomes':[0,1602,1603]}
     finally:
         for suffix in ('.diagnostic.json','.token.json','.last-token.json'):
