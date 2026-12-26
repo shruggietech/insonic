@@ -26,7 +26,7 @@ export type Route = {
   jobOrigin?: Screen;
   setup?: 'new' | 'current';
   settings?: SettingsView;
-  personID?: string;
+  person?: { id: string };
   speakerModel?: { speakerID: string; versionID?: string };
 };
 

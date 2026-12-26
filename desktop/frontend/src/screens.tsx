@@ -1467,9 +1467,9 @@ export function Pipelines({ client, run }: Props) {
 }
 const speakerViews = ['Identity & aliases', 'Evidence & source audio', 'Biography', 'Speaker models'] as const;
 
-export function Speakers({ client, run, openRelationships, active = true, personID, openModel, openJob, openHelp }: Props & {
+export function Speakers({ client, run, openRelationships, active = true, person, openModel, openJob, openHelp }: Props & {
   openRelationships?: OpenRelationships; active?: boolean;
-  personID?: string;
+  person?: { id: string };
   openModel?: (speakerID: string, versionID: string | undefined, origin: HTMLElement) => void;
   openJob?: (id: string, origin: HTMLElement) => void;
   openHelp?: (topic: HelpTopic, origin: HTMLElement) => void;
@@ -1490,6 +1490,10 @@ export function Speakers({ client, run, openRelationships, active = true, person
   const [recordingScope, setRecordingScope] = useState('');
   const sourceAudio = useRef<HTMLAudioElement | null>(null);
   const personHeading = useRef<HTMLHeadingElement>(null);
+  const selection = useRef(0);
+  const evidenceRequest = useRef(0);
+  const playbackRequest = useRef(0);
+  const consumedPeople = useRef(new WeakSet<{ id: string }>());
   const speakerID = current?.speaker.id;
   const viewingEvidence = active && view === 'Evidence & source audio';
   const playbackScope = useRef({ speakerID, viewingEvidence });
@@ -1497,6 +1501,12 @@ export function Speakers({ client, run, openRelationships, active = true, person
   useLayoutEffect(() => {
     if (speakerID && active) personHeading.current?.focus();
   }, [speakerID]);
+  useLayoutEffect(() => {
+    if (!viewingEvidence) {
+      evidenceRequest.current++;
+      playbackRequest.current++;
+    }
+  }, [viewingEvidence]);
   useEffect(() => {
     const url = evidence?.playback?.url;
     if (!url) return;
@@ -1537,6 +1547,8 @@ export function Speakers({ client, run, openRelationships, active = true, person
   const update = (key: string, value: string) =>
     setValues((v) => ({ ...v, [key]: value }));
   const applySpeaker = (s: Obj, draft?: Obj) => {
+    evidenceRequest.current++;
+    playbackRequest.current++;
     setCurrent(s);
     setValues(previous => draft && previous !== draft ? previous : {
       name: s.speaker.name,
@@ -1547,17 +1559,33 @@ export function Speakers({ client, run, openRelationships, active = true, person
     });
     setEvidence(undefined);
   };
-  const selection = useRef(0);
-  const select = async (id: string) => {
+  const select = async (id: string, requested?: { id: string }) => {
     const token = ++selection.current;
+    evidenceRequest.current++;
+    playbackRequest.current++;
     const value = await client.call('speakers.show', id);
     if (token !== selection.current) return;
     applySpeaker(value);
     setView('Identity & aliases');
+    if (requested) consumedPeople.current.add(requested);
   };
   useEffect(() => {
-    if (active && personID && current?.speaker.id !== personID) run(() => select(personID));
-  }, [active, personID]);
+    if (!active || !person || consumedPeople.current.has(person)) return;
+    if (speakerID === person.id) consumedPeople.current.add(person);
+    else run(() => select(person.id, person));
+  }, [active, person]);
+  const loadEvidence = async (cursor?: string) => {
+    const token = ++evidenceRequest.current;
+    playbackRequest.current++;
+    if (!cursor) setEvidence(undefined);
+    const page = await client.call('speakers.select', speakerID, {
+      limit: 25,
+      ...(recordingScope ? { recording_id: recordingScope } : {}),
+      ...(cursor ? { cursor } : {}),
+    });
+    if (token === evidenceRequest.current && playbackScope.current.viewingEvidence &&
+        playbackScope.current.speakerID === speakerID) setEvidence(page);
+  };
   return (
     <>
       <Card heading="Speakers">
@@ -1565,7 +1593,10 @@ export function Speakers({ client, run, openRelationships, active = true, person
           variant="secondary"
           disabled={saving}
           onClick={() => {
+            if (person) consumedPeople.current.add(person);
             ++selection.current;
+            evidenceRequest.current++;
+            playbackRequest.current++;
             setView('Identity & aliases');
             setCurrent(undefined);
             setValues({
@@ -1592,7 +1623,10 @@ export function Speakers({ client, run, openRelationships, active = true, person
               <td>{s.state}</td>
               <td>{s.revision}</td>
               <td>
-                <Button variant="ghost" disabled={saving} onClick={() => run(() => select(s.id))}>
+                <Button variant="ghost" disabled={saving} onClick={() => {
+                  if (person) consumedPeople.current.add(person);
+                  run(() => select(s.id));
+                }}>
                   Edit {s.name}
                 </Button>
                 {openRelationships && <Button variant="secondary" onClick={event => openRelationships('speaker:' + s.id, event.currentTarget)}>Explore relationships</Button>}
@@ -1677,20 +1711,7 @@ export function Speakers({ client, run, openRelationships, active = true, person
             />
             <Button
               variant="secondary"
-              onClick={() =>
-                run(async () => {
-                  client.invalidate();
-                  setEvidence(undefined);
-                  setEvidence(
-                    await client.call('speakers.select', current.speaker.id, {
-                      limit: 25,
-                      ...(recordingScope
-                        ? { recording_id: recordingScope }
-                        : {}),
-                    }),
-                  );
-                })
-              }
+              onClick={() => run(() => loadEvidence())}
             >
               Inspect current speaker evidence
             </Button>
@@ -1721,6 +1742,7 @@ export function Speakers({ client, run, openRelationships, active = true, person
                               onClick={() =>
                                 run(async () => {
                                   const generation = client.generation;
+                                  const token = ++playbackRequest.current;
                                   const start = rationalSeconds(
                                     interval.start_seconds,
                                   );
@@ -1740,7 +1762,8 @@ export function Speakers({ client, run, openRelationships, active = true, person
                                   );
                                   if (response.error)
                                     throw new Error(response.error.message);
-                                  if (generation !== client.generation || !playbackScope.current.viewingEvidence ||
+                                  if (token !== playbackRequest.current || generation !== client.generation ||
+                                      !playbackScope.current.viewingEvidence ||
                                       playbackScope.current.speakerID !== speakerID) {
                                     if (response.result?.url)
                                       await client.bridge.ClosePlayback(
@@ -1781,23 +1804,7 @@ export function Speakers({ client, run, openRelationships, active = true, person
                 )}
                 <Pager
                   next={evidence.next_cursor}
-                  load={() =>
-                    run(async () => {
-                      setEvidence(
-                        await client.call(
-                          'speakers.select',
-                          current.speaker.id,
-                          {
-                            cursor: evidence.next_cursor,
-                            limit: 25,
-                            ...(recordingScope
-                              ? { recording_id: recordingScope }
-                              : {}),
-                          },
-                        ),
-                      );
-                    })
-                  }
+                  load={() => run(() => loadEvidence(evidence.next_cursor))}
                 />
               </>
             )}

@@ -1488,15 +1488,17 @@ test('speaker models open the exact version and originating training job with a 
   const modelID = 'a86569b9-5b0c-43b1-a39c-c508014e38b1';
   const workID = 'c868cf60-45c1-4f37-a51f-31fea3e59886';
   const speaker = { speaker: { id: speakerID, name: 'Model owner', state: 'active', revision: 1 }, aliases: [] };
+  const other = { speaker: { id: mid, name: 'Second person', state: 'active', revision: 1 }, aliases: [] };
   const output = { id: modelID, speaker_id: speakerID, work_id: workID, kind: 'voice-embedding', name: 'Fixture profile' };
   bridge.Operate = async request => {
     let result;
     switch (request.operation) {
-      case 'speakers.list': result = { items: [speaker] }; break;
-      case 'speakers.show': result = speaker; break;
+      case 'speakers.list': result = { items: [speaker, other] }; break;
+      case 'speakers.show': result = request.item_id === speakerID ? speaker : other; break;
       case 'models.speaker.list': result = { items: [output] }; break;
       case 'models.speaker.show': result = { output }; break;
       case 'work.show': result = { work_id: workID, kind: 'models.train', state: 'succeeded', generation: 1 }; break;
+      case 'graph.neighborhood': return { error: { code: 'unavailable', message: 'Fixture graph offline.' } };
       default: return operate(request);
     }
     assert.equal(validateNativeRequest(request).valid, true);
@@ -1519,6 +1521,54 @@ test('speaker models open the exact version and originating training job with a 
     await click('Return to Speakers');
     assert.equal(document.activeElement, versionLink);
     assert.equal(button('Speaker models').getAttribute('aria-current'), 'page');
+
+    await click('Open model version');
+    await click('Open model owner');
+    await click('Edit Second person');
+    const relationships = button("Explore this person's relationships");
+    await click("Explore this person's relationships");
+    const beforeReturn = bridge.calls.filter(call => call.operation === 'speakers.show').length;
+    await click('Return to Speakers');
+    assert.equal(field('Speaker name').value, 'Second person');
+    assert.equal(document.activeElement, relationships);
+    assert.equal(bridge.calls.filter(call => call.operation === 'speakers.show').length, beforeReturn);
+  } finally {
+    await unmount();
+  }
+});
+
+test('late speaker evidence never populates a different person', async () => {
+  const bridge = mock(), operate = bridge.Operate;
+  let finish;
+  bridge.Operate = async request => {
+    const response = await operate(request);
+    if (request.operation !== 'speakers.select') return response;
+    return new Promise(resolve => {
+      finish = () => resolve({ ...response, result: {
+        selection: {
+          items: [{ reference: { recording_id: 'First person only', cue_id: 'fixture' }, source_intervals: [] }],
+        },
+      } });
+    });
+  };
+  await mount(bridge);
+  try {
+    await click('Speakers');
+    await fill('Speaker name', 'First person');
+    await click('Save speaker and aliases');
+    await click('New speaker');
+    await fill('Speaker name', 'Second person');
+    await click('Save speaker and aliases');
+    await click('Edit First person');
+    await click('Evidence & source audio');
+    await click('Inspect current speaker evidence');
+    assert.equal(typeof finish, 'function');
+
+    await click('Edit Second person');
+    await click('Evidence & source audio');
+    await act(async () => finish());
+    assert.equal(field('Speaker name').value, 'Second person');
+    assert.doesNotMatch(document.querySelector('[aria-label="Evidence & source audio"]').textContent, /First person only/);
   } finally {
     await unmount();
   }

@@ -254,7 +254,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     navigate({ screen: 'Explore', explore: 'Relationships', seed: { id } }, origin, true);
   };
   const openPerson = (personID: string, origin: HTMLElement) =>
-    navigate({ screen: 'Speakers', personID }, origin, true);
+    navigate({ screen: 'Speakers', person: { id: personID } }, origin, true);
   const openSpeakerModel = (speakerID: string, versionID: string | undefined, origin: HTMLElement) =>
     navigate({ screen: 'Settings', settings: 'models', speakerModel: { speakerID, versionID } }, origin, true);
   const openManagementJob = (jobID: string, origin: HTMLElement) =>
@@ -539,7 +539,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
               {section(['Speakers', 'Terms'])}
               {visitedPeople.current.has('Speakers') && <section aria-label="Speakers controls" hidden={screen !== 'Speakers'}>
                 <Speakers client={client} run={run} active={screen === 'Speakers'} openRelationships={openRelationships}
-                  personID={route.personID} openModel={openSpeakerModel} openJob={openManagementJob} openHelp={openHelpTopic} />
+                  person={route.person} openModel={openSpeakerModel} openJob={openManagementJob} openHelp={openHelpTopic} />
               </section>}
               {visitedPeople.current.has('Terms') && <section aria-label="Terms controls" hidden={screen !== 'Terms'}>
                 <Terms client={client} run={run} active={screen === 'Terms'} openRelationships={openRelationships} openHelp={openHelpTopic} />
