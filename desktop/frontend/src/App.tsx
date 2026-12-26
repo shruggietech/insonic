@@ -128,11 +128,29 @@ export function App({ bridge }: { bridge: NativeBridge }) {
   const workspaceControl = useRef<HTMLDivElement>(null);
   const returnFromChooser = useRef(false);
   const viewHeading = useRef<HTMLHeadingElement>(null);
+  const aboutHeading = useRef<HTMLHeadingElement>(null);
+  const focusBeforeAbout = useRef<HTMLElement | undefined>(undefined);
   const history = useRef<{ entries: HistoryEntry[]; index: number }>({ entries: [{ route }], index: 0 });
   const visitedPeople = useRef(new Set<Screen>());
   const restoreFocus = useRef<HistoryEntry | undefined>(undefined);
   const focusBeforeHelp = useRef<HTMLElement | undefined>(undefined);
   const currentWorkspace = useRef<Obj | undefined>(undefined);
+
+  const toggleAbout = (origin?: HTMLElement) => {
+    if (!about) focusBeforeAbout.current = origin ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : undefined);
+    setAbout(!about);
+  };
+  useLayoutEffect(() => {
+    if (about) {
+      aboutHeading.current?.focus();
+    } else if (focusBeforeAbout.current) {
+      const origin = focusBeforeAbout.current;
+      focusBeforeAbout.current = undefined;
+      if (origin.isConnected && origin.getClientRects().length) origin.focus();
+      else viewHeading.current?.focus();
+    }
+  }, [about]);
 
   function adoptWorkspace(value: Obj, duringSetup?: Route['setup']) {
     if (typeof value?.workspace_id !== 'string' || !value.workspace_id) throw new Error('The library returned no workspace identity.');
@@ -232,6 +250,9 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     returnFromChooser.current = false;
     workspaceControl.current?.querySelector('button')?.focus();
   }, [chooser]);
+  useLayoutEffect(() => {
+    if (workspaceSelection && !chooser && route.screen !== 'Setup') viewHeading.current?.focus();
+  }, [workspaceSelection]);
   const go = (destination: Screen) => {
     const state = history.current;
     if (state.entries[state.index].route.screen === destination) return;
@@ -382,7 +403,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     if (action === 'open') { void openPicker(); return; }
     if (action === 'new' || action === 'recent') { showChooser(action === 'new' ? 'new' : 'open'); return; }
     if (action === 'help') { void openHelp(); return; }
-    if (action === 'about') { setAbout(true); return; }
+    if (action === 'about') { if (!about) toggleAbout(); return; }
     if (action.startsWith('edit:')) { editFocusedControl(document, action.slice(5)); return; }
     if (!workspace) return;
     if (action === 'back' || action === 'forward') { move(action === 'back' ? -1 : 1); return; }
@@ -455,7 +476,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     </div>}
     <div className="help-action">
       <Button variant="secondary" disabled={helpOpening} onClick={event => void openHelp(event.currentTarget)}>Offline help</Button>
-      <Button variant="ghost" onClick={() => setAbout(value => !value)}>About Insonic</Button>
+      <Button variant="ghost" aria-expanded={about} onClick={event => toggleAbout(event.currentTarget)}>About Insonic</Button>
     </div>
   </header>;
   const scopedHeading = grouped === 'People & Terms' ? grouped : screen;
@@ -485,10 +506,14 @@ export function App({ bridge }: { bridge: NativeBridge }) {
               onLoad={event => helpLoaded(event.currentTarget)}
               onError={() => { closeHelp(); setError('Offline help could not be loaded. Use installer Repair to restore matching help files.'); }} />
           </Card>}
-          {about && <Card heading="About Insonic">
+          {about && <section className="work-panel" aria-labelledby="about-insonic" hidden={!!helpURL}
+            onKeyDown={event => {
+              if (event.key === 'Escape') { event.preventDefault(); toggleAbout(); }
+            }}>
+            <h2 id="about-insonic" ref={aboutHeading} tabIndex={-1}>About Insonic</h2>
             <p>Insonic manages and explores local and connected recording libraries.</p>
-            <Button variant="secondary" onClick={() => setAbout(false)}>Close About</Button>
-          </Card>}
+            <Button variant="secondary" onClick={() => toggleAbout()}>Close About</Button>
+          </section>}
           <div className="view-status" role="status" aria-live="polite">
             {busy[generation.current] > 0 ? 'Working…' : notice}
           </div>

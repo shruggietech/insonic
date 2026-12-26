@@ -30,6 +30,11 @@ All notable changes to this project will be documented here. The format follows 
 
 ### Fixed
 
+- Move keyboard focus into a selected Library result set and announce its
+  counts. Give relationship actions distinct accessible names, share the
+  connection filter across graph and list, and expose a keyboard-friendly
+  playback control alongside the native media player.
+
 - Keep Jobs filters consistent across pages. Open the originating job from
   imports, recording processing, models, or Ask, and distinguish successful
   work from temporary failures to read its status or results.

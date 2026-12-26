@@ -16,10 +16,10 @@ export function forceStep(ids:string[],edges:Obj[],positions:Positions,iteration
  }return out;
 }
 export function GraphView({rows,edges,select,expand,positions,setPositions,paused,setPaused,filter,setFilter,
- selectEdge,selectedEdge,edgeLabel,focusNode,animate=true}:{
+ selectEdge,selectedEdge,edgeLabel,focusNode,animate=true,showFilter=true}:{
  filter:string;setFilter:(v:string)=>void;rows:Obj[];edges:Obj[];select:(r:Obj)=>void;expand:(r:Obj)=>void;positions:Positions;setPositions:(p:Positions)=>void;paused:boolean;setPaused:(v:boolean)=>void;
  selectEdge?:(edge:Obj)=>void;selectedEdge?:string;edgeLabel?:(edge:Obj)=>string;animate?:boolean;
- focusNode?:string;
+ focusNode?:string; showFilter?:boolean;
 }){
  const [zoom,setZoom]=useState(1),[pan,setPan]=useState({x:0,y:0});
  const marker=useId();
@@ -35,7 +35,7 @@ export function GraphView({rows,edges,select,expand,positions,setPositions,pause
   return()=>clearInterval(timer);
  },[idKey,linkKey,paused,animate]);
  return <>
-  <Actions><Input label="Graph label filter" value={filter} onChange={setFilter}/><Check label="Pause graph motion" value={paused} onChange={setPaused}/>
+  <Actions>{showFilter&&<Input label="Graph label filter" value={filter} onChange={setFilter}/>}<Check label="Pause graph motion" value={paused} onChange={setPaused}/>
    <Button onClick={()=>setZoom(z=>Math.min(4,z*1.2))}>Zoom graph in</Button><Button onClick={()=>setZoom(z=>Math.max(.25,z/1.2))}>Zoom graph out</Button><Button onClick={()=>{setZoom(1);setPan({x:0,y:0})}}>Reset graph view</Button></Actions>
   {selectEdge ? <p>{visible.length} entities · {links.length} connections</p>
    : <p>{visible.length} visible nodes, {rows.length-visible.length} hidden by label filtering or the 200-node drawing bound. The result table includes every returned node.</p>}

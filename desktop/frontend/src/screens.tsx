@@ -598,8 +598,8 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
               <>
                 <p>
                   {playback.ticket.preview
-                    ? 'Playing the documented decoded preview, linked to the original source.'
-                    : 'Playing the identity-verified original.'}
+                    ? 'The decoded playback preview is linked to the original source.'
+                    : 'Source loaded from the identity-verified original.'}
                 </p>
                 <PlaybackPlayer controller={playback} forceVideo={entry.class === 'video'}
                   audioLabel="Original audio" videoLabel="Original video" onDecodeError={() => run(async () => {

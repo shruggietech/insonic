@@ -664,7 +664,13 @@ test('Library timeline drills into a revisioned page and restores focus after pl
     assert.equal(button('Overview').getAttribute('aria-current'), 'page');
     await click('Browse timeline');
     await click('1961 (2)');
+    const filtered = document.querySelector('[aria-labelledby="library-view-title"]');
+    assert.equal(document.activeElement, filtered.querySelector('h2'));
+    const status = filtered.querySelector('[role="status"]');
+    assert.equal(status.textContent, '1 of 2 matching recordings loaded.');
     await click('Load more recordings');
+    assert.equal(filtered.querySelector('[role="status"]'), status);
+    assert.equal(status.textContent, '2 of 2 matching recordings loaded.');
     const row = button('Open Committed speech');
     await click('Open Committed speech');
     assert.equal(document.activeElement.textContent, 'Committed speech');

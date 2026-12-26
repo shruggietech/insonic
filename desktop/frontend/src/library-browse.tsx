@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Actions, Button, Input, Select, Table } from './components';
 import { type Client, RuntimeError, StaleResponse } from './client';
 
@@ -74,6 +74,8 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
 }) {
   const { scope = {}, origin: recordingOrigin, control } = selection ?? {};
   const returnControl = useRef('');
+  const focusFilteredList = useRef(false);
+  const viewTitle = useRef<HTMLHeadingElement>(null);
   const [unpinned, setUnpinned] = useState<LibraryDrill>();
   const epoch = selection !== unpinned ? selection?.epoch : undefined;
   const [group, setGroup] = useState<Group>('year');
@@ -93,6 +95,13 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
     view === 'timeline' ? { view, ...range, group_by: group } : { view };
   const key = JSON.stringify([refreshKey, reload, request]);
   const result = current?.key === key ? current.data : undefined;
+
+  useLayoutEffect(() => {
+    if (enabled && view === 'recordings' && focusFilteredList.current) {
+      focusFilteredList.current = false;
+      viewTitle.current?.focus();
+    }
+  }, [enabled, view, selection]);
 
   useEffect(() => {
     if (!enabled || !result) return;
@@ -143,6 +152,7 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
     if (!result) return;
     delete cache.current.recordings;
     returnControl.current = control;
+    focusFilteredList.current = true;
     navigate('recordings', { scope: filter, origin: view, epoch: result.catalog_revision, control });
   };
   const more = async () => {
@@ -179,17 +189,19 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
   const bucketLabel = ({ from }: Bucket) => from.slice(0, group === 'year' ? 4 : group === 'month' ? 7 : 10);
   const nextGroup = group === 'year' ? 'month' : 'day';
   const maximum = Math.max(1, ...(result?.buckets.map(bucket => bucket.count) ?? []));
+  const status = loading ? 'Reading the library…' : view === 'recordings' && result
+    ? `${result.items.length} of ${result.total} matching recordings loaded.` : '';
 
   return <section className="work-panel" aria-labelledby="library-view-title">
     <div className="view-toolbar">
-      <h2 id="library-view-title">{libraryViews.find(v => v.value === view)?.label ?? 'Library'}</h2>
+      <h2 id="library-view-title" ref={viewTitle} tabIndex={-1}>{libraryViews.find(v => v.value === view)?.label ?? 'Library'}</h2>
       {view === 'recordings' && recordingOrigin && <Button variant="secondary" onClick={() => {
         returnControl.current = control ?? '';
         returnTo(recordingOrigin);
       }}>Back to {recordingOrigin}</Button>}
       <Button variant="ghost" onClick={refresh}>Refresh library</Button>
     </div>
-    {loading && <p role="status" className="view-message">Reading the library…</p>}
+    <div role="status" className="view-status">{status}</div>
     {error && <p role="alert" className="view-message">{error}</p>}
     {view === 'overview' && result && (result.total === 0 ?
       <><p className="view-message">Your library is empty.</p><Button onClick={() => navigate('import')}>Import a recording</Button></> :
@@ -275,7 +287,6 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
         {Object.keys(scope).length > 0 && <Button variant="secondary" onClick={() => navigate('recordings')}>Clear filters</Button>}
       </div>
       {result && <>
-        <p>{result.items.length} of {result.total} matching recordings loaded.</p>
         {result.items.length === 0 ? <p className="view-message">No recordings match. Change the filter or import a recording.</p> :
           <Table caption="Library recordings" heads={['Title', 'Type', 'Recording date', 'Transcript', 'Actions']}>
             {result.items.map(item => <tr key={item.id}>

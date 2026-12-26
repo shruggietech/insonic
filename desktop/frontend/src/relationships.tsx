@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useRef, useState } from 'react';
 import { Client, RuntimeError, StaleResponse } from './client';
-import { Actions, Button, Select, Table } from './components';
+import { Actions, Button, Input, Select, Table } from './components';
 import { GraphView, type Positions } from './graph-view';
 import { CatalogChoice, type Run } from './screens';
 import { clockLabel, clockSeconds, type OpenSource } from './source-link';
@@ -168,7 +168,14 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
     if (!busy && !problem && node !== page?.root.id) void load(node, 'expand');
   };
   const description = (edge: Edge) => `${label(edge.from)} → ${label(edge.to)}`;
+  const connectionName = (edge: Edge) => `${relationshipName(edge)}, ${label(edge.from)} to ${label(edge.to)}`;
   const refreshNode = page?.root.id ?? (choice ? seedType + ':' + choice : seed?.id);
+  const status = busy ? 'Loading connections…' : problem ||
+    (page?.graph_state === 'current'
+      ? edges.length === 0 ? 'No connections match this view.' : `${edges.length} ${edges.length === 1 ? 'connection' : 'connections'} shown.`
+      : page ? (page.graph_state === 'lagging'
+        ? 'The evidence graph is catching up with the catalog.'
+        : 'The evidence graph is unavailable.') + ' Browse recordings in the Library or refresh this neighborhood.' : '');
   return <>
     <section className="work-panel" aria-labelledby="relationship-start-title">
       <h2 id="relationship-start-title">Explore relationships</h2>
@@ -183,11 +190,7 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
           empty={`Choose a ${currentType.label.toLowerCase()}`} />
         <Button type="submit" disabled={!choice || busy}>Show connections</Button>
       </form>
-      {busy && <p className="view-message" role="status">Loading connections…</p>}
-      {problem && <p className="view-message" role="status">{problem}</p>}
-      {page && page.graph_state !== 'current' && <p className="view-message" role="status">{page.graph_state === 'lagging'
-        ? 'The evidence graph is catching up with the catalog.'
-        : 'The evidence graph is unavailable.'} Browse recordings in the Library or refresh this neighborhood.</p>}
+      <div className="view-status" role="status">{status}</div>
       {(page || problem) && <Actions>
         {refreshNode && <Button variant="secondary" disabled={busy} onClick={() => void load(refreshNode, 'refresh')}>Refresh neighborhood</Button>}
         <Button variant="ghost" onClick={openLibrary}>Browse Library</Button>
@@ -199,6 +202,7 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
         <Actions>
           <Button aria-pressed={view === 'graph'} variant={view === 'graph' ? 'primary' : 'secondary'} onClick={() => setView('graph')}>Graph view</Button>
           <Button aria-pressed={view === 'list'} variant={view === 'list' ? 'primary' : 'secondary'} onClick={() => setView('list')}>List view</Button>
+          <Input label="Filter connections" value={filter} onChange={setFilter} />
         </Actions>
       </div>
       <p>Current {page.adapter === 'arcadedb' ? 'ArcadeDB' : 'LadybugDB'} graph · Catalog evidence</p>
@@ -211,23 +215,23 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
         {page.next_cursor && <Button variant="secondary" disabled={busy || !!problem}
           onClick={() => void load(page.root.id, 'page', page.next_cursor)}>More connections</Button>}
       </Actions>}
-      {!page.edges.length && <p className="view-message" role="status">No connections on this page.</p>}
       <div className="work-grid">
       <div className="evidence-workspace" hidden={view !== 'graph'}>
         <GraphView rows={nodes.filter(node => visibleIDs.has(node.id)).map(node => ({ ...node, label: nodeLabel(node) }))}
           edges={edges} select={node => expand(node.id)} expand={node => expand(node.id)}
           filter={filter} setFilter={setFilter} positions={positions} setPositions={setPositions}
+          showFilter={false}
           paused={paused} setPaused={setPaused} animate={active && view === 'graph'}
           selectEdge={edge => select(edge.id)} selectedEdge={selected?.id} focusNode={page.root.id}
           edgeLabel={edge => relationshipName({ kind: edge.kind })} />
       </div>
       {view === 'list' && <div className="work-panel">
-        {filter && <Button variant="secondary" onClick={() => setFilter('')}>Clear graph filter</Button>}
         <Table caption="Relationship connections" heads={['From', 'Connection', 'To', 'Actions']}>
           {edges.map(edge => <tr key={edge.id} data-selected={selected?.id === edge.id || undefined}>
             <td>{label(edge.from)}</td><td>{relationshipName(edge)}</td><td>{label(edge.to)}</td>
             <td><Actions>
-              <Button variant="secondary" aria-pressed={selected?.id === edge.id} onClick={() => select(edge.id)}>Inspect connection</Button>
+              <Button variant="secondary" aria-label={`Inspect connection: ${connectionName(edge)}`}
+                aria-pressed={selected?.id === edge.id} onClick={() => select(edge.id)}>Inspect connection</Button>
               <Button variant="secondary" disabled={busy || !!problem}
                 onClick={() => expand(edge.from === page.root.id ? edge.to : edge.from)}>Expand {label(edge.from === page.root.id ? edge.to : edge.from)}</Button>
             </Actions></td>
