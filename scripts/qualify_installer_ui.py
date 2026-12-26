@@ -181,6 +181,10 @@ class NativeUI:
     def klass(self,hwnd):
         b=C.create_unicode_buffer(128);self.u.GetClassNameW(hwnd,b,128);return b.value
 
+    @staticmethod
+    def rect_tuple(rect):
+        return rect.left,rect.top,rect.right,rect.bottom
+
     def send(self,hwnd,message):
         value=C.c_size_t()
         if not self.u.SendMessageTimeoutW(hwnd,message,0,0,2,1000,C.byref(value)):raise RuntimeError('owned native control read timed out')
@@ -432,6 +436,7 @@ class NativeUI:
                 finally:done.set()
         thread=threading.Thread(target=install,name='owned-native-full-ui',daemon=True);thread.start()
         deadline=time.monotonic()+timing.phase_bound(timing.INSTALLER_TRANSACTION_SECONDS);last=None;cancel_sent=False;terminal_closed=False;navigation=0
+        pending_page=None;layout_failure=None
         picked=0;last_pick=0;confirmed=False;selection_advanced=False;details_started=False;details_sample=''
         removal_helper_sha=m.sha(directory/'insonic-launcher.exe') if delete_library else None
         self.u.GetWindow.argtypes=[W.HWND,W.UINT];self.u.GetWindow.restype=W.HWND
@@ -541,14 +546,30 @@ class NativeUI:
                         self.u.SetForegroundWindow(hwnd)
                         self.check(controls,'Delete my local desktop preferences and setup draft',True)
                         self.click(controls,'Next');selection_advanced=True
-                    if page is None:continue
+                    if page is None or not self.u.IsWindowVisible(hwnd) or not self.u.IsWindowEnabled(hwnd):continue
                     signature=(hwnd,page)
                     if signature==last:continue
-                    last=signature;state['pages'].append(page)
-                    rect=W.RECT();self.u.GetWindowRect(hwnd,C.byref(rect))
+                    if signature!=pending_page:
+                        pending_page=signature
+                        continue
+                    rect=W.RECT()
+                    if not self.u.GetWindowRect(hwnd,C.byref(rect)):continue
+                    outside=None
                     for control in controls:
-                        bounds=W.RECT();self.u.GetWindowRect(control,C.byref(bounds))
-                        if bounds.left<rect.left or bounds.top<rect.top or bounds.right>rect.right or bounds.bottom>rect.bottom:raise RuntimeError('visible native control escapes dialog bounds')
+                        bounds=W.RECT()
+                        if not self.u.IsWindowVisible(control) or not self.u.GetWindowRect(control,C.byref(bounds)):continue
+                        if bounds.left<rect.left or bounds.top<rect.top or bounds.right>rect.right or bounds.bottom>rect.bottom:
+                            outside=(signature,control,self.rect_tuple(rect),self.rect_tuple(bounds))
+                            break
+                    if outside:
+                        # A transitioning MSI dialog and its controls can be
+                        # enumerated on different native layout passes.
+                        if layout_failure==outside:
+                            raise RuntimeError('visible native control escapes dialog bounds: '+repr(outside))
+                        layout_failure=outside
+                        continue
+                    layout_failure=None
+                    last=signature;state['pages'].append(page)
                     if name=='enlarged-font-cancel':state['captures'].append(self.capture(hwnd,name+'-'+page.lower()))
                     if cancel=='before' and page=='Welcome':self.click(controls,'Cancel');cancel_sent=True;continue
                     if page=='Welcome':self.click(controls,'Next')
@@ -650,7 +671,11 @@ class NativeUI:
                         elif 'The selected operation completed.' in joined or any('insonic '+word in joined for word in ('installed','updated','changed','repaired','removed')):self.click(controls,'Finish')
                         elif self.text(hwnd)=='insonic Setup':
                             buttons=[control for control in controls if self.klass(control).casefold()=='button' and self.text(control).replace('&','')=='Cancel' and self.u.IsWindowEnabled(control)]
-                            if buttons:self.click(controls,'Cancel')
+                            if buttons:
+                                self.click(controls,'Cancel')
+                                ready=Path(msi).parent/'native/setup-cancel-ready.json'
+                                if setup_process and cancel=='execution' and ready.is_file():
+                                    (ready.parent/'setup-cancel-release').write_bytes(b'actual Cancel button clicked\n')
                     time.sleep(.025)
                 thread.join(timing.CLEANUP_SECONDS);state['failed_driver_native_call_settled']=done.is_set()
             except BaseException as cleanup_error:state['failed_driver_cleanup_error']=str(cleanup_error)
