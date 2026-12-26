@@ -230,7 +230,8 @@ func (e *nativeEngine) logging(name string) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	return checked("MsiEnableLogW", 0x1000, target, 0)
+	// Flush the native action log so Details can replay and follow the same run.
+	return checked("MsiEnableLogW", 0x17ff, target, 2)
 }
 func (e *nativeEngine) Remove(product string) uint32 {
 	if e.logging("recovery-remove") != nil {

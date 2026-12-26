@@ -18,6 +18,7 @@ import subprocess
 import threading
 import time
 import uuid
+import wave
 import windows_msi as m
 
 
@@ -166,8 +167,8 @@ class NativeUI:
         self.handler=C.WINFUNCTYPE(C.c_int,C.c_void_p,W.UINT,W.LPCWSTR)
         self.dll.MsiSetExternalUIW.argtypes=[self.handler,W.DWORD,C.c_void_p];self.dll.MsiSetExternalUIW.restype=C.c_void_p
 
-    def text(self,hwnd):
-        b=C.create_unicode_buffer(4096);self.u.GetWindowTextW(hwnd,b,4096)
+    def text(self,hwnd,capacity=4096):
+        b=C.create_unicode_buffer(capacity);self.u.GetWindowTextW(hwnd,b,capacity)
         if not b.value:
             # GetWindowText cannot read another process's edit controls. System
             # WM_GETTEXT marshaling supports the owned native client's error text.
@@ -187,6 +188,10 @@ class NativeUI:
         def visit(hwnd,_):
             pid=W.DWORD();self.u.GetWindowThreadProcessId(hwnd,C.byref(pid))
             owned=pid.value==self.actor_pid
+            if not owned and self.text(hwnd) in ('Select local insonic libraries','Confirm library data selection'):
+                owner=self.u.GetWindow(hwnd,4)
+                owner_pid=W.DWORD();self.u.GetWindowThreadProcessId(owner,C.byref(owner_pid))
+                owned=owner_pid.value==self.actor_pid
             if not owned and helper and self.text(hwnd)=='Open insonic documentation':
                 kernel=C.WinDLL('kernel32',use_last_error=True)
                 kernel.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD];kernel.OpenProcess.restype=W.HANDLE
@@ -239,6 +244,26 @@ class NativeUI:
                 if time.monotonic()>deadline:raise RuntimeError('native checkbox did not retain election: '+label)
                 time.sleep(.01)
 
+    def license_body(self, controls):
+        bodies=[control for control in controls if 'richedit' in self.klass(control).casefold()]
+        if len(bodies)!=1:
+            raise RuntimeError('license has no unique native scrolling text area')
+        body=bodies[0]
+        text=self.text(body,64*1024)
+        if 'Apache License' not in text or 'limitations under the License' not in text:
+            raise RuntimeError('native license text was truncated')
+        # Same-process full-UI qualification may pass a CHARFORMATW buffer to
+        # RichEdit. Verify the body size independently of the wizard fonts.
+        class CharacterFormat(C.Structure):
+            _fields_=[('size',W.UINT),('mask',W.DWORD),('effects',W.DWORD),
+                      ('height',W.LONG),('offset',W.LONG),('color',W.DWORD),
+                      ('charset',W.BYTE),('pitch',W.BYTE),('face',W.WCHAR*32)]
+        style=CharacterFormat();style.size=C.sizeof(style)
+        value=C.c_size_t()
+        if not self.u.SendMessageTimeoutW(body,0x043a,0,C.addressof(style),2,500,C.byref(value)) or style.height!=180:
+            raise RuntimeError('native license body is not the elected 9-point text')
+        return {'font_points':style.height/20,'full_text_present':True}
+
     def capture(self,hwnd,name):
         # Actual transaction pixels, bounded to the exact owned window.
         import struct,zlib
@@ -267,8 +292,9 @@ class NativeUI:
             return {'path':target.name,'sha256':m.sha(target),'width':width,'height':height}
         finally:g.SelectObject(memory,old);g.DeleteObject(bitmap);g.DeleteDC(memory);u.ReleaseDC(hwnd,dc)
 
-    def run(self,msi,directory,name,operation='install',selection='both',launch=False,docs=False,cancel=None,expected=0,before_finish=None,execution_required=True,native_process=False,before_terminal_close=None,standalone_process=False,setup_process=False):
+    def run(self,msi,directory,name,operation='install',selection='both',launch=False,docs=False,cancel=None,expected=0,before_finish=None,execution_required=True,native_process=False,before_terminal_close=None,standalone_process=False,setup_process=False,installed_apps=False,delete_library=None,details=False):
         state={'name':name,'operation':operation,'fixture_msi_sha256':m.sha(msi),'pages':[],'actions':[],'progress_messages':0,'progress_observed':False,'bar_positions':[],'visible_phases':[],'terminal':None,'captures':[]}
+        log=self.output.parent/('context.ui-'+name+'.log')
         action_text=m.table_rows(m.CompoundFile(msi).streams,'ActionText');descriptions={row[1] for row in action_text if row[1]};described_actions={row[0] for row in action_text if row[1]}
         action_ready=threading.Event();progress_seen=threading.Event();done=threading.Event();inspection=ProgressInspection(progress_seen)
         install_files_starts=0
@@ -293,6 +319,21 @@ class NativeUI:
         def install():
             initialized=False;ole=None
             try:
+                if installed_apps:
+                    import winreg
+                    product=dict(m.table_rows(m.CompoundFile(msi).streams,'Property'))['ProductCode']
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r'Software\Microsoft\Windows\CurrentVersion\Uninstall\ShruggieTech.insonic') as entry:
+                        command,kind=winreg.QueryValueEx(entry,'UninstallString')
+                    engine=Path(os.environ['SystemRoot'])/'System32/msiexec.exe'
+                    if kind!=winreg.REG_SZ or command.casefold()!=f'"{engine}" /x {product} /qf'.casefold():
+                        raise RuntimeError('Installed Apps did not register the exact full-UI removal command')
+                    process=subprocess.Popen(command+' '+subprocess.list2cmdline(['/l*v!',str(log)]),
+                        stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=0x08000000)
+                    self.actor_pid=process.pid
+                    process.communicate(timeout=timing.INSTALLER_TRANSACTION_SECONDS)
+                    state['code']=process.returncode
+                    state['installed_apps_command_exercised']=True
+                    return
                 if native_process:
                     process=(launch_setup_probe if setup_process else launch_standalone_diagnostic if standalone_process else launch_msiexec_diagnostic)(msi,directory,self.output.parent/('context.ui-'+name+'.log'))
                     self.actor_pid=process.pid;state['native_engine']={'kind':'production setup full UI' if setup_process else 'external coordinator full UI' if standalone_process else 'msiexec.exe full UI','pid':process.pid,'feature_qualification':bool(setup_process and (Path(msi).parent/'setup-qualification.json').is_file()),'progress_source':'native controls and private passive MSI event receipt' if setup_process else 'native controls, no in-process API observer'}
@@ -313,7 +354,7 @@ class NativeUI:
                 state['previous_ui_level']=self.dll.MsiSetInternalUI(5,None)
                 state['configured_ui_level']=self.dll.MsiSetInternalUI(0,None)
                 if state['configured_ui_level']!=5:raise RuntimeError('native full UI could not be selected')
-                self.dll.MsiEnableLogW(0x1000,str(self.output.parent/('context.ui-'+name+'.log')),0)
+                self.dll.MsiEnableLogW(0x17ff,str(log),2)
                 props='INSTALLDIR="'+str(directory)+'" REBOOT=ReallySuppress'
                 state['code']=self.dll.MsiInstallProductW(str(msi),props)
             except BaseException as error:state['error']=str(error)
@@ -326,11 +367,27 @@ class NativeUI:
                 finally:done.set()
         thread=threading.Thread(target=install,name='owned-native-full-ui',daemon=True);thread.start()
         deadline=time.monotonic()+timing.phase_bound(timing.INSTALLER_TRANSACTION_SECONDS);last=None;cancel_sent=False;terminal_closed=False;navigation=0
+        picked=False;confirmed=False;selection_advanced=False;details_started=False;details_sample=''
+        self.u.GetWindow.argtypes=[W.HWND,W.UINT];self.u.GetWindow.restype=W.HWND
+        self.u.GetDlgCtrlID.argtypes=[W.HWND]
         try:
             while not done.is_set():
                 if time.monotonic()>deadline:raise RuntimeError('full-UI transaction exceeded bound: '+name)
                 for hwnd in self.windows(directory/'insonic-launcher.exe'):
                     controls=self.controls(hwnd);labels=[self.text(c).replace('&','') for c in controls];joined='\n'.join(labels)
+                    if self.text(hwnd)=='Select local insonic libraries' and delete_library:
+                        if not picked:
+                            filename=next((c for c in controls if self.klass(c)=='Edit' and self.u.GetDlgCtrlID(c)==1001),None)
+                            if filename:
+                                value=C.create_unicode_buffer(str(delete_library))
+                                count=C.c_size_t()
+                                self.u.SendMessageTimeoutW(filename,0x000c,0,C.addressof(value),2,500,C.byref(count))
+                                self.click(controls,'Select Folder');picked=True
+                        continue
+                    if self.text(hwnd)=='Confirm library data selection' and delete_library:
+                        if str(delete_library/'.insonic') not in joined:
+                            raise RuntimeError('library deletion confirmation omitted the exact managed folder')
+                        self.click(controls,'Yes');confirmed=True;continue
                     if self.text(hwnd)=='Open insonic documentation':
                         if not docs:raise RuntimeError('unexpected documentation warning')
                         if 'Repair' not in joined or 'installation remains available' not in joined:raise RuntimeError('documentation warning lacks actionable correction')
@@ -364,6 +421,23 @@ class NativeUI:
                             if description in joined and description not in state['visible_phases']:state['visible_phases'].append(description)
                         if not state['progress_observed'] and position>0 and state['visible_phases']:
                             state['progress_observed']=True;state['captures'].append(self.capture(hwnd,name+'-progress'));progress_seen.set()
+                        if details and not details_started and 'Show details' in labels and state['visible_phases']:
+                            if any('richedit' in self.klass(c).casefold() for c in controls):
+                                raise RuntimeError('installer Details was visible before expansion')
+                            self.click(controls,'Show details');details_started=True
+                        if details_started and 'Hide details' in labels:
+                            pane=next((c for c in controls if 'richedit' in self.klass(c).casefold()),None)
+                            feed=self.text(pane,512*1024) if pane else ''
+                            if 'Action start' in feed and not details_sample:
+                                state['captures'].append(self.capture(hwnd,name+'-details'))
+                                details_sample=feed
+                                state['details_prior_actions']=True
+                            elif details_sample and feed!=details_sample and feed.startswith(details_sample):
+                                state['details_live_actions']=True
+                                self.click(controls,'Hide details')
+                            if 'Rollback' in feed:state['details_rollback']=True
+                        elif details_started and state.get('details_live_actions') and 'Show details' in labels:
+                            state['details_collapsed_again']=True
                         ready=Path(msi).parent/'native/setup-cancel-ready.json'
                         if setup_process and cancel=='execution' and ready.is_file() and not cancel_sent:
                             model=json.loads((Path(msi).parent/'ui-model.json').read_text(encoding='utf-8'))
@@ -380,6 +454,11 @@ class NativeUI:
                         continue
                     page=next((p for p,mark in [('Welcome','Install for this Windows account.'),('License','Apache License 2.0'),('Choices','Select clients and shortcuts'),('Location','Choose program directory'),('Ready','Setup verifies capacity'),('Maintenance','Change, repair or remove'),('Cancelled','Setup cancelled'),('FatalError','Setup could not finish'),('Finish','The selected operation completed.')] if mark in joined),None)
                     if page is None and any(x in joined for x in ('insonic installed','insonic updated','insonic changed','insonic repaired','insonic removed')):page='Finish'
+                    if page is None:
+                        page=next((p for p,marker in [('RemovalChoices','Choose what to keep'),('RemovalData','Select local data to delete'),('RemovalConfirm','Remove insonic and delete selected data?')] if marker in joined),None)
+                    if page=='RemovalData' and confirmed and not selection_advanced:
+                        self.check(controls,'Delete my local desktop preferences and setup draft',True)
+                        self.click(controls,'Next');selection_advanced=True
                     if page is None:continue
                     signature=(hwnd,page)
                     if signature==last:continue
@@ -398,6 +477,9 @@ class NativeUI:
                             if accepted!=1 or not self.u.IsWindowEnabled(next_button):raise RuntimeError('Back navigation lost accepted license')
                             navigation=4
                         elif accepted!=0 or self.u.IsWindowEnabled(next_button):raise RuntimeError('license acceptance default changed')
+                        if not native_process and name in ('exact-install','enlarged-font-cancel'):
+                            state['license_body']=self.license_body(controls)
+                            state['captures'].append(self.capture(hwnd,name+'-license-body'))
                         self.check(controls,'I accept the Apache License 2.0',True);self.click(controls,'Next')
                     elif page=='Choices':
                         if navigation in (2,4):
@@ -421,6 +503,15 @@ class NativeUI:
                             self.click(controls,'Cancel');cancel_sent=True
                         else:self.click(controls,{'install':'Install','upgrade':'Update','change':'Apply changes'}[operation])
                     elif page=='Maintenance':self.click(controls,{'repair':'Repair','remove':'Remove','change':'Next'}[operation])
+                    elif page=='RemovalChoices':
+                        if cancel=='before':
+                            self.click(controls,'Cancel');cancel_sent=True
+                        else:
+                            self.click(controls,'Delete selected user data...' if delete_library else 'Keep my libraries and user data')
+                    elif page=='RemovalData':self.click(controls,'Choose local libraries...')
+                    elif page=='RemovalConfirm':
+                        if not confirmed:raise RuntimeError('removal advanced without the exact confirmed folder')
+                        self.click(controls,'Remove and delete selected data')
                     else:
                         state['terminal']=page
                         if page=='Finish':
@@ -451,7 +542,9 @@ class NativeUI:
             if state.get('code')!=expected or not terminal_closed:raise RuntimeError('native UI/outcome mismatch: '+json.dumps(state))
             want='Cancelled' if expected==1602 else 'FatalError' if expected else 'Finish'
             if state['terminal']!=want:raise RuntimeError('terminal page differs from actual Installer result')
-            if execution_required and cancel not in ('before','ready') and (not state['progress_observed'] or not state['progress_messages'] or len(state['bar_positions'])<2 or not state['visible_phases']):raise RuntimeError('visible engine-driven bar movement/action text was not observed')
+            if execution_required and cancel not in ('before','ready') and (not state['progress_observed'] or not (state['progress_messages'] or installed_apps) or len(state['bar_positions'])<2 or not state['visible_phases']):raise RuntimeError('visible engine-driven bar movement/action text was not observed')
+            if details and not all(state.get(key) for key in ('details_prior_actions','details_live_actions','details_collapsed_again')):
+                raise RuntimeError('collapsed, historical and live Details behavior was not observed')
             if cancel and not cancel_sent:raise RuntimeError('native Cancel control was not exercised')
             return state
         except BaseException as error:
@@ -477,6 +570,26 @@ class NativeUI:
             progress_seen.set();self.output.parent.joinpath('context.ui-'+name+'.json').write_text(json.dumps(state,indent=2,sort_keys=True)+'\n',encoding='utf-8',newline='\n')
 
 
+def removal_cli(directory, *args):
+    result=subprocess.run([str(directory/'insonic.exe'),*map(str,args),'--json'],
+        cwd=directory,check=True,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,creationflags=0x08000000,timeout=timing.NATIVE_ACTION_SECONDS)
+    envelope=json.loads(result.stdout)
+    return envelope.get('result',envelope)
+
+
+def wait_for_removal_preflight(directory):
+    deadline=time.monotonic()+timing.FRONTEND_SECONDS
+    while time.monotonic()<deadline:
+        check=subprocess.run([str(directory/'insonic-launcher.exe'),'--preflight',str(directory),'both'],
+            stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+            creationflags=0x08000000,timeout=timing.NATIVE_ACTION_SECONDS)
+        if check.returncode==0:
+            return
+        time.sleep(.5)
+    raise RuntimeError('installed fixture runtime did not release the program files')
+
+
 def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
     m.disposable_runner();stage=Path(stage);config=json.loads((stage/'ui-model.json').read_text(encoding='utf-8'))
     ui=NativeUI(output);directory=stage/'UI program é & spaces';old=stage/'ui-old.msi';new=stage/'ui-new.msi';bad=stage/'ui-bad.msi';results=[]
@@ -492,10 +605,28 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
         if not rejected.get('prerequisite_correction_observed') or (directory/m.OWNERSHIP).exists():raise RuntimeError('native prerequisite failure did not preserve the untouched destination/correction')
         results.append(rejected);states(rejected,{config['old_product']:-1})
         # Production payload, actual engine/full UI, elected no completion actions.
-        results.append(ui.run(exact_installer,exact_directory,'exact-install',selection='cli'))
+        results.append(ui.run(exact_installer,exact_directory,'exact-install',selection='cli',details=True))
         states(results[-1],{exact_product:5})
-        results.append(ui.run(exact_installer,exact_directory,'exact-remove',operation='remove',selection='cli'))
+        retained=stage/'retained archive';selected=stage/'selected archive'
+        for library in (retained,selected):removal_cli(exact_directory,'workspace','init',library)
+        source=selected/'original outside managed folder.wav'
+        with wave.open(str(source),'wb') as fixture:
+            fixture.setparams((1,2,16000,0,'NONE','not compressed'))
+            fixture.writeframes(b'\0\0'*16000)
+        job=removal_cli(exact_directory,'--workspace',retained,'media','import',source,'--copy','--no-pipeline')['work_id']
+        removal_cli(exact_directory,'--workspace',retained,'work','wait',job,'--timeout-ms',120000)
+        before=removal_cli(exact_directory,'--workspace',retained,'media','list')
+        if source.name not in json.dumps(before):raise RuntimeError('installed CLI did not read the retained recording metadata')
+        draft=Path(os.environ['APPDATA'])/'insonic/setup-draft.json'
+        draft.parent.mkdir(parents=True,exist_ok=True);draft.write_text('{}\n',encoding='utf-8')
+        checksums={path:m.sha(path) for path in (source,draft,selected/'.insonic/workspace.json',retained/'.insonic/workspace.json')}
+        wait_for_removal_preflight(exact_directory)
+        results.append(ui.run(exact_installer,exact_directory,'installed-apps-cancel',operation='remove',selection='cli',cancel='before',expected=1602,installed_apps=True))
+        states(results[-1],{exact_product:5})
+        results.append(ui.run(exact_installer,exact_directory,'exact-remove',operation='remove',selection='cli',installed_apps=True,details=True))
         states(results[-1],{exact_product:-1})
+        if any(m.sha(path)!=digest for path,digest in checksums.items()):
+            raise RuntimeError('default or cancelled removal changed library, original, or settings bytes')
         results.append(ui.run(old,directory,'before-cancel',cancel='before',expected=1602))
         results.append(ui.run(stage/'ui-scaled.msi',directory,'enlarged-font-cancel',cancel='ready',expected=1602))
         if (directory/m.OWNERSHIP).exists():raise RuntimeError('pre-execution cancellation installed files')
@@ -569,6 +700,18 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
         results.append(ui.run(new,directory,'remove',operation='remove',selection='cli'))
         states(results[-1],{config['old_product']:-1,config['new_product']:-1})
         if any((directory/f['path']).exists() for f in config['payload']):raise RuntimeError('full-UI removal retained owned payload')
+        results.append(ui.run(exact_installer,exact_directory,'exact-reinstall',selection='cli'))
+        states(results[-1],{exact_product:5})
+        reopened=removal_cli(exact_directory,'--workspace',retained,'media','list')
+        if reopened!=before:raise RuntimeError('reinstalled CLI did not reopen the retained library and recording')
+        wait_for_removal_preflight(exact_directory)
+        results.append(ui.run(exact_installer,exact_directory,'installed-apps-delete',operation='remove',selection='cli',
+            installed_apps=True,delete_library=selected))
+        states(results[-1],{exact_product:-1})
+        if (selected/'.insonic').exists() or draft.exists() or any(m.sha(path)!=checksums[path] for path in (source,retained/'.insonic/workspace.json')):
+            raise RuntimeError('selected removal did not preserve the unselected library and external original')
+        results[-1]['data_verification']={'selected_library_removed':True,'settings_removed':True,
+            'unselected_library_retained':True,'external_original_retained':True,'reinstall_reopened_recording':True}
         return {'state':'passed','token':token,'transactions':results,'completion_cases':12,'exact_payload_full_ui':['install','remove'],'instrumented_clients':'owned native token reporters, production launcher and MSI model','outcomes':[0,1602,1603]}
     finally:
         for suffix in ('.diagnostic.json','.token.json','.last-token.json'):

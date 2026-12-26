@@ -27,6 +27,34 @@ func run(args []string) int {
 		}
 		return 0
 	}
+	if len(args) >= 2 {
+		var operation func() error
+		var errorTitle string
+		switch {
+		case len(args) == 2 && args[0] == "--installer-details":
+			operation = func() error { return setup.InstallerDetails(args[1]) }
+		case len(args) == 2 && args[0] == "--reset-removal-data":
+			operation = func() error { return setup.ResetRemovalData(args[1]) }
+		case len(args) == 3 && args[0] == "--select-removal-data":
+			operation = func() error { return setup.PrepareRemovalData(args[1], args[2]) }
+			errorTitle = "Your library selection could not be saved"
+		case len(args) == 4 && args[0] == "--confirm-removal-data":
+			operation = func() error { return setup.ConfirmRemovalData(args[1], args[2], args[3] == "1") }
+			errorTitle = "Your data selection could not be confirmed"
+		case len(args) == 3 && args[0] == "--apply-removal-data":
+			operation = func() error { return setup.ApplyRemovalData(args[1], args[2]) }
+			errorTitle = "insonic was removed. Review the remaining selected data"
+		}
+		if operation != nil {
+			if err := operation(); err != nil {
+				if errorTitle != "" {
+					setup.Report(errorTitle + "\r\n\r\n" + err.Error())
+				}
+				return fail(err)
+			}
+			return 0
+		}
+	}
 	if len(args) == 3 && args[0] == "--preflight" {
 		if e := launcher.Preflight(args[1], args[2]); e != nil {
 			return fail(e)
