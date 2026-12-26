@@ -161,7 +161,7 @@ func containedRemovalTarget(path string) error {
 // current product and the current MSI log. It never changes a user's library.
 func PrepareRemovalData(logPath, product string) error {
 	owner, _ := setupWindow("Removal session "+logPath, nil)
-	if owner == 0 || !guidPattern.MatchString(product) || (&nativeEngine{}).State(product) != 5 {
+	if !guidPattern.MatchString(product) || (&nativeEngine{}).State(product) != 5 {
 		return errors.New("no interactive installed-product removal is active")
 	}
 	session, err := removalSession(logPath)
@@ -233,8 +233,7 @@ func ResetRemovalData(logPath string) error {
 }
 
 func ConfirmRemovalData(logPath, product string, settings bool) error {
-	owner, _ := setupWindow("Removal session "+logPath, nil)
-	if owner == 0 || !guidPattern.MatchString(product) || (&nativeEngine{}).State(product) != 5 {
+	if !guidPattern.MatchString(product) || (&nativeEngine{}).State(product) != 5 {
 		return errors.New("no interactive installed-product removal is active")
 	}
 	session, err := removalSession(logPath)

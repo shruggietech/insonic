@@ -185,16 +185,25 @@ class NativeUI:
         if not self.u.SendMessageTimeoutW(hwnd,message,0,0,2,1000,C.byref(value)):raise RuntimeError('owned native control read timed out')
         return value.value
 
-    def windows(self,helper=None):
+    def windows(self,helper=None,removal_helper_sha=None):
         found=[]
         def visit(hwnd,_):
             pid=W.DWORD();self.u.GetWindowThreadProcessId(hwnd,C.byref(pid))
             owned=pid.value==self.actor_pid
-            if not owned and self.text(hwnd) in ('Select local insonic libraries','Confirm library data selection'):
-                owner=self.u.GetWindow(hwnd,4)
-                owner_pid=W.DWORD();self.u.GetWindowThreadProcessId(owner,C.byref(owner_pid))
-                owned=owner_pid.value==self.actor_pid
-            if not owned and helper and self.text(hwnd)=='Open insonic documentation':
+            title_buffer=C.create_unicode_buffer(128)
+            self.u.GetWindowTextW(hwnd,title_buffer,len(title_buffer))
+            title=title_buffer.value
+            if not owned and removal_helper_sha and title in ('Select local insonic libraries','Confirm library data selection','insonic setup'):
+                current=hwnd
+                for _ in range(8):
+                    current=self.u.GetWindow(current,4)
+                    if not current:break
+                    owner_pid=W.DWORD();self.u.GetWindowThreadProcessId(current,C.byref(owner_pid))
+                    if owner_pid.value==self.actor_pid:
+                        owned=True;break
+            documents=helper and title=='Open insonic documentation'
+            removal=removal_helper_sha and title in ('Select local insonic libraries','Confirm library data selection','insonic setup')
+            if not owned and (documents or removal):
                 kernel=C.WinDLL('kernel32',use_last_error=True)
                 kernel.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD];kernel.OpenProcess.restype=W.HANDLE
                 kernel.QueryFullProcessImageNameW.argtypes=[W.HANDLE,W.DWORD,W.LPWSTR,C.POINTER(W.DWORD)]
@@ -203,7 +212,13 @@ class NativeUI:
                 if process:
                     try:
                         image=C.create_unicode_buffer(32768);size=W.DWORD(32768)
-                        owned=bool(kernel.QueryFullProcessImageNameW(process,0,image,C.byref(size))) and Path(image.value).resolve()==helper.resolve()
+                        if kernel.QueryFullProcessImageNameW(process,0,image,C.byref(size)):
+                            executable=Path(image.value).resolve()
+                            if documents:
+                                owned=executable==helper.resolve()
+                            elif removal:
+                                try:owned=m.sha(executable)==removal_helper_sha
+                                except OSError:owned=False
                     finally:kernel.CloseHandle(process)
             if owned and self.u.IsWindowVisible(hwnd):found.append(hwnd)
             return True
@@ -414,27 +429,40 @@ class NativeUI:
                 finally:done.set()
         thread=threading.Thread(target=install,name='owned-native-full-ui',daemon=True);thread.start()
         deadline=time.monotonic()+timing.phase_bound(timing.INSTALLER_TRANSACTION_SECONDS);last=None;cancel_sent=False;terminal_closed=False;navigation=0
-        picked=False;confirmed=False;selection_advanced=False;details_started=False;details_sample=''
+        picked=0;last_pick=0;confirmed=False;selection_advanced=False;details_started=False;details_sample=''
+        removal_helper_sha=m.sha(directory/'insonic-launcher.exe') if delete_library else None
         self.u.GetWindow.argtypes=[W.HWND,W.UINT];self.u.GetWindow.restype=W.HWND
         self.u.GetDlgCtrlID.argtypes=[W.HWND]
         try:
             while not done.is_set():
                 if time.monotonic()>deadline:raise RuntimeError('full-UI transaction exceeded bound: '+name)
-                for hwnd in self.windows(directory/'insonic-launcher.exe'):
+                for hwnd in self.windows(directory/'insonic-launcher.exe',removal_helper_sha):
                     controls=self.controls(hwnd);labels=[self.text(c).replace('&','') for c in controls];joined='\n'.join(labels)
                     if self.text(hwnd)=='Select local insonic libraries' and delete_library:
-                        if not picked:
-                            filename=next((c for c in controls if self.klass(c)=='Edit' and self.u.GetDlgCtrlID(c)==1001),None)
+                        if picked<2 and time.monotonic()-last_pick>.75:
+                            state['folder_picker_controls']=[(self.klass(control),self.u.GetDlgCtrlID(control),label[:80]) for control,label in zip(controls,labels)]
+                            edits=[c for c in controls if self.klass(c)=='Edit']
+                            def bottom(control):
+                                rect=W.RECT()
+                                self.u.GetWindowRect(control,C.byref(rect))
+                                return rect.bottom
+                            filename=next((c for c in edits if self.u.GetDlgCtrlID(c)==1001),None)
+                            if filename is None and edits:
+                                filename=max(edits,key=bottom)
                             if filename:
                                 value=C.create_unicode_buffer(str(delete_library))
                                 count=C.c_size_t()
                                 self.u.SendMessageTimeoutW(filename,0x000c,0,C.addressof(value),2,500,C.byref(count))
-                                self.click(controls,'Select Folder');picked=True
+                                self.click(controls,'Select libraries')
+                                picked+=1;last_pick=time.monotonic()
                         continue
                     if self.text(hwnd)=='Confirm library data selection' and delete_library:
                         if str(delete_library/'.insonic') not in joined:
                             raise RuntimeError('library deletion confirmation omitted the exact managed folder')
                         self.click(controls,'Yes');confirmed=True;continue
+                    if self.text(hwnd)=='insonic setup' and delete_library:
+                        self.click(controls,'OK')
+                        raise RuntimeError('native data selection reported: '+joined)
                     if self.text(hwnd)=='Open insonic documentation':
                         if not docs:raise RuntimeError('unexpected documentation warning')
                         if 'Repair' not in joined or 'installation remains available' not in joined:raise RuntimeError('documentation warning lacks actionable correction')
@@ -608,9 +636,12 @@ class NativeUI:
             cleanup_deadline=time.monotonic()+timing.CLEANUP_SECONDS
             try:
                 while not done.is_set() and time.monotonic()<cleanup_deadline:
-                    for hwnd in self.windows(directory/'insonic-launcher.exe'):
+                    for hwnd in self.windows(directory/'insonic-launcher.exe',removal_helper_sha):
                         controls=self.controls(hwnd);joined='\n'.join(self.text(control).replace('&','') for control in controls)
-                        if 'Cancel this operation?' in joined:self.click(controls,'Yes, cancel')
+                        if self.text(hwnd)=='Select local insonic libraries':self.click(controls,'Cancel')
+                        elif self.text(hwnd)=='Confirm library data selection':self.click(controls,'No')
+                        elif self.text(hwnd)=='insonic setup' and delete_library:self.click(controls,'OK')
+                        elif 'Cancel this operation?' in joined:self.click(controls,'Yes, cancel')
                         elif any(mark in joined for mark in ('Setup cancelled','Setup could not finish')):self.click(controls,'Close')
                         elif 'The selected operation completed.' in joined or any('insonic '+word in joined for word in ('installed','updated','changed','repaired','removed')):self.click(controls,'Finish')
                         elif self.text(hwnd)=='insonic Setup':

@@ -30,6 +30,10 @@ func sendSetupMessage(window, message, wparam, lparam uintptr) (uintptr, bool) {
 
 func setupControlText(window uintptr) string {
 	var text [2048]uint16
+	length, _, _ := setupUI.NewProc("GetWindowTextW").Call(window, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)))
+	if length != 0 {
+		return windows.UTF16ToString(text[:])
+	}
 	if _, ok := sendSetupMessage(window, 0x000d, uintptr(len(text)), uintptr(unsafe.Pointer(&text[0]))); !ok {
 		return ""
 	}
@@ -120,6 +124,10 @@ func pickLibraryFolders(owner uintptr) ([]string, error) {
 	}
 	title, _ := windows.UTF16PtrFromString("Select local insonic libraries")
 	if err := shellError(dialog.call(17, uintptr(unsafe.Pointer(title)))); err != nil {
+		return nil, err
+	}
+	label, _ := windows.UTF16PtrFromString("Select libraries")
+	if err := shellError(dialog.call(18, uintptr(unsafe.Pointer(label)))); err != nil {
 		return nil, err
 	}
 	result := dialog.call(3, owner)

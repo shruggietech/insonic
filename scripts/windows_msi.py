@@ -271,7 +271,7 @@ def installer_model(inv,inv_sha,license_text,upgrade=UPGRADE_CODE,version=None):
     control('RemovalData','Libraries','PushButton',18,105,180,25,'Choose local libraries...',nxt='Next')
     event('RemovalData','Libraries','DoAction','SelectRemovalData')
     control('RemovalData','Settings','CheckBox',18,147,384,22,'Delete my local desktop preferences and setup draft','DeleteSetupSettings',nxt='Next')
-    control('RemovalData','Paths','Text',18,174,384,49,r'Settings locations: [AppDataFolder]insonic-desktop.exe and [AppDataFolder]insonic\setup-draft.json')
+    control('RemovalData','Paths','Text',18,174,384,49,r'The settings choice removes [AppDataFolder]insonic-desktop.exe and [AppDataFolder]insonic\setup-draft.json.')
     page('RemovalConfirm','Remove insonic and delete selected data?','The program will be removed first. Your confirmed library selections and selected settings will be permanently deleted only after successful removal.',back='RemovalData')
     control('RemovalConfirm','Session','Text',18,94,384,14,'Removal session [MsiLogFileLocation]',attr=0)
     event('RemovalChoices','Next','DoAction','ResetRemovalData','MsiLogFileLocation',1)
