@@ -1146,6 +1146,16 @@ def _smoke(archive=None, dirname=None, receipt=None):
         gui = executables / ('insonic-desktop' + suffix)
         if cli_child([cli, 'version'], directory=root, env=env).decode().strip() != VERSION:
             raise ValueError('packaged CLI version differs')
+        if receipt['platform'] == 'linux_amd64' and receipt['variant'] == 'desktop':
+            import release_upgrade
+
+            if release_upgrade.elected():
+                scratch = Path(temporary) / 'release upgrade'
+                scratch.mkdir()
+                identity = {'version': VERSION, 'revision': receipt['revision'],
+                            'name': receipt['archive'], 'sha256': receipt['archive_sha256']}
+                proof = release_upgrade.linux(sys.modules[__name__], cli, root, env, identity, scratch)
+                write_json(ROOT / 'build/native/release-upgrade-receipt.json', proof)
         workspace = Path(temporary) / 'workspace 文 with spaces'
         cli_child([cli, 'workspace', 'init', workspace, '--json'], directory=root, env=env)
         cli_child([cli, '--workspace', workspace, 'credentials', 'select', 'session', '--json'], directory=root, env=env)

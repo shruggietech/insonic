@@ -120,7 +120,7 @@ test('Find passes selected current cues across searches to Ask and can clear the
     await click('Clear selection');
     await click('Ask question');
     const unscoped = b.calls.filter(call => call.operation === 'answers.request').at(-1).data.request;
-    assert.deepEqual(unscoped, {version: '1.8.0', question: 'What do both recordings say?'});
+    assert.deepEqual(unscoped, {version: '1.9.0', question: 'What do both recordings say?'});
     b.SelectWorkspace=async()=>({workspace_id:wid,result:{workspace_id:wid,display_name:'Restored library'}});
     await click('Change library');
     await fill('Workspace path','C:/fixture/restored');

@@ -153,12 +153,12 @@ export function Settings({
     const mediaEditor = {
       ...media,
       kind: 'media-tools',
-      schema_version: '1.8.0',
+      schema_version: '1.9.0',
     };
     const processingEditor = {
       ...processing,
       kind: 'processing-tools',
-      schema_version: '1.8.0',
+      schema_version: '1.9.0',
     };
     if (!section || section === 'media_tools') {
       setMediaOverride(mediaExplicit);
@@ -416,7 +416,7 @@ export function Settings({
               setProcessingTools((old) => ({
                 ...old,
                 kind: 'processing-tools',
-                schema_version: '1.8.0',
+                schema_version: '1.9.0',
                 cueson: value,
               }))
             }
@@ -431,7 +431,7 @@ export function Settings({
                   setProcessingTools((old) => ({
                     ...old,
                     kind: 'processing-tools',
-                    schema_version: '1.8.0',
+                    schema_version: '1.9.0',
                     processing: { ...old.processing, [key]: value },
                   }))
                 }
@@ -454,7 +454,7 @@ export function Settings({
                 setProcessingTools((old) => ({
                   ...old,
                   kind: 'processing-tools',
-                  schema_version: '1.8.0',
+                  schema_version: '1.9.0',
                   processing: { ...old.processing, [key]: Number(value) },
                 }))
               }
@@ -720,7 +720,7 @@ export function Settings({
                 run(async () => {
                   const manifest = {
                     kind: 'base-model-manifest',
-                    schema_version: '1.8.0',
+                    schema_version: '1.9.0',
                     name: modelName,
                     model_version: modelVersion,
                     upstream_revision: upstream,

@@ -654,7 +654,7 @@ def ordinary_namespace_probe(stage):
 def stage_worker_scripts(directory):
     """Copy and verify the complete portable module closure for the owned actor."""
     directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
-    for filename in ('qualify-windows-msi.py','windows_msi.py','windows_setup.py','pe_resources.py','qualify_installer_setup.py','qualify_installer_ui.py','render-installed-help.mjs','qualification-timing.mjs','qualification_timing.py'):
+    for filename in ('qualify-windows-msi.py','windows_msi.py','windows_setup.py','pe_resources.py','qualify_installer_setup.py','qualify_installer_ui.py','release_upgrade.py','render-installed-help.mjs','qualification-timing.mjs','qualification_timing.py'):
         shutil.copyfile(m.ROOT/'scripts'/filename,directory/filename)
         if m.sha(directory/filename)!=m.sha(m.ROOT/'scripts'/filename):raise RuntimeError('ordinary staged script identity differs')
     policy=directory.parent/'internal/qualificationtiming/policy.json'
@@ -1532,7 +1532,11 @@ def ordinary_context(installer,directory,output,model=None,service_ownership=Non
         if setup_only:
             if not setup_path or not setup_receipt or m.sha(setup_path)!=setup_receipt['artifact_sha256'] or m.sha(target)!=setup_receipt['embedded_msi']['sha256']:raise RuntimeError('exact setup context source identity differs')
             shutil.copyfile(setup_path,stage/'exact-setup.exe')
-            (stage/'setup-qualification.json').write_text(json.dumps({'feature_qualification':True,'msi_sha256':m.sha(target),'setup_sha256':m.sha(stage/'exact-setup.exe')}),encoding='utf-8',newline='\n')
+            import release_upgrade
+            upgrade_elected = release_upgrade.elected()
+            if upgrade_elected:
+                release_upgrade.download(stage,'windows_amd64')
+            (stage/'setup-qualification.json').write_text(json.dumps({'feature_qualification':True,'msi_sha256':m.sha(target),'setup_sha256':m.sha(stage/'exact-setup.exe'),'published_release_upgrade':upgrade_elected}),encoding='utf-8',newline='\n')
         (stage/'context-model.json').write_text(json.dumps(model),encoding='utf-8',newline='\n')
         install=stage/'installed program é with spaces';worker_output=native/'context.json'
         args=[str(scripts/'qualify-windows-msi.py'),'--ordinary-worker',str(target),'--context-dir',str(install),'--output',str(worker_output)]
