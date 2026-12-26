@@ -19,3 +19,11 @@ The v1.8.0 documentation archive exposed one drifted historical schema,
 `schemas/v1.8.0/runtime-request.schema.json`. Restored that schema and the
 three changed v1.8.0 help pages from the published tag. The v1.9.0 copies
 retain the new visual Library, Relationships, Jobs and installer contracts.
+The clean release-target build at `de1d45dd` matched all 405 schema files in
+the published v1.8.0 documentation archive. Its projection preserved 317
+aliases and measured 169,941,455 bytes.
+
+The first Linux predecessor replay reached the published CLI but could not
+bind its runtime socket. The replay now places its private XDG cache under a
+short temporary path, keeping the separate relocated package and library
+paths used by the test.

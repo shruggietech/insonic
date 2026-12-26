@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import wave
 
 import qualification_timing as timing
@@ -103,34 +104,35 @@ def linux(package, cli, directory, env, identity, scratch):
     old_bin, _ = package.package_directories(prior_root, 'linux_amd64', 'desktop')
     predecessor = old_bin / 'insonic'
     library = scratch / 'existing library'
-    runtime_dir = scratch / 'xdg-run'
-    runtime_dir.mkdir(mode=0o700)
-    environment = {**env, 'XDG_RUNTIME_DIR': str(runtime_dir),
-                   'XDG_CONFIG_HOME': str(scratch / 'xdg-config'),
-                   'XDG_DATA_HOME': str(scratch / 'xdg-data'),
-                   'XDG_CACHE_HOME': str(scratch / 'xdg-cache')}
 
-    def call(executable, root, args):
-        output = package.child([executable, *args], directory=root, env=environment,
-                               allow_detached=True, timeout=timing.FIRST_USE_COMMAND_SECONDS)
-        return output.decode('utf-8').strip()
+    # The runtime appends its own directory and 32-character socket ID to
+    # XDG_CACHE_HOME. The relocated package and workspace paths can stay long.
+    with tempfile.TemporaryDirectory(prefix='inso-up-', dir='/tmp') as runtime_cache:
+        environment = {**env, 'XDG_CACHE_HOME': runtime_cache,
+                       'XDG_CONFIG_HOME': str(scratch / 'xdg-config'),
+                       'XDG_DATA_HOME': str(scratch / 'xdg-data')}
 
-    def operation(executable, root, *args):
-        return json.loads(call(executable, root, ['--workspace', library, *args, '--json']))['result']
+        def call(executable, root, args):
+            output = package.child([executable, *args], directory=root, env=environment,
+                                   allow_detached=True, timeout=timing.FIRST_USE_COMMAND_SECONDS)
+            return output.decode('utf-8').strip()
 
-    if call(predecessor, prior_root, ['version']) != PREDECESSOR:
-        raise ValueError('published Linux CLI product version differs')
-    call(predecessor, prior_root, ['workspace', 'init', library, '--json'])
-    operation(predecessor, prior_root, 'credentials', 'select', 'session')
-    source = scratch / 'published release recording.wav'
-    try:
-        before = seed(lambda *args: operation(predecessor, prior_root, *args), source)
-    finally:
-        package.wait_for_detached_idle()
-    try:
-        proof = check(lambda *args: operation(cli, directory, *args), before,
-                      source, scratch / 'v1.9.0 export.wav')
-    finally:
-        package.wait_for_detached_idle()
+        def operation(executable, root, *args):
+            return json.loads(call(executable, root, ['--workspace', library, *args, '--json']))['result']
+
+        if call(predecessor, prior_root, ['version']) != PREDECESSOR:
+            raise ValueError('published Linux CLI product version differs')
+        call(predecessor, prior_root, ['workspace', 'init', library, '--json'])
+        source = scratch / 'published release recording.wav'
+        try:
+            operation(predecessor, prior_root, 'credentials', 'select', 'session')
+            before = seed(lambda *args: operation(predecessor, prior_root, *args), source)
+        finally:
+            package.wait_for_detached_idle()
+        try:
+            proof = check(lambda *args: operation(cli, directory, *args), before,
+                          source, scratch / 'v1.9.0 export.wav')
+        finally:
+            package.wait_for_detached_idle()
     return {'state': 'passed', 'platform': 'linux_amd64',
             'predecessor': verify_asset(asset, 'linux_amd64'), 'candidate': identity, **proof}
