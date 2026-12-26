@@ -22,9 +22,10 @@ under [#295](https://github.com/shruggietech/insonic/issues/295).
   native screen reader. Distinguish empty, catching-up, unavailable, and
   failed requests. Repeating a refresh can announce the same result once.
 - **FR-02** Keep status visible and recovery controls keyboard reachable.
-  Preserve the existing focus transfer on successful loads. An announcement
-  must not itself move focus. Suppress speech from cancelled or hidden
-  loads and duplicate speech from graph/list toggles or unrelated rerenders.
+  Browse Library places focus on the Library heading. Preserve the existing
+  focus transfer on successful loads. An announcement must not itself move
+  focus. Suppress speech from cancelled or hidden loads and duplicate
+  speech from graph/list toggles or unrelated rerenders.
 - **FR-03** Verify on actual Ubuntu and Windows candidate archives with
   Orca and NVDA. Compare the visible status and speech, exercise both
   recovery controls, then verify Library and Relationships playback,

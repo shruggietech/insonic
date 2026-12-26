@@ -271,6 +271,7 @@ test('Relationships expands and inspects a late citation, then restores list sta
   assert.match(document.body.textContent,/graph is unavailable/);
   await click('Browse Library');
   assert.equal(document.querySelector('h1').textContent,'Library');
+  assert.equal(document.activeElement, document.querySelector('h1'));
  } finally {await unmount();}
 });
 
