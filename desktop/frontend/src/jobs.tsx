@@ -26,9 +26,14 @@ export function Jobs({ client, initialWorkID, view, onView, onJob, openRecording
   const [list, setList] = useState<{ view?: JobView; after?: string; data?: Obj; error?: string }>();
   const page = list?.view === view && list?.after === after ? list : undefined;
   const work = useWorkSnapshot(client, id, true, refresh);
-  const [resultCursor, setResultCursor] = useState<{ id: string; offset: number }>();
-  const ordinal = resultCursor?.id === id ? resultCursor?.offset : undefined;
-  const [results, setResults] = useState<{ id: string; value?: Obj; error?: string }>();
+  const detail = work?.work;
+  // A retry keeps its job ID. The previous attempt's outcome and page cursor
+  // are never shown while work is queued or running, or after it advances.
+  const resultKey = id && detail && !isActiveJob(detail)
+    ? `${id}:${detail.generation ?? 0}:${detail.state}` : undefined;
+  const [resultCursor, setResultCursor] = useState<{ key: string; offset: number }>();
+  const ordinal = resultCursor?.key === resultKey ? resultCursor?.offset : undefined;
+  const [results, setResults] = useState<{ key: string; ordinal?: number; value?: Obj; error?: string }>();
   const [notice, setNotice] = useState('');
   const [actionPending, setActionPending] = useState(false);
   const mutation = useRef<{ key: string; request: string } | undefined>(undefined);
@@ -58,21 +63,21 @@ export function Jobs({ client, initialWorkID, view, onView, onJob, openRecording
     return () => controller.abort();
   }, [client, view, after, refresh]);
 
-  const detail = work?.work;
   // Results are a separate read. A failure here cannot erase the known job outcome.
   useEffect(() => {
-    if (!id || !detail || isActiveJob(detail)) return;
+    if (!id || !resultKey) return;
     const controller = new AbortController();
     const { signal } = controller;
     void client.call('work.results', id, {
       limit: 25, ...(ordinal !== undefined ? { after_ordinal: ordinal } : {}),
     }, signal).then(value => {
-      if (!signal.aborted) setResults({ id, value });
+      if (!signal.aborted) setResults({ key: resultKey, ordinal, value });
     }).catch(() => {
-      if (!signal.aborted) setResults({ id, error: 'Results are temporarily unavailable. Refresh the selected job to try again.' });
+      if (!signal.aborted) setResults({ key: resultKey, ordinal,
+        error: 'Results are temporarily unavailable. Refresh the selected job to try again.' });
     });
     return () => controller.abort();
-  }, [client, id, detail?.generation, detail?.state, ordinal, refresh]);
+  }, [client, id, resultKey, ordinal, refresh]);
 
   useEffect(() => {
     if (!id || !selectFocus.current || !heading.current) return;
@@ -103,6 +108,7 @@ export function Jobs({ client, initialWorkID, view, onView, onJob, openRecording
       if (!mounted.current || acceptedClient.workspace !== client.workspace) return;
       setNotice(action === 'cancel' ? 'Cancellation accepted.' : 'Retry accepted. Check the new attempt below.');
       open(jobID(updated) ?? target);
+      setResults(undefined);
       setResultCursor(undefined);
     } catch (error) {
       if (!mounted.current || acceptedClient.workspace !== client.workspace) return;
@@ -136,7 +142,7 @@ export function Jobs({ client, initialWorkID, view, onView, onJob, openRecording
   </Actions>;
 
   const jobs: Obj[] = page?.data?.items ?? [];
-  const outcome = results?.id === id ? results : undefined;
+  const outcome = resultKey && results?.key === resultKey && results.ordinal === ordinal ? results : undefined;
   const refreshJobs = () => { setCursor(undefined); setRefresh(value => value + 1); };
   return <Card heading="Jobs">
     {onView && <nav className="library-browse-nav" aria-label="Job views">
@@ -184,8 +190,8 @@ export function Jobs({ client, initialWorkID, view, onView, onJob, openRecording
         {actions(detail, true)}
         {outcome?.error && <p role="alert">{detail.state === 'succeeded' && 'This job completed. '}{outcome.error}</p>}
         {outcome?.value && <Facts value={outcome.value} />}
-        {outcome?.value?.next_ordinal != null && <Button variant="secondary"
-          onClick={() => setResultCursor({ id, offset: outcome.value!.next_ordinal })}>Next page</Button>}
+        {resultKey && outcome?.value?.next_ordinal != null && <Button variant="secondary"
+          onClick={() => setResultCursor({ key: resultKey, offset: outcome.value!.next_ordinal })}>Next page</Button>}
       </>}
     </section>}
     <p>Closing this window leaves accepted jobs running. Reopen Jobs to check their latest state.</p>

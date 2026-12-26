@@ -1643,6 +1643,54 @@ test('Jobs preserves committed status and repeats an unconfirmed action with the
   }
 });
 
+test('Jobs does not show the previous attempt results or cursor after retry', async () => {
+  const bridge = mock(), operate = bridge.Operate;
+  let generation = 1, state = 'failed', finishResults;
+  bridge.Operate = async request => {
+    const work = {id: mid, kind: 'media.import', generation, state};
+    if (request.operation === 'work.list') return {workspace_id: wid, result: {items: [work]}};
+    if (request.operation === 'work.show') return {workspace_id: wid, result: work};
+    if (request.operation === 'work.retry') {
+      generation = 2;
+      state = 'running';
+      return {workspace_id: wid, result: {...work, generation, state}};
+    }
+    if (request.operation === 'work.results') {
+      if (generation === 1) {
+        const ordinal = request.data.after_ordinal ?? 0;
+        return {workspace_id: wid, result: {items: [`Previous attempt page ${ordinal}`], next_ordinal: ordinal + 25}};
+      }
+      assert.equal(request.data.after_ordinal, undefined);
+      return new Promise(resolve => {
+        finishResults = () => resolve({workspace_id: wid, result: {items: ['Current attempt result']}});
+      });
+    }
+    return operate(request);
+  };
+  const details = () => document.querySelector('[aria-label="Job details"]').textContent;
+  await mount(bridge);
+  try {
+    await click('Jobs');
+    await click('Needs attention');
+    await click('Inspect job');
+    await click('Next page');
+    assert.match(details(), /Previous attempt page 25/);
+    await click('Retry this job');
+    assert.match(details(), /In progress.*Attempt 2/s);
+    assert.doesNotMatch(details(), /Previous attempt|Next page/);
+    state = 'succeeded';
+    await click('Refresh selected job');
+    assert.match(details(), /Completed.*Attempt 2/s);
+    assert.doesNotMatch(details(), /Previous attempt|Next page/);
+    assert.equal(typeof finishResults, 'function');
+    await act(async () => finishResults());
+    await tick();
+    assert.match(details(), /Current attempt result/);
+  } finally {
+    await unmount();
+  }
+});
+
 test('failed supplied assembly asks for current inputs rather than queuing an unrecoverable retry', async () => {
   const bridge = mock(),
     original = bridge.Operate;
