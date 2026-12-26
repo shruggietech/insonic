@@ -502,7 +502,7 @@ class NativeUI:
                             self.click(controls,'Show details');details_started=True
                         if details_started and 'Hide details' in labels:
                             pane=next((c for c in controls if 'richedit' in self.klass(c).casefold()),None)
-                            feed=self.text(pane,512*1024) if pane else ''
+                            feed=self.text(pane,max(4096,self.send(pane,0x000e)+1)) if pane else ''
                             if 'details_expanded' not in state:
                                 state['details_expanded']={'control':self.klass(pane) if pane else None,'initial':feed[:160]}
                                 state['captures'].append(self.capture(hwnd,name+'-details-expanded'))

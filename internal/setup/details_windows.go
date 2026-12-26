@@ -146,9 +146,14 @@ func InstallerDetails(logPath string) error {
 	}
 	defer log.Close()
 	var parser installerDetailsLog
-	var details strings.Builder
+	var pending strings.Builder
+	initial := true
+	var nextUpdate time.Time
 	buffer := make([]byte, 64<<10)
 	isWindow := setupUI.NewProc("IsWindow")
+	// EM_LIMITTEXT permits the native control to retain the full trace. The
+	// read-only style continues to prevent interactive edits.
+	sendSetupMessage(pane, 0x00c5, 0x7ffffffe, 0)
 	for {
 		alive, _, _ := isWindow.Call(pane)
 		if alive == 0 {
@@ -156,27 +161,43 @@ func InstallerDetails(logPath string) error {
 		}
 		n, readErr := log.Read(buffer)
 		if n > 0 {
-			addition := parser.add(buffer[:n])
-			if addition != "" {
-				if details.Len()+len(addition) > 512<<10 {
-					details.WriteString("More actions are available in the Windows Installer log.\r\n")
-					addition = ""
+			pending.WriteString(parser.add(buffer[:n]))
+		}
+		// Coalesce the verbose output during large batches of native actions
+		// and append it without rewriting the scrollback.
+		now := time.Now()
+		if pending.Len() != 0 && !now.Before(nextUpdate) {
+			text, err := windows.UTF16PtrFromString(pending.String())
+			if err != nil {
+				return err
+			}
+			follow := detailsAtEnd(pane)
+			first, _ := sendSetupMessage(pane, 0x00ce, 0, 0)
+			var selectionStart, selectionEnd uint32
+			sendSetupMessage(pane, 0x00b0, uintptr(unsafe.Pointer(&selectionStart)), uintptr(unsafe.Pointer(&selectionEnd)))
+			length, textAvailable := sendSetupMessage(pane, 0x000e, 0, 0)
+			start := length
+			if initial {
+				start = 0
+			}
+			nextUpdate = now.Add(200 * time.Millisecond)
+			if !textAvailable {
+				continue
+			}
+			if _, ok := sendSetupMessage(pane, 0x00b1, start, length); !ok {
+				continue
+			}
+			if _, ok := sendSetupMessage(pane, 0x00c2, 0, uintptr(unsafe.Pointer(text))); ok {
+				initial = false
+				pending.Reset()
+				if selectionStart != selectionEnd {
+					sendSetupMessage(pane, 0x00b1, uintptr(selectionStart), uintptr(selectionEnd))
 				}
-				details.WriteString(addition)
-				text, err := windows.UTF16PtrFromString(details.String())
-				if err != nil {
-					return err
-				}
-				follow := detailsAtEnd(pane)
-				first, _ := sendSetupMessage(pane, 0x00ce, 0, 0)
-				sendSetupMessage(pane, 0x000c, 0, uintptr(unsafe.Pointer(text)))
 				if follow {
 					sendSetupMessage(pane, 0x0115, 7, 0)
 				} else {
-					sendSetupMessage(pane, 0x00b6, 0, first)
-				}
-				if addition == "" {
-					return nil
+					current, _ := sendSetupMessage(pane, 0x00ce, 0, 0)
+					sendSetupMessage(pane, 0x00b6, 0, first-current)
 				}
 			}
 		}
