@@ -2,21 +2,6 @@
 
 ## Evidence graph and supported adapters
 
-In the desktop app, open **View → Relationships**, or choose **Explore
-relationships** on a recording, speaker, or term. Select an entity to expand
-its neighbors. Graph and List views let you select a connection, review its
-meaning and evidence, and play a timed citation in the Library recording
-inspector. **Back to Explore** returns to that connection. Explore also
-provides Find, Ask, and Saved Queries. Use Saved Queries for advanced query
-and layout controls.
-
-The shared read is available as `graph neighborhood --input request.json`.
-Give it a typed entity ID such as `media:<uuid>` in `node`. For another page
-pass the returned `next_cursor` as `cursor` with the same node and `basis`.
-A changed basis requires a new read. Connections are scoped to the selected
-workspace and the current graph projection. When the graph is catching up
-or unavailable, Find and Library can still use the catalog.
-
 LadybugDB is the default semantic graph; ArcadeDB is a fully supported alternative. The selected SQLite or PostgreSQL catalog remains the operational authority described in [architecture](architecture.md). Both graph adapters project media, assets, metadata/date selections, current recording/document/cue references, local voice tokens, speaker identities, terms, assertions, concepts, evidence spans, speaker audio segments and trained-model lineage. Every assertion cites actual cue IDs, original source intervals, current document digest and processing-run identity. Model relationships cite reference-only dataset/run provenance and durable output versions rather than implying that a model is the speaker.
 
 ```mermaid
@@ -76,19 +61,6 @@ insonic query native --dialect arcade-sql --file query.sql --json
 Return media/source IDs, speaker or voice state, quoted cue text, source start/end time, selected revisions, graph publication status and pagination information. The GUI wraps the same query/result contract and opens cited media at the correct original time. Results report catalog revision, source IDs and current document digests. Graph status separately exposes the publication checkpoint and pending count. Portable reads may use accepted current catalog evidence if publication is unavailable; their basis and graph error disclose that condition. Replacement invalidates stale referenced results and preparation rather than preserving old assignments or frozen transcript copies. Current speaker timing is resolved from the embedded document.
 
 ## Timeline
-
-`insonic timeline library --json` reads library counts from the elected
-catalog. Pass `--input browse.json` to request a timeline or recording list.
-Timeline input includes `view: "timeline"`, ISO dates `from` and `through`,
-and `group_by` of `year`, `month`, or `day`. A response includes at most 120
-buckets. Approximate accepted dates count in every intersecting bucket.
-`timezone` defaults to UTC. Date-only observations retain their calendar day.
-
-With `view: "recordings"`, filter by `media_type`, `transcript`, `date_status`,
-or an inclusive date window. A page returns up to 25 entries by default and up
-to 100 on request. Pass the preceding response's `next_id` as `after_id` and
-`catalog_revision` as `expected_revision` with the same filters to continue.
-If the revision changes, start a new read to recalculate results.
 
 The calendar timeline includes all library entries, not just the current page of results. The selected recording-date observation and its precision/bounds drive placement. Publication or import dates are explicitly chosen alternatives, never invisible substitutes. Undated entries have a visible group; approximate dates appear as ranges. Zoom, pan, keyboard navigation, filtering and bounded continuation support large libraries.
 

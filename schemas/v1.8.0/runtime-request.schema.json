@@ -127,8 +127,6 @@
         "query.save",
         "query.validate",
         "timeline.calendar",
-        "timeline.library",
-        "graph.neighborhood",
         "timeline.recording",
         "views.show",
         "views.save",
@@ -871,29 +869,6 @@
                 "minimum": 1,
                 "maximum": 100,
                 "description": "Maximum entries, default100."
-              },
-              "group": {
-                "enum": ["active", "attention", "history"],
-                "description": "For work.list, select a job group before applying the cursor."
-              }
-            }
-          }
-        },
-        "if": {
-          "properties": {
-            "operation": {
-              "enum": ["media.list", "models.list"],
-              "description": "List operations without durable work groups."
-            }
-          }
-        },
-        "then": {
-          "properties": {
-            "data": {
-              "type": "object",
-              "description": "Media and model pages accept only the existing cursor and limit.",
-              "properties": {
-                "group": { "not": {}, "description": "Job groups are exclusive to work.list." }
               }
             }
           }
@@ -4610,109 +4585,6 @@
               }
             ],
             "description": "Definition or saved-query selection."
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "operation": {"const": "graph.neighborhood", "description": "Read a bounded neighborhood of an evidence graph entity."}
-        },
-        "required": ["operation"]
-      },
-      "then": {
-        "required": ["data"],
-        "not": {
-          "anyOf": [
-            {"required": ["job_id"]},
-            {"required": ["duration_ms"]},
-            {"required": ["after_generation"]},
-            {"required": ["publication_id"]},
-            {"required": ["source_path"]},
-            {"required": ["artifact_kind"]},
-            {"required": ["lease_id"]},
-            {"required": ["reference_id"]},
-            {"required": ["max_bytes"]},
-            {"required": ["item_id"]}
-          ]
-        },
-        "properties": {
-          "data": {
-            "type": "object",
-            "description": "Entity and optional continuation anchored to one graph projection.",
-            "additionalProperties": false,
-            "required": ["node"],
-            "dependentRequired": {"cursor": ["basis"]},
-            "properties": {
-              "node": {"type": "string", "minLength": 3, "maxLength": 1024, "pattern": ":", "examples": ["media:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"], "description": "Typed entity ID."},
-              "basis": {"type": "string", "minLength": 1, "maxLength": 256, "description": "Basis returned by the initial read."},
-              "cursor": {"type": "string", "minLength": 1, "maxLength": 3072, "description": "Opaque continuation returned by the preceding page."}
-            }
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "operation": {
-            "const": "timeline.library",
-            "description": "Read visual library counts, calendar buckets, or a recording page."
-          }
-        },
-        "required": ["operation"]
-      },
-      "then": {
-        "required": ["data"],
-        "not": {
-          "anyOf": [
-            {"required": ["job_id"]},
-            {"required": ["duration_ms"]},
-            {"required": ["after_generation"]},
-            {"required": ["publication_id"]},
-            {"required": ["source_path"]},
-            {"required": ["artifact_kind"]},
-            {"required": ["lease_id"]},
-            {"required": ["reference_id"]},
-            {"required": ["max_bytes"]},
-            {"required": ["item_id"]}
-          ]
-        },
-        "properties": {
-          "data": {
-            "type": "object",
-            "description": "Catalog view and its selected recording filters.",
-            "additionalProperties": false,
-            "required": ["view"],
-            "properties": {
-              "view": {"enum": ["overview", "timeline", "recordings"], "description": "Result shape to display."},
-              "media_type": {"enum": ["audio", "video", "unknown"], "description": "Filter to this media class."},
-              "transcript": {"enum": ["ready", "no-speech", "no-timed-subtitles", "untranscribed", "missing"], "description": "Filter to this current transcript status."},
-              "date_status": {"enum": ["dated", "undated"], "description": "Filter by accepted date availability."},
-              "from": {"$ref": "common.schema.json#/$defs/calendarDate", "description": "Inclusive first date."},
-              "through": {"$ref": "common.schema.json#/$defs/calendarDate", "description": "Inclusive last date."},
-              "timezone": {"type": "string", "minLength": 1, "maxLength": 128, "description": "Timezone for interpreting recording instants, defaulting to UTC."},
-              "group_by": {"enum": ["year", "month", "day"], "description": "Size of calendar buckets."},
-              "expected_revision": {"type": "integer", "minimum": 0, "description": "Catalog revision of the visible summary or previous page."},
-              "after_id": {"$ref": "common.schema.json#/$defs/uuid", "description": "Start the next recording page after this ID."},
-              "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Maximum page size, defaulting to 25."}
-            },
-            "allOf": [
-              {
-                "if": {"properties": {"view": {"const": "timeline", "description": "Timeline bucket view."}}},
-                "then": {"required": ["from", "through", "group_by"]},
-                "else": {"not": {"required": ["group_by"]}}
-              },
-              {
-                "if": {"properties": {"view": {"const": "recordings", "description": "Recording list view."}}},
-                "else": {"not": {"anyOf": [{"required": ["after_id"]}, {"required": ["limit"]}]}}
-              },
-              {
-                "if": {"required": ["after_id"]},
-                "then": {"required": ["expected_revision"]}
-              }
-            ]
           }
         }
       }

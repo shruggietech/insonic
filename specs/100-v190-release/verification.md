@@ -14,3 +14,8 @@ tests, 45 Pages tests, and 89 MSI tests passed. The Windows Setup and Linux
 archive files retrieved from v1.8.0 matched the pinned size and SHA-256.
 The local Windows sandbox denied some filesystem link and Git subprocess
 tests. Hosted CI supplies the full test and native packaging results.
+
+The v1.8.0 documentation archive exposed one drifted historical schema,
+`schemas/v1.8.0/runtime-request.schema.json`. Restored that schema and the
+three changed v1.8.0 help pages from the published tag. The v1.9.0 copies
+retain the new visual Library, Relationships, Jobs and installer contracts.
