@@ -11,8 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qualification_timing as timing
 import ctypes as C
 import ctypes.wintypes as W
+from contextlib import contextmanager
 import json
 import os
+import queue
 import shutil
 import subprocess
 import threading
@@ -623,10 +625,45 @@ class NativeUI:
 
 def removal_cli(directory, *args):
     result=subprocess.run([str(directory/'insonic.exe'),*map(str,args),'--json'],
-        cwd=directory,check=True,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,creationflags=0x08000000,timeout=timing.NATIVE_ACTION_SECONDS)
+        cwd=directory,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,creationflags=0x08000000,timeout=timing.FIRST_USE_COMMAND_SECONDS)
     envelope=json.loads(result.stdout)
+    if result.returncode:
+        problem=envelope.get('error',{})
+        raise RuntimeError(f'installed fixture CLI failed ({result.returncode}): {problem.get("code")}/{problem.get("reason")}')
     return envelope.get('result',envelope)
+
+
+@contextmanager
+def removal_runtime(directory,library):
+    # The disposable ordinary installer actor can run its own children, but
+    # its hosted job need not permit CREATE_BREAKAWAY_FROM_JOB. Supervise the
+    # installed product's regular foreground runtime before using its CLI.
+    startup=str(uuid.uuid4())
+    process=subprocess.Popen([str(directory/'insonic.exe'),'--workspace',str(library),
+        'runtime','serve','--startup-id',startup],cwd=directory,stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=0x08000000)
+    lines=queue.Queue(maxsize=1)
+    reader=threading.Thread(target=lambda:lines.put(process.stdout.readline()),daemon=True)
+    reader.start()
+    try:
+        try:
+            line=lines.get(timeout=timing.FIRST_USE_COMMAND_SECONDS)
+        except queue.Empty as error:
+            raise RuntimeError('installed fixture runtime did not reach readiness') from error
+        report=json.loads(line)
+        if report.get('state')!='ready' or report.get('startup_id')!=startup:
+            raise RuntimeError(f'installed fixture runtime could not open its library: {report.get("code")}/{report.get("reason")}')
+        yield
+        process.wait(timeout=timing.FRONTEND_SECONDS)
+        if process.returncode:
+            raise RuntimeError('installed fixture runtime did not finish cleanly')
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=timing.CLEANUP_SECONDS)
+        reader.join(timing.CLEANUP_SECONDS)
+        process.stdout.close();process.stderr.close()
 
 
 def wait_for_removal_preflight(directory):
@@ -666,13 +703,18 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
         states(results[-1],{exact_product:5})
         retained=stage/'retained archive';selected=stage/'selected archive'
         for library in (retained,selected):removal_cli(exact_directory,'workspace','init',library)
+        removal_cli(exact_directory,'--workspace',retained,'credentials','select','session')
         source=selected/'original outside managed folder.wav'
         with wave.open(str(source),'wb') as fixture:
             fixture.setparams((1,2,16000,0,'NONE','not compressed'))
             fixture.writeframes(b'\0\0'*16000)
-        job=removal_cli(exact_directory,'--workspace',retained,'media','import',source,'--copy','--no-pipeline')['work_id']
-        removal_cli(exact_directory,'--workspace',retained,'work','wait',job,'--timeout-ms',120000)
-        before=removal_cli(exact_directory,'--workspace',retained,'media','list')
+        with removal_runtime(exact_directory,retained):
+            job=removal_cli(exact_directory,'--workspace',retained,'media','import',source,'--copy','--no-pipeline')['work_id']
+            completed=removal_cli(exact_directory,'--workspace',retained,'work','wait',job,
+                '--timeout-ms',timing.NATIVE_ACTION_SECONDS*1000)
+            if completed.get('state')!='succeeded':
+                raise RuntimeError('recording admission did not complete in the retained library fixture')
+            before=removal_cli(exact_directory,'--workspace',retained,'media','list')
         if source.name not in json.dumps(before):raise RuntimeError('installed CLI did not read the retained recording metadata')
         draft=Path(os.environ['APPDATA'])/'insonic/setup-draft.json'
         draft.parent.mkdir(parents=True,exist_ok=True);draft.write_text('{}\n',encoding='utf-8')
@@ -764,7 +806,8 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
         if any((directory/f['path']).exists() for f in config['payload']):raise RuntimeError('full-UI removal retained owned payload')
         results.append(ui.run(exact_installer,exact_directory,'exact-reinstall',selection='cli'))
         states(results[-1],{exact_product:5})
-        reopened=removal_cli(exact_directory,'--workspace',retained,'media','list')
+        with removal_runtime(exact_directory,retained):
+            reopened=removal_cli(exact_directory,'--workspace',retained,'media','list')
         if reopened!=before or any(m.sha(path)!=digest for path,digest in managed.items()):
             raise RuntimeError('reinstalled CLI did not reopen the retained library and recording bytes')
         wait_for_removal_preflight(exact_directory)
