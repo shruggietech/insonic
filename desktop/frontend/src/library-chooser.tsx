@@ -23,7 +23,7 @@ export function LibraryChooser({ mode, setMode, recent, currentID, pending, erro
     if (mode === 'open') await open(folder);
   };
   return <section className="library-chooser" aria-label="Library chooser">
-    <h2 ref={heading} tabIndex={-1}>{currentID ? 'Switch library' : 'Choose a library'}</h2>
+    <h1 ref={heading} tabIndex={-1}>{currentID ? 'Switch library' : 'Choose a library'}</h1>
     <nav className="library-browse-nav" aria-label="Library setup choices">
       <Button disabled={pending} variant={mode === 'open' ? 'primary' : 'secondary'}
         aria-current={mode === 'open' ? 'step' : undefined} onClick={() => setMode('open')}>Open Existing Library</Button>
@@ -32,8 +32,11 @@ export function LibraryChooser({ mode, setMode, recent, currentID, pending, erro
       {close && <Button disabled={pending} variant="ghost" onClick={close}>Cancel library switch</Button>}
     </nav>
     {error && <p role="alert" className="error">{error}</p>}
-    {pending && <p role="status">Opening library…</p>}
+    {pending && <p className="view-message" role="status">Opening library…</p>}
+    <div className="chooser-layout">
     <Card heading={mode === 'open' ? 'Open a library folder' : 'Create a library'}>
+      {mode === 'open' && <Button variant={path.trim() ? 'secondary' : 'primary'} disabled={pending}
+        onClick={() => void browse()}>Choose library folder</Button>}
       <form onSubmit={event => {
         event.preventDefault();
         if (pending || !path.trim()) return;
@@ -43,8 +46,10 @@ export function LibraryChooser({ mode, setMode, recent, currentID, pending, erro
         <Input label="Workspace path" value={path} onChange={setPath} disabled={pending} required />
         {mode === 'new' && <Input label="Workspace name" value={name} onChange={setName} disabled={pending} required />}
         <Actions>
-          <Button variant="secondary" disabled={pending} onClick={() => void browse()}>Choose library folder</Button>
-          <Button type="submit" disabled={pending || !path.trim() || mode === 'new' && !name.trim()}>
+          {mode === 'new' && <Button variant="secondary" disabled={pending}
+            onClick={() => void browse()}>Choose library folder</Button>}
+          <Button type="submit" variant={path.trim() ? 'primary' : 'secondary'}
+            disabled={pending || !path.trim() || mode === 'new' && !name.trim()}>
             {mode === 'open' ? 'Open workspace' : 'Create workspace'}
           </Button>
           {mode === 'new' && setup && <Button variant="secondary" disabled={pending} onClick={setup}>Set up library</Button>}
@@ -54,7 +59,7 @@ export function LibraryChooser({ mode, setMode, recent, currentID, pending, erro
     {recent.length > 0 && <Card heading="Recent libraries">
       <ul className="recent-libraries">
         {recent.map(item => <li key={item.id}>
-          <Button variant="secondary" disabled={pending || item.id === currentID} onClick={() => void open(item.path)}>
+          <Button variant="ghost" disabled={pending || item.id === currentID} onClick={() => void open(item.path)}>
             {item.label}
           </Button>
           <span>{item.path}</span>
@@ -62,5 +67,6 @@ export function LibraryChooser({ mode, setMode, recent, currentID, pending, erro
         </li>)}
       </ul>
     </Card>}
+    </div>
   </section>;
 }

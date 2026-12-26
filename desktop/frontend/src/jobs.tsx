@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useRef, useState } from 'react';
 import { Client, RuntimeError, type Obj } from './client';
-import { Actions, Button, Card, Facts, StatusBadge, Table } from './components';
+import { Actions, Button, Facts, StatusBadge, Table } from './components';
 import { jobViews, type JobView } from './desktop-routes';
 import { uuid } from './forms';
 import { isActiveJob, jobName, jobStage, jobState, useWorkSnapshot } from './job-status';
@@ -144,7 +144,7 @@ export function Jobs({ client, initialWorkID, view, onView, onJob, openRecording
   const jobs: Obj[] = page?.data?.items ?? [];
   const outcome = resultKey && results?.key === resultKey && results.ordinal === ordinal ? results : undefined;
   const refreshJobs = () => { setCursor(undefined); setRefresh(value => value + 1); };
-  return <Card heading="Jobs">
+  return <section className="work-panel" aria-label="Job queue">
     {onView && <nav className="library-browse-nav" aria-label="Job views">
       {jobViews.map(section => <Button key={section} variant={section === view ? 'primary' : 'ghost'}
         aria-current={section === view ? 'page' : undefined} onClick={() => {
@@ -152,28 +152,36 @@ export function Jobs({ client, initialWorkID, view, onView, onJob, openRecording
           onView(section);
         }}>{section}</Button>)}
     </nav>}
-    <Button variant="secondary" onClick={refreshJobs}>Refresh jobs</Button>
-    <p role="status">{notice}</p>
-    {page?.error && <p role="alert">{page.error}{page.data && ' Last known jobs are shown.'}</p>}
-    {!page && <p role="status">Reading {view?.toLowerCase() ?? 'library'} jobs…</p>}
-    {page?.data && <Table caption="Durable work" heads={['Operation', 'State', 'Stage', 'Input', 'Actions']}>
-      {jobs.map(job => <tr key={jobID(job)}>
+    <div className="view-toolbar">
+      <h2>{view === 'Needs attention' ? 'Jobs needing attention' : view === 'History' ? 'Job history' : 'Active jobs'}</h2>
+      <Button variant="secondary" onClick={refreshJobs}>Refresh jobs</Button>
+    </div>
+    <p role="status" className="view-status">{notice}</p>
+    {page?.error && <p role="alert" className="view-message">{page.error}{page.data && ' Last known jobs are shown.'}</p>}
+    {!page && <p className="view-message" role="status">Reading {view?.toLowerCase() ?? 'library'} jobs…</p>}
+    <div className="work-grid">
+    <div className="work-panel">
+    {page?.data && jobs.length > 0 && <Table caption="Durable work" heads={['Operation', 'State', 'Stage', 'Input', 'Actions']}>
+      {jobs.map(job => <tr key={jobID(job)} data-selected={id === jobID(job) || undefined}>
         <td>{jobName(job.kind)} <code title={jobID(job)}>{String(jobID(job)).slice(0, 8)}</code></td>
         <td><StatusBadge status={job.state === 'failed' ? 'error' : job.state === 'succeeded' ? 'success' : 'neutral'}>
           {jobState(job)}
         </StatusBadge></td>
-        <td>{jobStage(job)}</td>
+        <td className="job-stage">{jobStage(job)}</td>
         <td>{inputLabel(job)}</td>
         <td>{actions(job, false)}</td>
       </tr>)}
     </Table>}
-    {page?.data && !jobs.length && !page.error && <p role="status">No {view === 'Active' ? 'active jobs'
+    {page?.data && !jobs.length && !page.error && <p className="view-message" role="status">No {view === 'Active' ? 'active jobs'
       : view === 'Needs attention' ? 'jobs needing attention' : view === 'History' ? 'jobs in history' : 'jobs'}.</p>}
     {page?.data?.next_id && <Button variant="secondary"
       onClick={() => setCursor({ view, after: page.data!.next_id })}>Next page</Button>}
-    {id && <section aria-label="Job details">
-      <h3 tabIndex={-1} ref={heading}>Job details</h3>
-      <Button variant="secondary" onClick={() => setRefresh(value => value + 1)}>Refresh selected job</Button>
+    </div>
+    {id && <section className="work-detail" aria-label="Job details">
+      <div className="view-toolbar">
+        <h3 tabIndex={-1} ref={heading}>Job details</h3>
+        <Button variant="ghost" onClick={() => setRefresh(value => value + 1)}>Refresh selected job</Button>
+      </div>
       {work?.error && <p role="alert">{work.error}{detail && ' Last known outcome is shown.'}</p>}
       {!detail && !work?.error && <p role="status">Reading the selected job…</p>}
       {detail && <>
@@ -194,6 +202,7 @@ export function Jobs({ client, initialWorkID, view, onView, onJob, openRecording
           onClick={() => setResultCursor({ key: resultKey, offset: outcome.value!.next_ordinal })}>Next page</Button>}
       </>}
     </section>}
+    </div>
     <p>Closing this window leaves accepted jobs running. Reopen Jobs to check their latest state.</p>
-  </Card>;
+  </section>;
 }

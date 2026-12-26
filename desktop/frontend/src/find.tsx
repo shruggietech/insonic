@@ -82,7 +82,7 @@ export function Find({ client, run, passages, onTogglePassage, onAsk, onClear, a
   }
 
   return <Card heading="Find a passage">
-    <form onSubmit={event => {
+    <form className="view-toolbar" onSubmit={event => {
       event.preventDefault();
       const text = phrase.trim();
       if (!text && !speaker) return;
@@ -93,7 +93,7 @@ export function Find({ client, run, passages, onTogglePassage, onAsk, onClear, a
         onChange={setSpeaker} client={client} run={run} enabled={visible} empty="Any speaker" />
       <Button type="submit" disabled={busy || (!phrase.trim() && !speaker)}>Search passages</Button>
     </form>
-    {busy && <p role="status">Searching the library…</p>}
+    {busy && <p className="view-message" role="status">Searching the library…</p>}
     {passages.length > 0 && <>
       <p role="status">{passages.length} {passages.length === 1 ? 'passage' : 'passages'} selected</p>
       <Actions>
@@ -117,7 +117,7 @@ export function Find({ client, run, passages, onTogglePassage, onAsk, onClear, a
           <td>{row.text || row.label}</td>
           <td>{time}</td>
           <td><Actions>
-            {canPlay && <Button onClick={() => {
+            {canPlay && <Button variant="secondary" onClick={() => {
               setPlaying(row);
               run(() => play(row));
             }}>Play passage</Button>}
@@ -127,7 +127,7 @@ export function Find({ client, run, passages, onTogglePassage, onAsk, onClear, a
           </Actions></td>
         </tr>;
       })}
-    </Table> : results && <p>No matching passages.</p>}
+    </Table> : results && <p className="view-message">No matching passages.</p>}
     {!!results?.items.length && <p>{results.items.length} of {results.total} passages loaded.</p>}
     {results?.next_cursor && <Actions><Button variant="secondary" disabled={busy}
       onClick={() => run(() => search(results.filters, results.next_cursor))}>More passages</Button></Actions>}

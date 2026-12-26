@@ -562,10 +562,13 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
         </form>
       </Card>
       </div>
-      {view === 'detail' && <Button variant="secondary" onClick={returnFromRecording}>Back to {fromExplore ? 'Explore' : origin.current}</Button>}
+      {view === 'detail' && !entry && <Button variant="secondary" onClick={returnFromRecording}>Back to {fromExplore ? 'Explore' : origin.current}</Button>}
       {entry && view === 'detail' && (
-        <section aria-label="Recording details">
-          <h2 ref={detailHeading} tabIndex={-1}>{entry.title ?? 'Recording details'}</h2>
+        <section className="work-panel" aria-label="Recording details">
+          <div className="view-heading">
+            <h2 ref={detailHeading} tabIndex={-1}>{entry.title ?? 'Recording details'}</h2>
+            <Button variant="secondary" onClick={returnFromRecording}>Back to {fromExplore ? 'Explore' : origin.current}</Button>
+          </div>
           <nav className="library-browse-nav" aria-label="Recording sections">
             {recordingSections.map(section => <Button key={section} variant={section === detailView ? 'primary' : 'ghost'}
               aria-current={section === detailView ? 'page' : undefined} onClick={() => {
@@ -573,23 +576,12 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
               }}>{section}</Button>)}
           </nav>
           <div hidden={detailView !== 'Overview & playback'}>
-          <Card heading="Recording">
+          <Card heading="Playback">
             {sourceLink && (currentSource ? <section aria-label="Cited source">
               <p>Cited source at {clockLabel(sourceLink.seconds)}</p>
               {sourceLink.text && <blockquote>{sourceLink.text}</blockquote>}
               <Button onClick={() => run(() => playback.play(sourceLink, sourceLink.seconds))}>Play citation again</Button>
-            </section> : <p role="status">This citation points to an earlier version of the recording. Return to Explore and refresh the evidence.</p>)}
-            <Facts
-              value={{
-                identity: entryID,
-                source_digest: entry.digest,
-                revision: entry.revision,
-                availability: entry.availability,
-                duration_microseconds: entry.duration_us,
-                facts: entry.facts,
-                dates: entry.dates,
-              }}
-            />
+            </section> : <p role="status" className="view-message">This citation points to an earlier version of the recording. Return to Explore and refresh the evidence.</p>)}
             <Actions>
               {(entry.facts?.streams??[]).filter((stream:Obj)=>stream.codec_type==='audio').length>1 && <Select label="Playback audio track" value={playbackTrack} onChange={track=>{playback.keepOnly(playbackIdentity(track));setPlaybackTrack(track)}} options={[
                 {value:'',label:'First audio track'},...(entry.facts?.streams??[]).filter((stream:Obj)=>stream.codec_type==='audio').map((stream:Obj)=>({value:String(stream.index),label:`Track ${stream.index}: ${stream.tags?.language??'unknown language'}, ${stream.channels??'?'} channels`}))
@@ -615,6 +607,14 @@ export function Library({ client, run, openJob, active, request, onRoute, onRetu
                   })} />
               </>
             )}
+          <details hidden={detailView !== 'Overview & playback'}>
+            <summary>Recording identity and technical details</summary>
+            <Facts value={{
+              identity: entryID, source_digest: entry.digest, revision: entry.revision,
+              availability: entry.availability, duration_microseconds: entry.duration_us,
+              facts: entry.facts, dates: entry.dates,
+            }} />
+          </details>
           <div hidden={detailView !== 'People'}>
           <Card heading="Declared speaker roster">
             <p>{roster?.declared ? ((roster.members?.length??0)===0?'Explicitly empty roster':'Declared roster') : 'Roster not declared'}. Revision {roster?.revision??0}.</p>

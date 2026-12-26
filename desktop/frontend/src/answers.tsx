@@ -342,12 +342,14 @@ export function Answers({ client, run, passages, onClear, active, scope, onScope
         {nextPipeline && <Button variant="secondary" onClick={() => run(() => loadPipelines(undefined, nextPipeline))}>More answer providers</Button>}
         {providersLoaded && !configured(provider) && <p>Configure a model in advanced query assistance, or choose a saved answer pipeline.</p>}
         {configured(provider) && provider.route === 'hosted' && <p>The selected hosted provider receives the question and supporting transcript excerpts{includeBiography ? ', plus the elected biography background' : ''}.</p>}
-        <Button type="submit" disabled={!configured(provider) || !question.trim() || busy || workActive}>Ask question</Button>
+        <div className="view-toolbar">
+          <Button type="submit" disabled={!configured(provider) || !question.trim() || busy || workActive}>Ask question</Button>
+        </div>
       </form>
       {!workID && readError && <p role="status">{readError}</p>}
     </Card>
     {workID && <Card heading="Answer status">
-      <p role="status">{work ? stateLabels[work.state] ?? 'Answer job status' : 'Reading answer status'}{work?.state === 'running' && phaseLabels[work.phase] ? ` · ${phaseLabels[work.phase]}` : ''}</p>
+      <p className="view-message" role="status">{work ? stateLabels[work.state] ?? 'Answer job status' : 'Reading answer status'}{work?.state === 'running' && phaseLabels[work.phase] ? ` · ${phaseLabels[work.phase]}` : ''}</p>
       {work?.election?.provider?.model && <p>{work.election.route === 'local' ? 'Local' : 'Hosted'} · {work.election.provider.model}</p>}
       {work?.error && <p>{work.error.replaceAll('_', ' ')}</p>}
       {readError && <p role="status">{readError}</p>}
@@ -360,13 +362,13 @@ export function Answers({ client, run, passages, onClear, active, scope, onScope
       </Actions>
     </Card>}
     {envelope && <Card heading="Answer and sources">
-      {!canPlay && <p role="status">{inspection?.freshness === 'stale'
+      {!canPlay && <p className="view-message" role="status">{inspection?.freshness === 'stale'
         ? 'The sources of this saved answer have changed. Ask again to use current evidence.'
         : 'Source authority could not be confirmed for this saved answer. Refresh it or ask again.'}</p>}
       {inspection && <p>Evidence from {inspection.answer.independent_families} source {inspection.answer.independent_families === 1 ? 'group' : 'groups'}</p>}
       {envelope.state === 'partial' && <p>The available sources answer only part of the question.</p>}
       {envelope.state === 'insufficient' && <p>The available sources did not support an answer.</p>}
-      {envelope.claims.map(claim => <article key={claim.id}>
+      {envelope.claims.map(claim => <article className="answer-claim" key={claim.id}>
         <p>{claim.text}</p>
         {claim.support !== 'supported' && <p>{claim.uncertainty || 'Support is uncertain for this statement.'}</p>}
         {(claim.citations ?? []).map((citation, index) => {

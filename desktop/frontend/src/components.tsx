@@ -182,7 +182,7 @@ export function Table({
   children: ReactNode;
 }) {
   return (
-    <div className="table-scroll">
+    <div className="table-scroll" role="region" aria-label={caption} tabIndex={0}>
       <table data-bb-density="compact">
         <caption>{caption}</caption>
         <thead>

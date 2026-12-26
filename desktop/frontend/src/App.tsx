@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppFrame } from '../../../brand/kit/web/react/server';
 import { AppFrameEnvironmentBridge } from '../../../brand/kit/web/react/environment';
-import { Actions, Button, Card, Select } from './components';
+import { Button, Card, Select } from './components';
 import {
   Client,
   result,
@@ -449,10 +449,10 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     {workspace && !chooser && <div className="compact-navigation">
       <Select label="Go to view" value={grouped} options={[...primaryViews, 'Settings']} onChange={destination} />
     </div>}
-    {workspace && !chooser && <Actions>
+    {workspace && !chooser && <div className="view-history" aria-label="View history">
       <Button variant="ghost" disabled={history.current.index === 0} onClick={() => move(-1)}>Back</Button>
       <Button variant="ghost" disabled={history.current.index === history.current.entries.length - 1} onClick={() => move(1)}>Forward</Button>
-    </Actions>}
+    </div>}
     <div className="help-action">
       <Button variant="secondary" disabled={helpOpening} onClick={event => void openHelp(event.currentTarget)}>Offline help</Button>
       <Button variant="ghost" onClick={() => setAbout(value => !value)}>About Insonic</Button>
@@ -489,24 +489,26 @@ export function App({ bridge }: { bridge: NativeBridge }) {
             <p>Insonic manages and explores local and connected recording libraries.</p>
             <Button variant="secondary" onClick={() => setAbout(false)}>Close About</Button>
           </Card>}
-          <div role="status" aria-live="polite">
+          <div className="view-status" role="status" aria-live="polite">
             {busy[generation.current] > 0 ? 'Working…' : notice}
           </div>
           {error && <p role="alert" className="error">{error}</p>}
-          <div hidden={!!helpURL}>{showLibraryChooser && <LibraryChooser
+          {showLibraryChooser && <div hidden={!!helpURL}><LibraryChooser
             mode={chooser ?? 'open'} setMode={changeChooserMode} currentID={workspace?.workspace_id}
             recent={recent} pending={selectionPending} error={chooserError} choose={chooseLibrary}
             open={async path => { await selectLibrary(path); }}
             create={async (path, name) => { await selectLibrary(path, name); }}
             setup={bridge.SetupDraft ? () => enterSetup('new') : undefined}
             close={workspace ? closeChooser : undefined}
-          />}</div>
+          /></div>}
           <div data-workspace-content hidden={showLibraryChooser || !!helpURL}>
-            {(!showLibraryChooser || workspace) && <h1 ref={viewHeading} tabIndex={-1}>{scopedHeading}</h1>}
-            {contextOrigin && <Button variant="secondary" onClick={() => {
-              const index = history.current.entries.indexOf(contextOrigin);
-              if (index >= 0) move(index - history.current.index);
-            }}>Return to {contextOrigin.route.screen}</Button>}
+            <div className="view-heading">
+              <h1 ref={viewHeading} tabIndex={-1}>{scopedHeading}</h1>
+              {contextOrigin && <Button variant="secondary" onClick={() => {
+                const index = history.current.entries.indexOf(contextOrigin);
+                if (index >= 0) move(index - history.current.index);
+              }}>Return to {contextOrigin.route.screen}</Button>}
+            </div>
             {screen === 'Setup' && bridge.SetupDraft && <Setup key={route.setup} client={route.setup === 'new' ? draftClient : client}
               onWorkspace={value => {
                 adoptWorkspace(value, route.setup);

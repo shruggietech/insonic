@@ -697,6 +697,9 @@ async function qualifyJourney(
   await qualificationProgress(bridge, 'settings');
   await goTo('Settings');
   await click('Appearance & accessibility');
+  if (!document.querySelector('.view-heading h1')?.getClientRects().length ||
+      !document.querySelector('.settings-scope')?.getClientRects().length)
+    throw new Error('Settings lost its view title or scope in the refreshed shell.');
   const previousAppearance = (await call('settings.show')).sections.appearance;
   await call('settings.set', '', {
     section: 'appearance', revision: previousAppearance.revision,
@@ -818,6 +821,9 @@ async function qualifyJourney(
   await qualificationProgress(bridge, 'visual-library');
   await goTo('Library');
   await click('Overview', true);
+  await wait(() => !!document.querySelector('.overview-facets')?.getClientRects().length,
+    'Library Overview did not show its grouped catalog facets.');
+  desktopDensityGeometry();
   stage('Read two pages from one Library revision');
   let recordingCount = 0;
   await wait(async () => {
@@ -921,6 +927,8 @@ async function qualifyJourney(
   await chooseGraphControl('Inspect connection: Mentions term');
   const connection = () => document.querySelector<HTMLElement>('[aria-label="Connection evidence"]');
   await wait(() => connection()?.textContent?.includes('0:18.95') === true, 'The graph did not expose its exact citation.');
+  if (!connection()?.matches('.work-detail') || !graph()?.closest('.evidence-workspace'))
+    throw new Error('The refreshed graph or evidence panel is missing.');
   await click('List view');
   const relationTable = [...document.querySelectorAll('table')].find(table => table.caption?.textContent === 'Relationship connections');
   const mention = [...(relationTable?.rows ?? [])].find(row => row.cells[1]?.textContent === 'Mentions term');
@@ -949,6 +957,7 @@ async function qualifyJourney(
   if (document.activeElement !== speakerRelationships || field('Speaker name')?.value !== 'Qualification narrator')
     throw new Error('Returning from Relationships lost the originating speaker or focus.');
   flags.ui_management_views = 'passed';
+  flags.ui_modernized_views = 'passed';
 
   await goTo('Explore');
   await click('Find');
