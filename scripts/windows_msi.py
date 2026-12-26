@@ -311,7 +311,10 @@ def installer_model(inv,inv_sha,license_text,upgrade=UPGRADE_CODE,version=None):
     event('Finish','Next','DoAction','LaunchCLI','LAUNCH=1 AND NOT '+desktop+' AND '+cli+' AND '+fresh,2)
     event('Finish','Next','DoAction','OpenDocumentation','OPEN_DOCUMENTATION=1 AND '+fresh,3)
     event('Finish','Next','EndDialog','Return',order=4)
-    for d,title,body in [('Cancelled','Setup cancelled','Setup stopped. Any in-progress transaction has finished rollback. Existing libraries and settings remain.'),('FatalError','Setup could not finish','Read the correction message/log. Close clients and install missing prerequisites, then retry.')]:page(d,title,body,terminal=True);event(d,'Next','EndDialog','Return')
+    for d,title,body in [('Cancelled','Setup cancelled','Setup stopped. Any in-progress transaction has finished rollback. Existing libraries and settings remain.'),('FatalError','Setup could not finish','Read the correction message/log. Close clients and install missing prerequisites, then retry.')]:
+        page(d,title,body,terminal=True)
+        event(d,'Next','DoAction','ResetRemovalData','Installed AND MsiLogFileLocation',1)
+        event(d,'Next','EndDialog','Return',order=2)
     for r in tables['ControlEvent']:
         if r[:2]==['CancelConfirm','Cancel']:r[3]='Return'
     for r in tables['Control']:
@@ -330,6 +333,7 @@ def installer_model(inv,inv_sha,license_text,upgrade=UPGRADE_CODE,version=None):
         for i,r in enumerate(cycle):r[10]=cycle[(i+1)%len(cycle)][1]
         dialog[7]=inputs[0][1] if inputs else buttons[0][1]
         if dialog[0] in ('Finish','Location'):dialog[7]='Next'
+        if dialog[0]=='Progress':dialog[7]='Cancel'
     model={'kind':'windows-installer-model','version':version,'product_code':product_code(version,upgrade),'upgrade_code':upgrade,'scope':'per-user','payload':payload,'tables':tables,'license_sha256':digest(license_text.encode())}
     validate_model(model);return model
 

@@ -20,6 +20,7 @@ var (
 	setupSend        = setupUI.NewProc("SendMessageTimeoutW")
 )
 
+//go:uintptrescapes
 func sendSetupMessage(window, message, wparam, lparam uintptr) (uintptr, bool) {
 	var result uintptr
 	ok, _, _ := setupSend.Call(window, message, wparam, lparam, 0x22, 100, uintptr(unsafe.Pointer(&result)))
@@ -78,6 +79,7 @@ type shellObject struct {
 	table *[32]uintptr
 }
 
+//go:uintptrescapes
 func (o *shellObject) call(method int, args ...uintptr) uint32 {
 	returnValue, _, _ := syscall.SyscallN(o.table[method], append([]uintptr{uintptr(unsafe.Pointer(o))}, args...)...)
 	return uint32(returnValue)

@@ -4,9 +4,11 @@
 package setup
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -17,13 +19,15 @@ import (
 )
 
 type removalLibrary struct {
-	Path     string
-	Identity string
-	Manifest [32]byte
+	Path      string
+	Identity  string
+	Manifest  [32]byte
+	Directory [3]uint32
 }
 
 type removalConsent struct {
 	Product   string
+	Session   [32]byte
 	Libraries []removalLibrary
 	Settings  bool
 	Confirmed bool
@@ -31,6 +35,26 @@ type removalConsent struct {
 
 func consentFile(c *cache, logPath string) string {
 	return filepath.Join(c.root, fmt.Sprintf("removal-%x.json", sha256.Sum256([]byte(strings.ToLower(logPath)))))
+}
+
+func removalSession(logPath string) ([32]byte, error) {
+	if err := localRemovalPath(logPath); err != nil {
+		return [32]byte{}, err
+	}
+	log, err := os.Open(logPath)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	defer log.Close()
+	header, err := io.ReadAll(io.LimitReader(log, 2048))
+	if err != nil {
+		return [32]byte{}, err
+	}
+	line, _, ok := bytes.Cut(header, []byte{'\n'})
+	if !ok {
+		return [32]byte{}, errors.New("the current installer log has no session header")
+	}
+	return sha256.Sum256(line), nil
 }
 
 func localRemovalPath(path string) error {
@@ -43,6 +67,28 @@ func localRemovalPath(path string) error {
 		return errors.New("selected data must be on a fixed local drive")
 	}
 	return noReparse(path)
+}
+
+func directoryIdentity(path string) ([3]uint32, error) {
+	var identity [3]uint32
+	pointer, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return identity, err
+	}
+	handle, err := windows.CreateFile(pointer, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return identity, err
+	}
+	defer windows.CloseHandle(handle)
+	var file windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(handle, &file); err != nil {
+		return identity, err
+	}
+	if file.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return identity, errors.New("the managed library folder was redirected")
+	}
+	return [3]uint32{file.VolumeSerialNumber, file.FileIndexHigh, file.FileIndexLow}, nil
 }
 
 func inspectRemovalLibrary(path string) (removalLibrary, error) {
@@ -81,7 +127,11 @@ func inspectRemovalLibrary(path string) (removalLibrary, error) {
 			return removalLibrary{}, errors.New("library data is stored outside its managed folder")
 		}
 	}
-	return removalLibrary{path, w.Config.WorkspaceID, sha256.Sum256(manifest)}, nil
+	identity, err := directoryIdentity(control)
+	if err != nil {
+		return removalLibrary{}, err
+	}
+	return removalLibrary{path, w.Config.WorkspaceID, sha256.Sum256(manifest), identity}, nil
 }
 
 func containedRemovalTarget(path string) error {
@@ -114,6 +164,10 @@ func PrepareRemovalData(logPath, product string) error {
 	if owner == 0 || !guidPattern.MatchString(product) || (&nativeEngine{}).State(product) != 5 {
 		return errors.New("no interactive installed-product removal is active")
 	}
+	session, err := removalSession(logPath)
+	if err != nil {
+		return err
+	}
 	c, err := openCache(false)
 	if err != nil {
 		return err
@@ -127,7 +181,7 @@ func PrepareRemovalData(logPath, product string) error {
 	if err != nil || len(paths) == 0 {
 		return err
 	}
-	plan := removalConsent{Product: product}
+	plan := removalConsent{Product: product, Session: session}
 	var scope []string
 	seen := make(map[string]bool)
 	for _, path := range paths {
@@ -183,17 +237,21 @@ func ConfirmRemovalData(logPath, product string, settings bool) error {
 	if owner == 0 || !guidPattern.MatchString(product) || (&nativeEngine{}).State(product) != 5 {
 		return errors.New("no interactive installed-product removal is active")
 	}
+	session, err := removalSession(logPath)
+	if err != nil {
+		return err
+	}
 	c, err := openCache(false)
 	if err != nil {
 		return err
 	}
 	defer c.close()
 	path := consentFile(c, logPath)
-	plan := removalConsent{Product: product}
+	plan := removalConsent{Product: product, Session: session}
 	if err := decodeFile(path, &plan); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if plan.Product != product {
+	if plan.Product != product || plan.Session != session {
 		return errors.New("confirmed libraries belong to a different operation")
 	}
 	plan.Settings = settings
@@ -250,10 +308,20 @@ func removeElectedSettings() error {
 	}
 	defer root.Close()
 	var failures []error
-	for _, name := range []string{"insonic/setup-draft.json", "insonic-desktop.exe"} {
-		if err := containedRemovalTarget(filepath.Join(base, name)); os.IsNotExist(err) {
+	for _, target := range []struct {
+		name      string
+		directory bool
+	}{{"insonic/setup-draft.json", false}, {"insonic-desktop.exe", true}} {
+		name := target.name
+		info, err := root.Lstat(name)
+		if os.IsNotExist(err) {
 			continue
-		} else if err != nil {
+		}
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", name, err))
+		} else if (target.directory && !info.IsDir()) || (!target.directory && !info.Mode().IsRegular()) {
+			failures = append(failures, fmt.Errorf("%s: expected settings type differs", name))
+		} else if err := containedRemovalTarget(filepath.Join(base, name)); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", name, err))
 		} else if err := root.RemoveAll(name); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", name, err))
@@ -268,6 +336,10 @@ func ApplyRemovalData(logPath, product string) error {
 	if !guidPattern.MatchString(product) || (&nativeEngine{}).State(product) != -1 {
 		return errors.New("program removal has not committed")
 	}
+	session, err := removalSession(logPath)
+	if err != nil {
+		return err
+	}
 	c, err := openCache(false)
 	if err != nil {
 		return err
@@ -276,7 +348,7 @@ func ApplyRemovalData(logPath, product string) error {
 	path := consentFile(c, logPath)
 	var plan removalConsent
 	if err := decodeFile(path, &plan); err == nil {
-		if plan.Product != product || !plan.Confirmed {
+		if plan.Product != product || plan.Session != session || !plan.Confirmed {
 			return errors.New("confirmed libraries belong to a different operation")
 		}
 		if err := os.Remove(path); err != nil {

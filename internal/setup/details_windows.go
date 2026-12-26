@@ -19,6 +19,19 @@ import (
 
 const detailsPlaceholder = "Waiting for Windows Installer actions..."
 
+type detailsScroll struct {
+	size, mask      uint32
+	min, max        int32
+	page            uint32
+	position, track int32
+}
+
+func detailsAtEnd(pane uintptr) bool {
+	scroll := detailsScroll{size: uint32(unsafe.Sizeof(detailsScroll{})), mask: 7}
+	ok, _, _ := setupUI.NewProc("GetScrollInfo").Call(pane, 1, uintptr(unsafe.Pointer(&scroll)))
+	return ok == 0 || int64(scroll.position)+int64(scroll.page) > int64(scroll.max)
+}
+
 func installerDetailsLine(line string) string {
 	line = strings.TrimSpace(line)
 	if strings.HasPrefix(line, "MSI (") {
@@ -136,9 +149,14 @@ func InstallerDetails(logPath string) error {
 				if err != nil {
 					return err
 				}
+				follow := detailsAtEnd(pane)
 				first, _ := sendSetupMessage(pane, 0x00ce, 0, 0)
 				sendSetupMessage(pane, 0x000c, 0, uintptr(unsafe.Pointer(text)))
-				sendSetupMessage(pane, 0x00b6, 0, first)
+				if follow {
+					sendSetupMessage(pane, 0x0115, 7, 0)
+				} else {
+					sendSetupMessage(pane, 0x00b6, 0, first)
+				}
 				if addition == "" {
 					return nil
 				}

@@ -262,7 +262,47 @@ class NativeUI:
         value=C.c_size_t()
         if not self.u.SendMessageTimeoutW(body,0x043a,0,C.addressof(style),2,500,C.byref(value)) or style.height!=180:
             raise RuntimeError('native license body is not the elected 9-point text')
-        return {'font_points':style.height/20,'full_text_present':True}
+        bounds=W.RECT()
+        self.u.GetDpiForWindow.argtypes=[W.HWND];self.u.GetDpiForWindow.restype=W.UINT
+        dpi=self.u.GetDpiForWindow(body)
+        if not self.u.SendMessageTimeoutW(body,0x00b2,0,C.addressof(bounds),2,500,C.byref(value)) or not dpi or bounds.right<=bounds.left:
+            raise RuntimeError('native license text width could not be measured')
+        widths=self.license_line_fit(text,style.face,bounds.right-bounds.left,dpi)
+        return {'font_points':style.height/20,'full_text_present':True,'window_dpi':dpi,'font_metric_layout':widths}
+
+    def license_line_fit(self,text,face,width,view_dpi):
+        # Exercise the packaged body and measured RichEdit formatting width at
+        # both DPI values without changing the host monitor's global settings.
+        gdi=C.WinDLL('gdi32',use_last_error=True)
+        gdi.CreateCompatibleDC.argtypes=[W.HDC];gdi.CreateCompatibleDC.restype=W.HDC
+        gdi.CreateFontW.argtypes=[C.c_int]*5+[W.DWORD]*8+[W.LPCWSTR];gdi.CreateFontW.restype=W.HFONT
+        gdi.SelectObject.argtypes=[W.HDC,W.HGDIOBJ];gdi.SelectObject.restype=W.HGDIOBJ
+        gdi.GetTextExtentPoint32W.argtypes=[W.HDC,W.LPCWSTR,C.c_int,C.POINTER(W.SIZE)]
+        gdi.DeleteObject.argtypes=[W.HGDIOBJ];gdi.DeleteDC.argtypes=[W.HDC]
+        dc=gdi.CreateCompatibleDC(None)
+        if not dc:raise C.WinError(C.get_last_error())
+        layout=[]
+        try:
+            for dpi in (96,144):
+                font=gdi.CreateFontW(-round(9*dpi/72),0,0,0,400,0,0,0,1,0,0,0,0,face)
+                if not font:raise C.WinError(C.get_last_error())
+                old=gdi.SelectObject(dc,font)
+                try:
+                    longest=0
+                    for line in text.splitlines():
+                        size=W.SIZE()
+                        if line and not gdi.GetTextExtentPoint32W(dc,line,len(line),C.byref(size)):
+                            raise C.WinError(C.get_last_error())
+                        longest=max(longest,size.cx)
+                    available=round(width*dpi/view_dpi)
+                    if longest>available:
+                        raise RuntimeError(f'license lines wrap at {dpi} DPI ({longest}px exceeds {available}px)')
+                    layout.append({'dpi':dpi,'longest_line_px':longest,'available_px':available})
+                finally:
+                    gdi.SelectObject(dc,old);gdi.DeleteObject(font)
+        finally:
+            gdi.DeleteDC(dc)
+        return layout
 
     def capture(self,hwnd,name):
         # Actual transaction pixels, bounded to the exact owned window.
@@ -511,7 +551,10 @@ class NativeUI:
                     elif page=='RemovalData':self.click(controls,'Choose local libraries...')
                     elif page=='RemovalConfirm':
                         if not confirmed:raise RuntimeError('removal advanced without the exact confirmed folder')
-                        self.click(controls,'Remove and delete selected data')
+                        if cancel=='selected':
+                            self.click(controls,'Cancel');cancel_sent=True
+                        else:
+                            self.click(controls,'Remove and delete selected data')
                     else:
                         state['terminal']=page
                         if page=='Finish':
@@ -705,6 +748,11 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
         reopened=removal_cli(exact_directory,'--workspace',retained,'media','list')
         if reopened!=before:raise RuntimeError('reinstalled CLI did not reopen the retained library and recording')
         wait_for_removal_preflight(exact_directory)
+        results.append(ui.run(exact_installer,exact_directory,'installed-apps-delete-cancel',operation='remove',selection='cli',
+            installed_apps=True,delete_library=selected,cancel='selected',expected=1602,execution_required=False))
+        states(results[-1],{exact_product:5})
+        if any(m.sha(path)!=digest for path,digest in checksums.items()):
+            raise RuntimeError('cancelling opt-in removal changed library, original, or settings bytes')
         results.append(ui.run(exact_installer,exact_directory,'installed-apps-delete',operation='remove',selection='cli',
             installed_apps=True,delete_library=selected))
         states(results[-1],{exact_product:-1})
