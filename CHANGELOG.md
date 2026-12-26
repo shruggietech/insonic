@@ -6,6 +6,10 @@ All notable changes to this project will be documented here. The format follows 
 
 ### Added
 
+- Choose which local library data and settings to delete when uninstalling
+  on Windows. Keeping libraries and user data is the default.
+- Expand Details during Windows installation or removal to follow the native
+  action log, warnings, and rollback.
 - Browse Library counts and a visual timeline, open matching recordings,
   and return to the same filtered list after inspecting or playing a source.
 - Open Library Overview, Timeline, and Recordings from the native View menu
@@ -23,6 +27,7 @@ All notable changes to this project will be documented here. The format follows 
 
 ### Changed
 
+- Use a smaller font for the Windows Setup license text.
 - Give the desktop a smaller workspace toolbar, consistent view navigation,
   and clearer action and status placement. Put recording playback ahead of
   technical details, and keep selected job and connection evidence near

@@ -624,6 +624,16 @@
       ]
     },
     {
+      "id": "s099-installer-details",
+      "disposition": "bounded-product-observation",
+      "origin": "Windows Installer wizard Details display",
+      "parent": "the active owned Windows Installer progress dialog",
+      "effective": "100ms UI message wait; log observation ends when the progress control closes; the MSI transaction deadline is unchanged",
+      "files": [
+        "internal/setup/interaction_windows.go"
+      ]
+    },
+    {
       "id": "s080-sqlite-restore-transfer",
       "disposition": "existing-product-lease-safe-handoff",
       "origin": "the shared SQLite writer transaction",
