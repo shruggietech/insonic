@@ -339,6 +339,7 @@ class NativeUI:
         finally:g.SelectObject(memory,old);g.DeleteObject(bitmap);g.DeleteDC(memory);u.ReleaseDC(hwnd,dc)
 
     def run(self,msi,directory,name,operation='install',selection='both',launch=False,docs=False,cancel=None,expected=0,before_finish=None,execution_required=True,native_process=False,before_terminal_close=None,standalone_process=False,setup_process=False,installed_apps=False,delete_library=None,details=False):
+        self.actor_pid=os.getpid()
         state={'name':name,'operation':operation,'fixture_msi_sha256':m.sha(msi),'pages':[],'actions':[],'progress_messages':0,'progress_observed':False,'bar_positions':[],'visible_phases':[],'terminal':None,'captures':[]}
         log=self.output.parent/('context.ui-'+name+'.log')
         action_text=m.table_rows(m.CompoundFile(msi).streams,'ActionText');descriptions={row[1] for row in action_text if row[1]};described_actions={row[0] for row in action_text if row[1]}
@@ -731,6 +732,25 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
         states(results[-1],{exact_product:-1})
         if any(m.sha(path)!=digest for path,digest in checksums.items()):
             raise RuntimeError('default or cancelled removal changed library, original, or settings bytes')
+        results.append(ui.run(exact_installer,exact_directory,'exact-reinstall',selection='cli'))
+        states(results[-1],{exact_product:5})
+        with removal_runtime(exact_directory,retained):
+            reopened=removal_cli(exact_directory,'--workspace',retained,'media','list')
+        if reopened!=before or any(m.sha(path)!=digest for path,digest in managed.items()):
+            raise RuntimeError('reinstalled CLI did not reopen the retained library and recording bytes')
+        wait_for_removal_preflight(exact_directory)
+        results.append(ui.run(exact_installer,exact_directory,'installed-apps-delete-cancel',operation='remove',selection='cli',
+            installed_apps=True,delete_library=selected,cancel='selected',expected=1602,execution_required=False))
+        states(results[-1],{exact_product:5})
+        if any(m.sha(path)!=digest for path,digest in checksums.items()):
+            raise RuntimeError('cancelling opt-in removal changed library, original, or settings bytes')
+        results.append(ui.run(exact_installer,exact_directory,'installed-apps-delete',operation='remove',selection='cli',
+            installed_apps=True,delete_library=selected))
+        states(results[-1],{exact_product:-1})
+        if (selected/'.insonic').exists() or draft.exists() or preferences.exists() or any(m.sha(path)!=checksums[path] for path in (source,retained/'.insonic/workspace.json')):
+            raise RuntimeError('selected removal did not preserve the unselected library and external original')
+        results[-1]['data_verification']={'selected_library_removed':True,'settings_removed':True,
+            'unselected_library_retained':True,'external_original_retained':True,'reinstall_reopened_recording':True}
         results.append(ui.run(old,directory,'before-cancel',cancel='before',expected=1602))
         results.append(ui.run(stage/'ui-scaled.msi',directory,'enlarged-font-cancel',cancel='ready',expected=1602))
         if (directory/m.OWNERSHIP).exists():raise RuntimeError('pre-execution cancellation installed files')
@@ -804,25 +824,6 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
         results.append(ui.run(new,directory,'remove',operation='remove',selection='cli'))
         states(results[-1],{config['old_product']:-1,config['new_product']:-1})
         if any((directory/f['path']).exists() for f in config['payload']):raise RuntimeError('full-UI removal retained owned payload')
-        results.append(ui.run(exact_installer,exact_directory,'exact-reinstall',selection='cli'))
-        states(results[-1],{exact_product:5})
-        with removal_runtime(exact_directory,retained):
-            reopened=removal_cli(exact_directory,'--workspace',retained,'media','list')
-        if reopened!=before or any(m.sha(path)!=digest for path,digest in managed.items()):
-            raise RuntimeError('reinstalled CLI did not reopen the retained library and recording bytes')
-        wait_for_removal_preflight(exact_directory)
-        results.append(ui.run(exact_installer,exact_directory,'installed-apps-delete-cancel',operation='remove',selection='cli',
-            installed_apps=True,delete_library=selected,cancel='selected',expected=1602,execution_required=False))
-        states(results[-1],{exact_product:5})
-        if any(m.sha(path)!=digest for path,digest in checksums.items()):
-            raise RuntimeError('cancelling opt-in removal changed library, original, or settings bytes')
-        results.append(ui.run(exact_installer,exact_directory,'installed-apps-delete',operation='remove',selection='cli',
-            installed_apps=True,delete_library=selected))
-        states(results[-1],{exact_product:-1})
-        if (selected/'.insonic').exists() or draft.exists() or preferences.exists() or any(m.sha(path)!=checksums[path] for path in (source,retained/'.insonic/workspace.json')):
-            raise RuntimeError('selected removal did not preserve the unselected library and external original')
-        results[-1]['data_verification']={'selected_library_removed':True,'settings_removed':True,
-            'unselected_library_retained':True,'external_original_retained':True,'reinstall_reopened_recording':True}
         require_details(results)
         return {'state':'passed','token':token,'transactions':results,'completion_cases':12,'exact_payload_full_ui':['install','remove'],'instrumented_clients':'owned native token reporters, production launcher and MSI model','outcomes':[0,1602,1603]}
     finally:
