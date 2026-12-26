@@ -191,7 +191,8 @@ a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
-summary:focus-visible {
+summary:focus-visible,
+.desktop-content :is(h1, h2, h3, h4)[tabindex="-1"]:focus-visible {
   outline: var(--bb-focus-width) solid var(--bb-focus-ring);
   outline-offset: var(--bb-focus-offset);
 }

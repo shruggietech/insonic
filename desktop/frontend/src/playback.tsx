@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Client, result } from './client';
+import { Button } from './components';
 
 export type PlaybackIdentity = {
   mediaID: string;
@@ -175,6 +176,8 @@ export function PlaybackPlayer({ controller, audioLabel, videoLabel, forceVideo,
 }) {
   const { ticket, media } = controller;
   const pendingSeek = useRef<{ url: string; seconds: number } | undefined>(undefined);
+  const [playing, setPlaying] = useState(false);
+  const [error, setError] = useState('');
   const applySeek = () => {
     const pending = pendingSeek.current, node = media.current;
     if (pending && node?.getAttribute('src') === pending.url) node.currentTime = pending.seconds;
@@ -193,13 +196,38 @@ export function PlaybackPlayer({ controller, audioLabel, videoLabel, forceVideo,
     };
     if (media.current && media.current.readyState >= 1) applySeek();
   }, [ticket]);
+  useLayoutEffect(() => {
+    setPlaying(false);
+    setError('');
+  }, [ticket?.url]);
 
   if (!ticket) return null;
+  const video = forceVideo || ticket.mime_type.startsWith('video/');
   const bind = (node: HTMLMediaElement | null) => { media.current = node; };
-  const events = { onLoadedMetadata: applySeek, onLoadedData: applySeek, onCanPlay: applySeek, onSeeked: confirmSeek };
-  if (forceVideo || ticket.mime_type.startsWith('video/')) {
-    return <video key={ticket.url} ref={bind} src={ticket.url} controls aria-label={videoLabel}
-      onError={onDecodeError} {...events} />;
-  }
-  return <audio key={ticket.url} ref={bind} src={ticket.url} controls aria-label={audioLabel} {...events} />;
+  const toggle = async () => {
+    const source = media.current;
+    if (!source) return;
+    setError('');
+    if (!source.paused) {
+      source.pause();
+      return;
+    }
+    try {
+      await source.play();
+    } catch {
+      if (media.current === source) setError('Playback could not start. Check the source or try again.');
+    }
+  };
+  const events = {
+    onLoadedMetadata: applySeek, onLoadedData: applySeek, onCanPlay: applySeek,
+    onSeeked: confirmSeek, onPlaying: () => setPlaying(true),
+    onPause: () => setPlaying(false), onEnded: () => setPlaying(false),
+  };
+  return <>
+    <Button variant="secondary" onClick={() => void toggle()}>{playing ? 'Pause' : 'Start'} playback</Button>
+    <div role="status" className="view-status">{error}</div>
+    {video ? <video key={ticket.url} ref={bind} src={ticket.url} controls aria-label={videoLabel}
+      onError={onDecodeError} {...events} />
+      : <audio key={ticket.url} ref={bind} src={ticket.url} controls aria-label={audioLabel} {...events} />}
+  </>;
 }

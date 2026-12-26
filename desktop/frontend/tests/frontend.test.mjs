@@ -664,7 +664,14 @@ test('Library timeline drills into a revisioned page and restores focus after pl
     assert.equal(button('Overview').getAttribute('aria-current'), 'page');
     await click('Browse timeline');
     await click('1961 (2)');
+    const filtered = document.querySelector('[aria-labelledby="library-view-title"]');
+    assert.equal(document.activeElement, filtered.querySelector('h2'));
+    const status = filtered.querySelector('[role="status"]');
+    assert.notEqual(status.getAttribute('aria-live'), 'off');
+    assert.equal(status.textContent, '1 of 2 matching recordings loaded.');
     await click('Load more recordings');
+    assert.equal(filtered.querySelector('[role="status"]'), status);
+    assert.equal(status.textContent, '2 of 2 matching recordings loaded.');
     const row = button('Open Committed speech');
     await click('Open Committed speech');
     assert.equal(document.activeElement.textContent, 'Committed speech');
@@ -678,10 +685,40 @@ test('Library timeline drills into a revisioned page and restores focus after pl
     await click('Back to timeline');
     assert.equal(button('Timeline').getAttribute('aria-current'), 'page');
     assert.equal(document.activeElement, button('1961 (2)'));
+    await click('1961 (2)');
+    await click('Open Committed speech');
+    await click('Timeline');
+    await click('1961 (2)');
+    assert.equal(document.activeElement, filtered.querySelector('h2'));
+    await click('Back to timeline');
     revised = true;
     await click('1961 (2)');
     assert.match(document.querySelector('[role=alert]').textContent, /The library changed/);
     assert.equal(document.body.textContent.includes('Approximate speech'), false);
+  } finally { await unmount(); }
+});
+test('Library delivers completed recording counts once through the native announcer', async () => {
+  const bridge = mock();
+  const announcements = [];
+  bridge.HasNativeLibraryCountAnnouncements = async () => true;
+  bridge.AnnounceLibraryCount = async (...count) => { announcements.push(count); };
+  await mount(bridge);
+  try {
+    assert.deepEqual(announcements, []);
+    await click('Dated (1)');
+    const view = document.querySelector('[aria-labelledby="library-view-title"]');
+    assert.equal(document.activeElement, view.querySelector('h2'));
+    assert.equal(view.querySelector('[role="status"]').getAttribute('aria-live'), 'off');
+    assert.deepEqual(announcements, [[1, 1]]);
+    const refresh = button('Refresh library');
+    refresh.focus();
+    await click('Refresh library');
+    assert.equal(document.activeElement, refresh);
+    assert.deepEqual(announcements, [[1, 1], [1, 1]]);
+    await click('Open Committed speech');
+    await click('Back to recordings');
+    assert.equal(document.activeElement, button('Open Committed speech'));
+    assert.deepEqual(announcements, [[1, 1], [1, 1]]);
   } finally { await unmount(); }
 });
 test('Opening a restored copy discards the prior catalog view even when its workspace ID matches', async () => {

@@ -10,6 +10,8 @@ export interface Response {
 export interface NativeBridge {
   OpenFileMenu?():Promise<Response>;
   NativeMenuReady?():Promise<boolean>;
+  HasNativeLibraryCountAnnouncements?(): Promise<boolean>;
+  AnnounceLibraryCount?(loaded: number, total: number): Promise<void>;
   OpenHelp?(): Promise<Response>;
   OpenHelpTopic?(topic: string): Promise<Response>;
   OpenHelpReference?(url:string):Promise<Response>;

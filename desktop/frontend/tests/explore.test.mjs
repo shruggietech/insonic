@@ -223,7 +223,17 @@ test('Relationships expands and inspects a late citation, then restores list sta
   await fill('Start with','speaker');
   await fill('Speaker',qid);
   await click('Show connections');
+  const relationships = document.querySelector('[aria-label="Relationships"]');
+  const status = relationships.querySelector('[role="status"]');
+  await fill('Filter connections','no such passage');
+  assert.equal(status.textContent,'No connections match this view.');
   await click('List view');
+  assert.equal(relationships.querySelector('[role="status"]'),status);
+  assert.equal(status.textContent,'No connections match this view.');
+  await fill('Filter connections','Later passage');
+  assert.equal(status.textContent,'1 connection shown.');
+  assert.equal(button('Inspect connection').getAttribute('aria-label'),
+   'Inspect connection: Mentions term, Later passage to Alex');
   await click('Expand Later passage');
   assert.equal(b.calls.filter(x=>x.operation==='graph.neighborhood').at(-1).data.basis,'basis');
   await click('Inspect connection');
@@ -236,6 +246,14 @@ test('Relationships expands and inspects a late citation, then restores list sta
   const player=document.querySelector('audio[aria-label="Original audio"]');
   await act(async()=>player.dispatchEvent(new Event('loadedmetadata')));
   assert.equal(player.currentTime,18.95);
+  let paused = true;
+  Object.defineProperty(player,'paused',{get:()=>paused});
+  player.play=async()=>{paused=false;player.dispatchEvent(new Event('playing'));};
+  player.pause=()=>{paused=true;player.dispatchEvent(new Event('pause'));};
+  await click('Start playback');
+  assert.equal(player.paused,false);
+  await click('Pause playback');
+  assert.equal(player.paused,true);
   await click('Jobs');
   await click('Library');
   assert.equal(mediaReads,2);
@@ -327,7 +345,9 @@ test('a contextual Relationships seed resumes after navigating away during its f
   await act(async()=>first());
   await click('Return to Explore');
   assert.equal(reads,2);
-  assert.match(document.querySelector('[aria-label="Relationships"]').textContent,/Alex.*No connections/s);
+  const relationships = document.querySelector('[aria-label="Relationships"]');
+  assert.equal(relationships.querySelector('h3').textContent, 'Alex');
+  assert.equal(relationships.querySelector('[role="status"]').textContent, 'No connections match this view.');
   assert.ok(b.calls.filter(call=>call.operation==='graph.neighborhood').every(call=>call.data.node===seed));
  } finally {await unmount();}
 });

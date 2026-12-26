@@ -233,7 +233,7 @@ async function qualifyJourney(
   stage('Wait for mounted Library initialization');
   await idle();
   if (fixtures.restored_fixture !== true) throw new Error('The native journey did not open the restored fixture.');
-  const decodeAt = async (selector: string, seconds: number) => {
+  const decodeAt = async (selector: string, seconds: number, usePlayerControls = false) => {
     const playback = () => document.querySelector<HTMLMediaElement>(selector);
     await wait(() => {
       const media = playback();
@@ -243,9 +243,13 @@ async function qualifyJourney(
     const media = playback()!;
     media.muted = true;
     media.scrollIntoView({block: 'center'});
-    await qualificationPlay(media);
+    if (usePlayerControls) await click('Start playback');
+    else await qualificationPlay(media);
     await wait(() => media.currentTime > seconds + 0.05, 'Source playback did not decode.', timing.playback_seconds * 1000);
-    media.pause();
+    if (usePlayerControls) {
+      await click('Pause playback');
+      if (!media.paused) throw new Error('The visible Pause playback control did not pause its source.');
+    } else media.pause();
     return media;
   };
   await qualificationProgress(bridge, 'daily-find');
@@ -850,9 +854,15 @@ async function qualifyJourney(
   await requireLibraryMatches(() => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Library controls"] button')]
     .some(control => control.textContent === allRecordings && !!control.getClientRects().length),
     'The refreshed Overview count did not appear.');
+  button(allRecordings).focus();
   await click(allRecordings, true);
+  const libraryPanel = () => document.querySelector('[aria-label="Library controls"] [aria-labelledby="library-view-title"]');
+  await wait(() => libraryPanel()?.querySelector('h2') === document.activeElement,
+    () => `The filtered list did not take focus after selecting an Overview count (focused: ${document.activeElement?.tagName} ${document.activeElement?.textContent?.trim().slice(0, 50)}).`);
   await requireLibraryMatches(() => document.body.textContent?.includes(`${recordingCount} of ${recordingCount} matching recordings loaded.`) === true,
     'The Overview count did not open its expected recording list.');
+  if (!libraryPanel()?.querySelector('[role="status"]')?.textContent?.includes('matching recordings loaded'))
+    throw new Error('The filtered Library count was not exposed as a status.');
   await click('Back to overview');
   await click('Browse timeline');
   await fill('Timeline scale', 'day');
@@ -871,7 +881,7 @@ async function qualifyJourney(
   await click('Open Desktop qualification audio');
   await click('Transcript');
   await click('Seek speaker span');
-  await decodeAt('[aria-label="Recording details"] audio', 2.5);
+  await decodeAt('[aria-label="Recording details"] audio', 2.5, true);
   await click('Back to recordings');
   await requireLibraryMatches(() => document.activeElement?.textContent === 'Open Desktop qualification audio' &&
     list()?.textContent?.includes('Desktop qualification video') === false,
@@ -934,11 +944,12 @@ async function qualifyJourney(
   const relationTable = [...document.querySelectorAll('table')].find(table => table.caption?.textContent === 'Relationship connections');
   const mention = [...(relationTable?.rows ?? [])].find(row => row.cells[1]?.textContent === 'Mentions term');
   const inspectMention = mention?.querySelector<HTMLButtonElement>('button');
-  if (!inspectMention || inspectMention.getAttribute('aria-pressed') !== 'true')
+  if (!inspectMention?.getAttribute('aria-label')?.startsWith('Inspect connection: Mentions term, ') ||
+      inspectMention.getAttribute('aria-pressed') !== 'true')
     throw new Error('The list did not expose the selected graph connection.');
   qualificationAction(() => inspectMention.click());
   await click('Play cited source');
-  await decodeAt('[aria-label="Recording details"] audio, [aria-label="Recording details"] video', 18.95);
+  await decodeAt('[aria-label="Recording details"] audio, [aria-label="Recording details"] video', 18.95, true);
   await click('Back to Explore');
   if (!connection()?.textContent?.includes('0:18.95'))
     throw new Error('The return lost the selected relationship.');
