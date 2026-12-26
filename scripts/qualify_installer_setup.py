@@ -170,14 +170,14 @@ def exercise(stage,token,quiet_install,*,full,qualification=False):
 def qualify(stage,token,quiet_install):
     """Exact shipping entry point plus instrumented transactional fault cases."""
     m.disposable_runner();stage=Path(stage);validate_scope(stage,token,True)
-    from qualify_installer_ui import NativeUI,prepare
+    from qualify_installer_ui import NativeUI,prepare,require_details
     q=qualifier();ui=NativeUI(stage/'native/context.setup-exact.json')
     source=stage/'fixture.msi';directory=stage/'exact setup program é & spaces'
     props=dict(m.table_rows(m.CompoundFile(source).streams,'Property'));product=props['ProductCode']
     if ui.dll.MsiQueryProductStateW(product)!=-1:raise RuntimeError('exact setup refuses an existing ordinary-user product')
     transactions=[]
     try:
-        transactions.append(ui.run(source,directory,'setup-exact-install',selection='cli',native_process=True,setup_process=True))
+        transactions.append(ui.run(source,directory,'setup-exact-install',selection='cli',native_process=True,setup_process=True,details=True))
         if ui.dll.MsiQueryProductStateW(product)!=5:raise RuntimeError('exact setup did not install its actual product')
         q.installed_hashes(directory,json.loads((stage/'context-model.json').read_text(encoding='utf-8')),False)
         transactions.append(ui.run(source,directory,'setup-exact-remove',operation='remove',selection='cli',native_process=True,setup_process=True))
@@ -189,6 +189,7 @@ def qualify(stage,token,quiet_install):
         prepare(stage,stage/'launcher-context-fixture',q.clone,diagnostic_only=True,setup_probe=True)
         full=exercise(stage,token,quiet_install,full=True,qualification=True)
         if quiet.get('state')!='passed' or full.get('state')!='passed':raise RuntimeError('setup recovery journeys are incomplete')
+        require_details(transactions)
         result={'state':'passed','token':token,'feature_qualification':True,'exact_entry_point':transactions,
                 'quiet':quiet,'full':full,'qualification':{key:'passed' for key in windows_setup.QUALIFICATION_KEYS}}
         (stage/'native/context.setup-qualification.json').write_text(json.dumps(result,indent=2,sort_keys=True)+'\n',encoding='utf-8',newline='\n')

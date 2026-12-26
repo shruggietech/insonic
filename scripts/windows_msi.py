@@ -147,6 +147,9 @@ def installer_model(inv,inv_sha,license_text,upgrade=UPGRADE_CODE,version=None):
     tables={n:[] for n in SCHEMA}
     def add(t,*r):tables[t].append(list(r))
     props={'ProductCode':product_code(version,upgrade),'INSONIC_INVENTORY_SHA256':inv_sha,'UpgradeCode':upgrade,'ProductVersion':version,'ProductLanguage':'1033','Manufacturer':'ShruggieTech','ProductName':'insonic','DefaultUIFont':'Normal','INSTALLLEVEL':'1','ARPCOMMENTS':'Voice archive CLI and desktop application','ARPHELPLINK':'https://insonic.io/docs/','ARPURLINFOABOUT':'https://insonic.io/','ARPPRODUCTICON':'InsonicIcon','MSIRESTARTMANAGERCONTROL':'Disable','REBOOT':'ReallySuppress','SecureCustomProperties':'OLDPRODUCTS;NEWPRODUCTS;INSTALLDIR;SAVED_INSTALLDIR;LICENSE_ACCEPTED;START_MENU;DESKTOP_SHORTCUT;CLIENT_DESKTOP;CLIENT_CLI','CLIENT_DESKTOP':'1','CLIENT_CLI':'1','START_MENU':'1','DESKTOP_SHORTCUT':'1','LAUNCH':'1','UI_OPERATION':'install','UI_SUCCESS_TITLE':'insonic installed','UI_SUCCESS_BODY':'Open the selected client or documentation. First-run setup can be deferred.','UI_PROGRESS_TITLE':'Installing insonic','UI_READY_TITLE':'Ready to install','UI_COMMIT':'Install'}
+    # Keep the native MSI registration for servicing. The visible Installed
+    # Apps entry requests full UI even on Windows builds that default to basic.
+    props.update(ARPSYSTEMCOMPONENT='1',MsiLogging='iweaormv')
     for k,v in props.items():add('Property',k,v)
     for r in [('TARGETDIR',None,'SourceDir'),('LocalAppDataFolder','TARGETDIR','.'),('Programs','LocalAppDataFolder','Programs'),('INSTALLDIR','Programs','insonic'),('ProgramMenuFolder','TARGETDIR','.'),('InsonicMenu','ProgramMenuFolder','insonic'),('DesktopFolder','TARGETDIR','.')]:add('Directory',*r)
     dirs={'':'INSTALLDIR'}
@@ -167,6 +170,14 @@ def installer_model(inv,inv_sha,license_text,upgrade=UPGRADE_CODE,version=None):
     for component,feature,name,value,condition in [('InstallRegistration','Core','InstallDir','[INSTALLDIR]',None),('CliIntegration','CLI','CLI','#1',None),('GuiMenu','Desktop','GuiMenu','#1','START_MENU=1'),('CliMenu','CLI','CliMenu','#1','START_MENU=1'),('GuiDesktop','Desktop','GuiDesktop','#1','DESKTOP_SHORTCUT=1')]:
         rid='Reg'+component;add('Component',component,guid('integration/'+component),'INSTALLDIR',324,condition,rid);add('Registry',rid,1,key,name,value,component);add('FeatureComponents',feature,component)
     for name,value in [('StartMenu','[START_MENU]'),('DesktopShortcut','[DESKTOP_SHORTCUT]')]:add('Registry','Reg'+name,1,key,name,value,'InstallRegistration')
+    arp=r'Software\Microsoft\Windows\CurrentVersion\Uninstall\ShruggieTech.insonic'
+    for name,value in [
+        ('DisplayName','insonic'),('DisplayVersion','[ProductVersion]'),('Publisher','[Manufacturer]'),
+        ('DisplayIcon','[INSTALLDIR]insonic-launcher.exe'),('InstallLocation','[INSTALLDIR]'),
+        ('UninstallString','"[System64Folder]msiexec.exe" /x [ProductCode] /qf'),
+        ('QuietUninstallString','"[System64Folder]msiexec.exe" /x [ProductCode] /qn'),
+        ('ModifyPath','"[System64Folder]msiexec.exe" /i [ProductCode] /qf'),
+    ]:add('Registry','InstalledApps'+name,1,arp,name,value,'InstallRegistration')
     for sid,directory,name,component,args in [('GuiStart','InsonicMenu','insonic','GuiMenu','--desktop'),('CliStart','InsonicMenu','insonic CLI','CliMenu','--cli'),('GuiDesktop','DesktopFolder','insonic','GuiDesktop','--desktop')]:add('Shortcut',sid,directory,'S'+digest((sid+'/'+name).encode())[:7]+'|'+name,component,'[INSTALLDIR]insonic-launcher.exe',args,'Open '+name,None,'InsonicIcon',0,1,'INSTALLDIR')
     add('RemoveFile','RemoveMenu','GuiMenu',None,'InsonicMenu',2);add('RemoveFile','RemoveMenuCli','CliMenu',None,'InsonicMenu',2)
     add('Upgrade',upgrade,None,version,None,1,None,'OLDPRODUCTS');add('Upgrade',upgrade,version,None,None,2,None,'NEWPRODUCTS')
@@ -176,6 +187,12 @@ def installer_model(inv,inv_sha,license_text,upgrade=UPGRADE_CODE,version=None):
     for action,path,component in [('CheckGuiMenu','[InsonicMenu]insonic.lnk','GuiMenu'),('CheckCliMenu','[InsonicMenu]insonic CLI.lnk','CliMenu'),('CheckGuiDesktop','[DesktopFolder]insonic.lnk','GuiDesktop')]:add('CustomAction',action,2,'Launcher','--check-shortcut "'+path+'" '+component)
     add('CustomAction','OpenDocumentation',82,ident('f','insonic-launcher.exe'),'--documentation --interactive')
     add('CustomAction','CleanupSetupSource',66,'Launcher','--cleanup-setup [ProductCode]')
+    add('CustomAction','ReadInstallerDetails',66,'Launcher','--start-installer-details "[MsiLogFileLocation]"')
+    add('CustomAction','ResetRemovalData',66,'Launcher','--reset-removal-data "[MsiLogFileLocation]"')
+    add('CustomAction','SelectRemovalData',66,'Launcher','--select-removal-data "[MsiLogFileLocation]" [ProductCode]')
+    add('CustomAction','ConfirmRemovalData',66,'Launcher','--confirm-removal-data "[MsiLogFileLocation]" [ProductCode] "[DeleteSetupSettings]"')
+    add('CustomAction','ApplyRemovalData',66,'Launcher','--apply-removal-data "[MsiLogFileLocation]" [ProductCode]')
+    add('CustomAction','RemovalDataOutcome',51,'UI_SUCCESS_BODY','Program removal completed. Any problems deleting the selected data were reported separately.')
     operation_actions={}
     for operation,success,progress,ready,commit in [('install','installed','Installing','Ready to install','Install'),('upgrade','updated','Updating','Ready to update','Update'),('change','changed','Changing','Ready to change','Apply changes'),('repair','repaired','Repairing','Ready to repair','Repair'),('remove','removed','Removing','Ready to remove','Remove')]:
         operation_actions[operation]=[]
@@ -189,13 +206,22 @@ def installer_model(inv,inv_sha,license_text,upgrade=UPGRADE_CODE,version=None):
     # Setup retains the validated old MSI so a failed replacement can reinstall it.
     for r in [('FindRelatedProducts',None,25),('AppSearch',None,50),('RestoreInstallDir','SAVED_INSTALLDIR AND NOT INSTALLDIR',60),('NormalizeStartMenu','NOT START_MENU',700),('NormalizeDesktopShortcut','NOT DESKTOP_SHORTCUT',701),('CostInitialize',None,800),('FileCost',None,900),('CostFinalize',None,1000),('MigrateFeatureStates',None,1100),('LaunchConditions',None,1200),('Preflight',None,1300),('CheckGuiMenu','START_MENU=1 AND '+desktop,1310),('CheckCliMenu','START_MENU=1 AND '+cli,1311),('CheckGuiDesktop','DESKTOP_SHORTCUT=1 AND '+desktop,1312),('InstallValidate',None,1400),('RemoveExistingProducts','OLDPRODUCTS',1450),('InstallInitialize',None,1500),('ProcessComponents',None,1600),('UnpublishFeatures',None,1800),('RemoveShortcuts',None,3200),('RemoveRegistryValues',None,3300),('RemoveFiles',None,3500),('InstallFiles',None,4000),('CreateShortcuts',None,4500),('WriteRegistryValues',None,5000),('RegisterUser',None,6000),('RegisterProduct',None,6100),('PublishFeatures',None,6300),('PublishProduct',None,6400),('InstallFinalize',None,6600),('CleanupSetupSource','REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE',6601)]:add('InstallExecuteSequence',*r)
     for r in [('FindRelatedProducts',None,25),('AppSearch',None,50),('RestoreInstallDir','SAVED_INSTALLDIR AND NOT INSTALLDIR',60),('CostInitialize',None,800),('FileCost',None,900),('CostFinalize',None,1000),('MigrateFeatureStates',None,1100),('ApplySavedDesktop','(Installed OR OLDPRODUCTS) AND '+desktop,1110),('ClearSavedDesktop','(Installed OR OLDPRODUCTS) AND NOT '+desktop,1111),('ApplySavedCLI','(Installed OR OLDPRODUCTS) AND '+cli,1112),('ClearSavedCLI','(Installed OR OLDPRODUCTS) AND NOT '+cli,1113),('Welcome','NOT Installed',1200),('Maintenance','Installed',1201),('Progress',None,1290),('ExecuteAction',None,1300),('Finish',None,-1),('Cancelled',None,-2),('FatalError',None,-3)]:add('InstallUISequence',*r)
+    for action,condition,sequence_number in [
+        ('ResetRemovalData','Installed AND UILevel=5 AND MsiLogFileLocation',1190),
+        ('RemovalChoices','Installed AND REMOVE="ALL" AND NOT RemovalChoiceDone',1202),
+        ('ReadInstallerDetails','UILevel=5 AND MsiLogFileLocation',1295),
+        ('ApplyRemovalData','Installed AND REMOVE="ALL" AND RemoveSelectedData=1 AND NOT UPGRADINGPRODUCTCODE AND UILevel=5',1310),
+        ('RemovalDataOutcome','Installed AND REMOVE="ALL" AND RemoveSelectedData=1 AND NOT UPGRADINGPRODUCTCODE AND UILevel=5',1311),
+    ]:add('InstallUISequence',action,condition,sequence_number)
+    for row in tables['InstallUISequence']:
+        if row[0]=='Maintenance':row[1]='Installed AND NOT (REMOVE="ALL")'
     sequence=1120
     for operation,condition in [('install','NOT Installed AND NOT OLDPRODUCTS'),('upgrade','NOT Installed AND OLDPRODUCTS'),('change','Installed AND NOT REINSTALL AND NOT (REMOVE="ALL")'),('repair','Installed AND REINSTALL AND NOT (REMOVE="ALL")'),('remove','REMOVE="ALL"')]:
         for action in operation_actions[operation]:add('InstallUISequence',action,condition,sequence);sequence+=1
     for action,description in [('InstallFiles','Installing program files'),('RemoveFiles','Removing owned program files'),('CreateShortcuts','Creating elected shortcuts'),('WriteRegistryValues','Saving installation choices'),('RemoveExistingProducts','Updating the previous installation'),('InstallFinalize','Completing the transaction'),('Rollback','Rolling back changes'),('RollbackCleanup','Finishing cleanup'),('GenerateScript','Preparing installation')]:add('ActionText',action,description,'[1]' if action in ('Rollback','RollbackCleanup','GenerateScript') else None)
     add('TextStyle','Normal','Segoe UI',10,0,0);add('TextStyle','Heading','Segoe UI',14,0,1)
     add('Error',1722,'Setup could not continue. Close insonic clients, finish/cancel jobs, then wait for the idle runtime to exit. Choose an empty writable directory for a fresh installation. If a shortcut already exists, deselect its Start menu or Desktop integration, or move that shortcut yourself. Your library/settings were not removed. Action: [2].')
-    for prop in ['CLIENT_DESKTOP','CLIENT_CLI','START_MENU','DESKTOP_SHORTCUT','LAUNCH','LICENSE_ACCEPTED','OPEN_DOCUMENTATION']:add('CheckBox',prop,'1')
+    for prop in ['CLIENT_DESKTOP','CLIENT_CLI','START_MENU','DESKTOP_SHORTCUT','LAUNCH','LICENSE_ACCEPTED','OPEN_DOCUMENTATION','DeleteSetupSettings']:add('CheckBox',prop,'1')
     def control(d,n,t,x,y,w,h,text=None,prop=None,attr=3,nxt=None):add('Control',d,n,t,x,y,w,h,attr,prop,text,nxt,None)
     def event(d,n,e,arg,condition='1',order=1):add('ControlEvent',d,n,e,arg,condition,order)
     def page(d,title,body,back=None,next_page=None,terminal=False):
@@ -207,7 +233,7 @@ def installer_model(inv,inv_sha,license_text,upgrade=UPGRADE_CODE,version=None):
         if next_page:event(d,'Next','NewDialog',next_page,order=10)
     page('Welcome','Install insonic','Install for this Windows account. No download or restart is performed.',next_page='License')
     page('License','Apache License 2.0','Read the project license. Acceptance is initially unchecked.',back='Welcome',next_page='Choices')
-    rtf='{\\rtf1\\ansi '+license_text.replace('\\','\\\\').replace('{','\\{').replace('}','\\}').replace('\n','\\par ')+'}'
+    rtf=r'{\rtf1\ansi{\fonttbl{\f0\fnil Segoe UI;}}\f0\fs18\b0 '+license_text.replace('\\','\\\\').replace('{','\\{').replace('}','\\}').replace('\n','\\par ')+'}'
     control('License','LicenseText','ScrollableText',18,96,384,108,rtf);control('License','Accept','CheckBox',18,217,384,20,'I accept the Apache License 2.0','LICENSE_ACCEPTED',nxt='Next')
     add('ControlCondition','License','Next','Disable','NOT LICENSE_ACCEPTED');add('ControlCondition','License','Next','Enable','LICENSE_ACCEPTED=1')
     page('Choices','Select clients and shortcuts','Desktop retains the shared CLI/runtime. CLI-only omits the GUI and WebView2 requirement.',back='License',next_page='Location')
@@ -233,14 +259,44 @@ def installer_model(inv,inv_sha,license_text,upgrade=UPGRADE_CODE,version=None):
         order=len(operation_actions[operation])+1
         if operation=='repair':
             event('Maintenance',name,'[REINSTALL]','ALL',order=order);event('Maintenance',name,'[REINSTALLMODE]','omus',order=order+1)
+            event('Maintenance',name,'EndDialog','Return',order=order+2)
         else:
-            event('Maintenance',name,'[REMOVE]','ALL',order=order);event('Maintenance',name,'Remove','ALL',order=order+1)
-        event('Maintenance',name,'EndDialog','Return',order=order+2)
+            event('Maintenance',name,'NewDialog','RemovalChoices',order=order)
+    page('RemovalChoices','Choose what to keep','Keeping your recordings, catalogs, metadata and settings lets you reopen your libraries after reinstalling.')
+    control('RemovalChoices','Choose','PushButton',18,132,200,24,'Delete selected user data...',nxt='Next')
+    event('RemovalChoices','Choose','NewDialog','RemovalData','MsiLogFileLocation')
+    add('ControlCondition','RemovalChoices','Choose','Disable','NOT MsiLogFileLocation')
+    page('RemovalData','Select local data to delete','Select a library to review its exact managed folder. Originals outside those folders, other libraries and shared or remote storage are kept.',back='RemovalChoices',next_page='RemovalConfirm')
+    control('RemovalData','Session','Text',18,94,384,14,'Removal session [MsiLogFileLocation]',attr=0)
+    control('RemovalData','Libraries','PushButton',18,105,180,25,'Choose local libraries...',nxt='Next')
+    event('RemovalData','Libraries','DoAction','SelectRemovalData')
+    control('RemovalData','Settings','CheckBox',18,147,384,22,'Delete my local desktop preferences and setup draft','DeleteSetupSettings',nxt='Next')
+    control('RemovalData','Paths','Text',18,174,384,49,r'Settings locations: [AppDataFolder]insonic-desktop.exe and [AppDataFolder]insonic\setup-draft.json')
+    page('RemovalConfirm','Remove insonic and delete selected data?','The program will be removed first. Your confirmed library selections and selected settings will be permanently deleted only after successful removal.',back='RemovalData')
+    control('RemovalConfirm','Session','Text',18,94,384,14,'Removal session [MsiLogFileLocation]',attr=0)
+    event('RemovalChoices','Next','DoAction','ResetRemovalData','MsiLogFileLocation',1)
+    event('RemovalConfirm','Next','DoAction','ConfirmRemovalData',order=1)
+    event('RemovalConfirm','Next','[RemoveSelectedData]','1',order=2)
+    for dialog in ('RemovalChoices','RemovalConfirm'):
+        event(dialog,'Next','[RemovalChoiceDone]','1',order=3)
+        event(dialog,'Next','[REMOVE]','ALL',order=4)
+        event(dialog,'Next','Remove','ALL',order=5)
+        event(dialog,'Next','EndDialog','Return',order=6)
     add('Dialog','Progress',50,50,420,290,1,'insonic Setup','Cancel','Cancel','Cancel')
     control('Progress','Title','Text',18,16,384,30,'{&Heading}[UI_PROGRESS_TITLE]')
-    control('Progress','Action','Text',18,76,384,35,'Preparing the selected operation...')
-    control('Progress','Bar','ProgressBar',18,130,384,18,'Progress')
-    control('Progress','Notice','Text',18,165,384,48,'Progress follows Windows Installer. Cancellation can require rollback before setup closes.')
+    control('Progress','Action','Text',18,57,384,35,'Preparing the selected operation...')
+    control('Progress','Bar','ProgressBar',18,96,384,18,'Progress')
+    control('Progress','Notice','Text',18,128,384,48,'Progress follows Windows Installer. Cancellation can require rollback before setup closes.')
+    control('Progress','Session','Text',18,122,384,12,'Details session [MsiLogFileLocation]',attr=0)
+    control('Progress','Details','ScrollableText',18,128,384,110,r'{\rtf1\ansi Waiting for Windows Installer actions...}',attr=2,nxt='HideDetails')
+    control('Progress','ShowDetails','PushButton',18,250,115,23,'Show details',nxt='Cancel')
+    control('Progress','HideDetails','PushButton',18,250,115,23,'Hide details',attr=2,nxt='Details')
+    event('Progress','ShowDetails','[DetailsExpanded]','1')
+    event('Progress','HideDetails','[DetailsExpanded]','{}')
+    for name,condition in [('Details','DetailsExpanded=1'),('HideDetails','DetailsExpanded=1'),
+                           ('ShowDetails','MsiLogFileLocation AND NOT DetailsExpanded'),('Notice','NOT DetailsExpanded')]:
+        add('ControlCondition','Progress',name,'Show',condition)
+        add('ControlCondition','Progress',name,'Hide','NOT ('+condition+')')
     control('Progress','Cancel','PushButton',335,250,65,23,'Cancel',nxt='Cancel');event('Progress','Cancel','SpawnDialog','CancelConfirm')
     add('EventMapping','Progress','Bar','SetProgress','Progress');add('EventMapping','Progress','Action','ActionText','Text')
     page('CancelConfirm','Cancel this operation?','Setup will stop and roll back in-progress changes where supported. Wait for the final result.')
@@ -255,11 +311,17 @@ def installer_model(inv,inv_sha,license_text,upgrade=UPGRADE_CODE,version=None):
     event('Finish','Next','DoAction','LaunchCLI','LAUNCH=1 AND NOT '+desktop+' AND '+cli+' AND '+fresh,2)
     event('Finish','Next','DoAction','OpenDocumentation','OPEN_DOCUMENTATION=1 AND '+fresh,3)
     event('Finish','Next','EndDialog','Return',order=4)
-    for d,title,body in [('Cancelled','Setup cancelled','Setup stopped. Any in-progress transaction has finished rollback. Existing libraries and settings remain.'),('FatalError','Setup could not finish','Read the correction message/log. Close clients and install missing prerequisites, then retry.')]:page(d,title,body,terminal=True);event(d,'Next','EndDialog','Return')
+    for d,title,body in [('Cancelled','Setup cancelled','Setup stopped. Any in-progress transaction has finished rollback. Existing libraries and settings remain.'),('FatalError','Setup could not finish','Read the correction message/log. Close clients and install missing prerequisites, then retry.')]:
+        page(d,title,body,terminal=True)
+        event(d,'Next','DoAction','ResetRemovalData','Installed AND MsiLogFileLocation',1)
+        event(d,'Next','EndDialog','Return',order=2)
     for r in tables['ControlEvent']:
         if r[:2]==['CancelConfirm','Cancel']:r[3]='Return'
     for r in tables['Control']:
         if r[:2]==['Ready','Next']:r[9]='[UI_COMMIT]'
+        if r[:2]==['RemovalChoices','Next']:r[3]=156;r[5]=170;r[9]='Keep my libraries and user data'
+        if r[:2]==['RemovalConfirm','Next']:r[3]=156;r[5]=170;r[9]='Remove and delete selected data'
+        if r[:2]==['RemovalConfirm','Back']:r[3]=18
         if r[:2]==['Browse','Next']:r[9]='OK'
         if r[:2]==['CancelConfirm','Next']:r[9]='Yes, cancel'
         if r[:2]==['CancelConfirm','Cancel']:r[9]='Continue setup'
@@ -271,6 +333,7 @@ def installer_model(inv,inv_sha,license_text,upgrade=UPGRADE_CODE,version=None):
         for i,r in enumerate(cycle):r[10]=cycle[(i+1)%len(cycle)][1]
         dialog[7]=inputs[0][1] if inputs else buttons[0][1]
         if dialog[0] in ('Finish','Location'):dialog[7]='Next'
+        if dialog[0]=='Progress':dialog[7]='Cancel'
     model={'kind':'windows-installer-model','version':version,'product_code':product_code(version,upgrade),'upgrade_code':upgrade,'scope':'per-user','payload':payload,'tables':tables,'license_sha256':digest(license_text.encode())}
     validate_model(model);return model
 

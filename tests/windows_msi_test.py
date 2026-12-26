@@ -107,6 +107,31 @@ class InstallerModelTests(unittest.TestCase):
         self.assertEqual(mode,'omus')
         self.assertNotIn('v',mode)
 
+    def test_data_removal_is_attended_opt_in_after_execute_action(self):
+        tables=self.model['tables']
+        ui={row[0]:row for row in tables['InstallUISequence']}
+        apply=ui['ApplyRemovalData']
+        self.assertGreater(apply[2],ui['ExecuteAction'][2])
+        self.assertIn('RemoveSelectedData=1',apply[1])
+        self.assertIn('NOT UPGRADINGPRODUCTCODE',apply[1])
+        self.assertIn('UILevel=5',apply[1])
+        self.assertNotIn('ApplyRemovalData',{row[0] for row in tables['InstallExecuteSequence']})
+        elections=[row for row in tables['ControlEvent'] if row[2]=='[RemoveSelectedData]']
+        self.assertEqual([row[:2] for row in elections],[['RemovalConfirm','Next']])
+        entry=next(row for row in tables['Registry'] if row[0]=='InstalledAppsUninstallString')
+        self.assertEqual(entry[4],'"[System64Folder]msiexec.exe" /x [ProductCode] /qf')
+        self.assertEqual(next(row[9] for row in tables['Control'] if row[:2]==['RemovalChoices','Next']),
+                         'Keep my libraries and user data')
+
+    def test_details_is_initially_hidden_and_license_has_a_local_body_size(self):
+        tables=self.model['tables']
+        controls={(row[0],row[1]):row for row in tables['Control']}
+        self.assertEqual(controls['Progress','Details'][2],'ScrollableText')
+        self.assertFalse(controls['Progress','Details'][7]&1)
+        self.assertIn(r'\f0\fs18\b0 ',controls['License','LicenseText'][9])
+        self.assertEqual(dict(tables['Property'])['DefaultUIFont'],'Normal')
+        self.assertNotIn('LICENSE_ACCEPTED',dict(tables['Property']))
+
     def test_documentation_completion_election_is_independent_and_fresh_only(self):
         tables=self.model['tables'];props=dict(tables['Property'])
         self.assertEqual(props['LAUNCH'],'1');self.assertNotIn('OPEN_DOCUMENTATION',props)
