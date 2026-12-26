@@ -27,13 +27,16 @@ export function desktopDensityGeometry() {
       const intrinsic = canvas.measureText(text).width + Math.max(0, text.length - 1) * spacing
         + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
         + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
-      const parent = node.parentElement;
+      // Recording actions have a focus-restoration span inside the table
+      // cell. Inline wrappers do not own the width available to the button.
+      let parent = node.parentElement;
+      while (parent && ['inline', 'contents'].includes(getComputedStyle(parent).display)) parent = parent.parentElement;
       if (!parent) throw new Error('Action container is unavailable.');
       const parentStyle = getComputedStyle(parent);
       const available = parent.clientWidth - parseFloat(parentStyle.paddingLeft) - parseFloat(parentStyle.paddingRight);
       const intended = Math.max(target, Math.min(intrinsic, available));
       if (box.width + 1 < target || box.height + 1 < target || box.width > intended + 2)
-        throw new Error('Action geometry: width=' + box.width + ', height=' + box.height + ', intended=' + intended);
+        throw new Error('Action geometry: ' + text + ', width=' + box.width + ', height=' + box.height + ', intended=' + intended);
       return {width: box.width, height: box.height};
     });
   const main = host.querySelector<HTMLElement>('.desktop-content');
@@ -41,6 +44,13 @@ export function desktopDensityGeometry() {
   const shell = main.closest('.desktop-shell');
   if (shell && main.getBoundingClientRect().bottom > shell.getBoundingClientRect().bottom + 1)
     throw new Error('Desktop content escaped the scrollable workspace.');
+  const header = host.querySelector<HTMLElement>('.app-header');
+  if (header && innerWidth >= 720 && innerHeight >= 600) {
+    if (header.scrollHeight > header.clientHeight + 1)
+      throw new Error('The desktop toolbar needs its own scrolling at the supported viewport.');
+    if (main.getBoundingClientRect().height * 3 < innerHeight * 2 - 3)
+      throw new Error('Desktop controls leave too little room for the active view.');
+  }
   if ([...main.querySelectorAll('[hidden]')].some(node => node.getClientRects().length))
     throw new Error('An inactive desktop pane is visible.');
   for (const node of [document.documentElement, host, main])
@@ -48,5 +58,6 @@ export function desktopDensityGeometry() {
   for (const node of host.querySelectorAll<HTMLElement>('.table-scroll'))
     if (node.getBoundingClientRect().right > main.getBoundingClientRect().right + 1)
       throw new Error('Table overflow escaped its own region.');
-  return {glyphs, actions, main_height: main.getBoundingClientRect().height, viewport_width: innerWidth, viewport_height: innerHeight};
+  return {glyphs, actions, main_height: main.getBoundingClientRect().height,
+    toolbar_height: header?.getBoundingClientRect().height ?? 0, viewport_width: innerWidth, viewport_height: innerHeight};
 }

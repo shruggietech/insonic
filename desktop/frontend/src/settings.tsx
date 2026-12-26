@@ -288,12 +288,12 @@ export function Settings({
         {settingsViews.map(([id, label]) => <Button key={id} variant={view === id ? 'primary' : 'ghost'}
           aria-current={view === id ? 'page' : undefined} onClick={() => onView(id)}>{label}</Button>)}
       </nav>
-      <Actions>
+      <div className="view-toolbar settings-scope">
         <span>{view === 'appearance' ? 'Desktop appearance · saved with this library' : 'Applies to the selected library'}</span>
         <Button variant="secondary" onClick={event => openHelp(settingsHelp[view], event.currentTarget)}>
           Help with {helpTopics[settingsHelp[view]]}
         </Button>
-      </Actions>
+      </div>
       {panel('appearance', <>
       <Card heading="Appearance">
         {settings?.sections.appearance.error && (

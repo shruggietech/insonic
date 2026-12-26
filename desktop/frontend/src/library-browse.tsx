@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useRef, useState } from 'react';
-import { Actions, Button, Card, Input, Select, Table } from './components';
+import { Actions, Button, Input, Select, Table } from './components';
 import { type Client, RuntimeError, StaleResponse } from './client';
 
 export type BrowseView = 'overview' | 'timeline' | 'recordings';
@@ -180,38 +180,50 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
   const nextGroup = group === 'year' ? 'month' : 'day';
   const maximum = Math.max(1, ...(result?.buckets.map(bucket => bucket.count) ?? []));
 
-  return <Card heading={libraryViews.find(v => v.value === view)?.label ?? 'Library'}>
-    <Actions>
-      <Button variant="secondary" onClick={refresh}>Refresh library</Button>
+  return <section className="work-panel" aria-labelledby="library-view-title">
+    <div className="view-toolbar">
+      <h2 id="library-view-title">{libraryViews.find(v => v.value === view)?.label ?? 'Library'}</h2>
       {view === 'recordings' && recordingOrigin && <Button variant="secondary" onClick={() => {
         returnControl.current = control ?? '';
         returnTo(recordingOrigin);
       }}>Back to {recordingOrigin}</Button>}
-    </Actions>
-    {loading && <p role="status">Reading the library…</p>}
-    {error && <p role="alert">{error}</p>}
+      <Button variant="ghost" onClick={refresh}>Refresh library</Button>
+    </div>
+    {loading && <p role="status" className="view-message">Reading the library…</p>}
+    {error && <p role="alert" className="view-message">{error}</p>}
     {view === 'overview' && result && (result.total === 0 ?
-      <><p>Your library is empty.</p><Button onClick={() => navigate('import')}>Import a recording</Button></> :
+      <><p className="view-message">Your library is empty.</p><Button onClick={() => navigate('import')}>Import a recording</Button></> :
       <>
-        <div className="library-browse-counts">
+        <div className="view-toolbar">
           <Button id="library-all" onClick={event => drill({}, event.currentTarget.id)}>All recordings ({result.total})</Button>
-          <Button id="library-dated" variant="secondary" onClick={event => drill({ date_status: 'dated' }, event.currentTarget.id)}>Dated ({result.dated})</Button>
-          <Button id="library-undated" variant="secondary" onClick={event => drill({ date_status: 'undated' }, event.currentTarget.id)}>Undated ({result.undated})</Button>
+          <Button variant="secondary" onClick={() => navigate('timeline')}>Browse timeline</Button>
         </div>
-        <p>Recording dates (UTC): {result.earliest && result.latest ? result.earliest + ' to ' + result.latest :
-          result.earliest ? 'From ' + result.earliest : result.latest ? 'Through ' + result.latest : 'No dated recordings'}.</p>
-        <Button variant="secondary" onClick={() => navigate('timeline')}>Browse timeline</Button>
-        <h3>Media types</h3>
-        <Actions>{Object.entries(result.by_media_type).map(([type, count]) =>
-          <Button key={type} id={'library-type-' + type} variant="secondary"
-            onClick={event => drill({ media_type: type }, event.currentTarget.id)}>{types[type] ?? type} ({count})</Button>)}</Actions>
-        <h3>Transcript availability</h3>
-        <Actions>{Object.entries(result.by_transcript).map(([state, count]) =>
-          <Button key={state} id={'library-transcript-' + state} variant="secondary"
-            onClick={event => drill({ transcript: state }, event.currentTarget.id)}>{transcripts[state] ?? state} ({count})</Button>)}</Actions>
+        <div className="overview-facets">
+          <section aria-labelledby="library-dates">
+            <h3 id="library-dates">Recording dates (UTC)</h3>
+            <p>{result.earliest && result.latest ? result.earliest + ' to ' + result.latest :
+              result.earliest ? 'From ' + result.earliest : result.latest ? 'Through ' + result.latest : 'No dated recordings'}</p>
+            <div className="library-browse-counts">
+              <Button id="library-dated" variant="secondary" onClick={event => drill({ date_status: 'dated' }, event.currentTarget.id)}>Dated ({result.dated})</Button>
+              <Button id="library-undated" variant="secondary" onClick={event => drill({ date_status: 'undated' }, event.currentTarget.id)}>Undated ({result.undated})</Button>
+            </div>
+          </section>
+          <section aria-labelledby="library-types">
+            <h3 id="library-types">Media types</h3>
+            <Actions>{Object.entries(result.by_media_type).map(([type, count]) =>
+              <Button key={type} id={'library-type-' + type} variant="secondary"
+                onClick={event => drill({ media_type: type }, event.currentTarget.id)}>{types[type] ?? type} ({count})</Button>)}</Actions>
+          </section>
+          <section aria-labelledby="library-transcripts">
+            <h3 id="library-transcripts">Transcript availability</h3>
+            <Actions>{Object.entries(result.by_transcript).map(([state, count]) =>
+              <Button key={state} id={'library-transcript-' + state} variant="secondary"
+                onClick={event => drill({ transcript: state }, event.currentTarget.id)}>{transcripts[state] ?? state} ({count})</Button>)}</Actions>
+          </section>
+        </div>
       </>)}
     {view === 'timeline' && <>
-      <Actions>
+      <div className="view-toolbar">
         <Select label="Timeline scale" value={group} onChange={value => setGroup(value as Group)}
           options={[{ value: 'year', label: 'Years' }, { value: 'month', label: 'Months' }, { value: 'day', label: 'Days' }]} />
         <Input label="Timeline date" type="date" value={anchor || now} onChange={value => {
@@ -219,17 +231,10 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
         }} />
         <Button variant="secondary" onClick={() => shift(-1)}>Earlier</Button>
         <Button variant="secondary" onClick={() => shift(1)}>Later</Button>
-      </Actions>
+      </div>
       <p>{range.from} to {range.through} (UTC). An approximate date can fall into more than one period.</p>
       {result && <>
-        <Actions>
-          <Input label="From date" type="date" value={customFrom} onChange={setCustomFrom} />
-          <Input label="Through date" type="date" value={customThrough} onChange={setCustomThrough} />
-          <Button id="library-custom-range" variant="secondary" disabled={!validDay(customFrom) || !validDay(customThrough) || customFrom > customThrough}
-            onClick={event => drill({ from: customFrom, through: customThrough }, event.currentTarget.id)}>Browse date range</Button>
-        </Actions>
-        <Button id="timeline-undated" variant="secondary"
-          onClick={event => drill({ date_status: 'undated' }, event.currentTarget.id)}>Undated ({result.undated})</Button>
+        {!result.buckets.length && <p className="view-message">No dated recordings in this range.</p>}
         <ul className="library-browse-chart" aria-label="Recording counts by period">
           {result.buckets.map(bucket => <li key={bucket.from}>
             <Button id={'timeline-period-' + bucket.from} variant="secondary"
@@ -237,6 +242,14 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
             <meter aria-hidden="true" aria-label="Recordings" min={0} max={maximum} value={bucket.count} />
           </li>)}
         </ul>
+        <div className="view-toolbar">
+          <Input label="From date" type="date" value={customFrom} onChange={setCustomFrom} />
+          <Input label="Through date" type="date" value={customThrough} onChange={setCustomThrough} />
+          <Button id="library-custom-range" variant="secondary" disabled={!validDay(customFrom) || !validDay(customThrough) || customFrom > customThrough}
+            onClick={event => drill({ from: customFrom, through: customThrough }, event.currentTarget.id)}>Browse date range</Button>
+          <Button id="timeline-undated" variant="secondary"
+            onClick={event => drill({ date_status: 'undated' }, event.currentTarget.id)}>Undated ({result.undated})</Button>
+        </div>
         <details open={showTimelineTable}>
           <summary onClick={event => {
             event.preventDefault();
@@ -256,12 +269,14 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
       </>}
     </>}
     {view === 'recordings' && <>
-      <p>Filter: {[scope.media_type && types[scope.media_type], scope.transcript && transcripts[scope.transcript],
-        scope.date_status, scope.from && scope.through && scope.from + ' to ' + scope.through].filter(Boolean).join(', ') || 'All recordings'}</p>
-      {Object.keys(scope).length > 0 && <Button variant="secondary" onClick={() => navigate('recordings')}>Clear filters</Button>}
+      <div className="view-toolbar">
+        <p>Filter: {[scope.media_type && types[scope.media_type], scope.transcript && transcripts[scope.transcript],
+          scope.date_status, scope.from && scope.through && scope.from + ' to ' + scope.through].filter(Boolean).join(', ') || 'All recordings'}</p>
+        {Object.keys(scope).length > 0 && <Button variant="secondary" onClick={() => navigate('recordings')}>Clear filters</Button>}
+      </div>
       {result && <>
         <p>{result.items.length} of {result.total} matching recordings loaded.</p>
-        {result.items.length === 0 ? <p>No recordings match. Change the filter or import a recording.</p> :
+        {result.items.length === 0 ? <p className="view-message">No recordings match. Change the filter or import a recording.</p> :
           <Table caption="Library recordings" heads={['Title', 'Type', 'Recording date', 'Transcript', 'Actions']}>
             {result.items.map(item => <tr key={item.id}>
               <td>{item.title}</td><td>{types[item.media_type] ?? item.media_type}</td>
@@ -272,5 +287,5 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
         {result.next_id && <Button variant="secondary" disabled={loading} onClick={() => void more()}>Load more recordings</Button>}
       </>}
     </>}
-  </Card>;
+  </section>;
 }

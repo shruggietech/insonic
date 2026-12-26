@@ -21,6 +21,13 @@ All notable changes to this project will be documented here. The format follows 
   sections. Use task-based Settings, recover from a save conflict, and open
   installed help for the current task.
 
+### Changed
+
+- Give the desktop a smaller workspace toolbar, consistent view navigation,
+  and clearer action and status placement. Put recording playback ahead of
+  technical details, and keep selected job and connection evidence near
+  their results where window space allows.
+
 ### Fixed
 
 - Keep Jobs filters consistent across pages. Open the originating job from

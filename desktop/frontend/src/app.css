@@ -14,6 +14,8 @@
   src: url('/assets/fonts/GeistMono-Regular.woff2') format('woff2');
   font-weight: 400;
 }
+:root { color-scheme: dark; }
+.bb-light { color-scheme: light; }
 body {
   margin: 0;
   background: var(--bb-surface-background);
@@ -87,20 +89,15 @@ nav,
 .desktop-view-rail {
   display: grid;
   align-content: start;
-  align-self: start;
+  align-self: stretch;
   justify-items: stretch;
   max-block-size: 100%;
   overflow: auto;
   padding: var(--in-space-3);
-  border-inline-end: 1px solid var(--bb-border-subtle);
+  border-inline-end: var(--bb-border-default) solid var(--desktop-divider);
 }
 .desktop-toolbar .compact-navigation {
   display: none;
-}
-.recent-libraries {
-  display: grid;
-  gap: var(--in-space-2);
-  padding-inline-start: var(--in-space-3);
 }
 .recent-libraries li > span {
   display: block;
@@ -272,11 +269,7 @@ html[data-reduced-motion='true'] *::after {
   stroke: currentColor;
   stroke-width: 3;
 }
-.relationship-evidence {
-  margin-block-start: 1rem;
-  border-block-start: 1px solid currentColor;
-  overflow-wrap: anywhere;
-}
+.relationship-evidence { overflow-wrap: anywhere; }
 .evidence-graph:focus-visible,
 .evidence-graph [role='button']:focus-visible {
  outline: var(--bb-focus-width) solid var(--bb-focus-ring);
@@ -294,14 +287,18 @@ html[data-reduced-motion='true'] *::after {
    native glyphs use a proportional token-sized visual. No kit bytes change. */
 [data-bb-host="wails"] {
   font-size: var(--in-body-md);
+  --desktop-divider: color-mix(in srgb, var(--bb-text-muted) 30%, transparent);
+  --desktop-control-border: color-mix(in srgb, var(--bb-text-muted) 70%, var(--bb-surface-background));
+  --desktop-selection-surface: color-mix(in srgb, var(--bb-action-primary) 12%, var(--bb-surface-card));
 }
 [data-bb-host="wails"] .app-header {
-  gap: var(--in-space-1);
-  padding: var(--in-space-2);
+  gap: var(--in-space-2);
+  padding: var(--in-space-2) var(--in-space-4);
+  border-block-end: var(--bb-border-default) solid var(--desktop-divider);
 }
 [data-bb-host="wails"] .desktop-content {
   gap: var(--in-space-3);
-  padding: var(--in-space-3);
+  padding: var(--in-space-4) var(--in-space-5);
 }
 [data-bb-host="wails"] :is(section, form, fieldset, .bb-card, .bb-field) {
   min-inline-size: 0;
@@ -309,6 +306,20 @@ html[data-reduced-motion='true'] *::after {
 }
 [data-bb-host="wails"] :is(h1, h2, h3, p) {
   margin-block: var(--in-space-1);
+}
+[data-bb-host="wails"] :is(h1, h2, h3, h4) {
+  overflow-wrap: anywhere;
+  line-height: var(--in-leading-display);
+}
+[data-bb-host="wails"] h1 {
+  font-size: var(--in-display-sm);
+  letter-spacing: var(--in-tracking-display);
+}
+[data-bb-host="wails"] h2 {
+  font-size: var(--in-display-xs);
+}
+[data-bb-host="wails"] h3 {
+  font-size: var(--in-body-lg);
 }
 [data-bb-host="wails"] :is(.app-header, nav, .actions) {
   min-inline-size: 0;
@@ -323,6 +334,10 @@ html[data-reduced-motion='true'] *::after {
   overflow-wrap: anywhere;
   padding: var(--in-space-1) var(--in-space-2);
 }
+[data-bb-host="wails"] .bb-button--ghost { border-color: transparent; }
+[data-bb-host="wails"] .bb-button--secondary { border-color: var(--desktop-control-border); }
+[data-bb-host="wails"] .bb-button--primary { border-color: var(--bb-action-primary); }
+[data-bb-host="wails"] .bb-card { border-radius: var(--in-radius-xl); }
 [data-bb-host="wails"] .bb-field__control {
   padding: var(--in-space-2);
 }
@@ -356,15 +371,37 @@ html[data-reduced-motion='true'] *::after {
 [data-bb-host="wails"] .table-scroll {
   min-inline-size: 0;
   max-inline-size: 100%;
+  border: var(--bb-border-default) solid var(--desktop-divider);
+  border-radius: var(--in-radius-md);
+}
+.table-scroll:focus-visible {
+  outline: var(--bb-focus-width) solid var(--bb-focus-ring);
+  outline-offset: var(--bb-focus-offset);
 }
 [data-bb-host="wails"] :is(th, td) {
-  padding: var(--in-space-1) var(--in-space-2);
+  border-color: var(--desktop-divider);
+  padding: var(--in-space-2) var(--in-space-3);
 }
+[data-bb-host="wails"] :is(caption, thead) {
+  color: var(--bb-text-muted);
+  background: var(--bb-surface-card);
+}
+[data-bb-host="wails"] caption {
+  font-family: var(--bb-typography-body-family);
+  font-weight: var(--in-weight-medium);
+}
+[data-bb-host="wails"] tr:last-child td {
+  border-block-end: 0;
+}
+[data-bb-host="wails"] tr[data-selected="true"] {
+  background: var(--desktop-selection-surface);
+}
+.job-stage { min-inline-size: 8ch; }
 
-/* Bound fixed chrome so enlarged navigation remains scrollable and the main
-   region keeps usable height. AppFrame continues to own root scrolling. */
+/* AppFrame owns the viewport. The utility strip keeps the workspace and
+   navigation reachable while the main surface scrolls independently. */
 [data-bb-host="wails"] .app-header {
-  max-block-size: 50dvh;
+  max-block-size: 32dvh;
   min-block-size: 0;
   overflow: auto;
   box-sizing: border-box;
@@ -376,14 +413,233 @@ html[data-reduced-motion='true'] *::after {
 [data-bb-host="wails"] .library-browse-counts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--bb-space-2, 0.5rem);
-  margin-block: 0.75rem;
+  gap: var(--in-space-2);
+}
+[data-bb-host="wails"] .library-browse-nav {
+  padding-block-end: var(--in-space-2);
+  border-block-end: var(--bb-border-default) solid var(--desktop-divider);
+}
+[data-bb-host="wails"] :is(.desktop-view-rail, .library-browse-nav) .bb-button {
+  background: transparent;
+  color: var(--bb-text-primary);
+  border-color: transparent;
+}
+[data-bb-host="wails"] :is(.desktop-view-rail, .library-browse-nav) .bb-button:is(:hover, [aria-current]) {
+  background: var(--desktop-selection-surface);
+}
+[data-bb-host="wails"] :is(.desktop-view-rail, .library-browse-nav) .bb-button[aria-current] {
+  box-shadow: inset 0 calc(-1 * var(--bb-state-selected-border-width)) var(--bb-focus-ring);
+  font-weight: var(--in-weight-medium);
+}
+.desktop-view-rail {
+  min-inline-size: var(--in-space-10);
+  background: var(--bb-surface-card);
+}
+.desktop-toolbar .active-library {
+  flex: 1 1 var(--in-space-10);
+  flex-wrap: nowrap;
+}
+.desktop-toolbar > strong {
+  padding-inline-end: var(--in-space-3);
+  border-inline-end: var(--bb-border-default) solid var(--desktop-divider);
+}
+.desktop-toolbar .active-library span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.desktop-toolbar .active-library button {
+  flex-shrink: 0;
+}
+.desktop-toolbar :is(.view-history, .help-action) {
+  flex-wrap: nowrap;
+}
+[data-workspace-content] {
+  display: grid;
+  gap: var(--in-space-3);
+  min-inline-size: 0;
+}
+.view-heading,
+.view-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--in-space-2) var(--in-space-4);
+  min-inline-size: 0;
+}
+.view-heading :is(h1, h2),
+.view-toolbar :is(h2, h3) {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+.view-toolbar:has(.bb-field) {
+  align-items: flex-end;
+}
+.view-toolbar .bb-field {
+  flex: 1 1 auto;
+}
+.view-message,
+.view-status:not(:empty) {
+  border-inline-start: var(--bb-border-strong) solid var(--bb-cue-information);
+  padding: var(--in-space-2) var(--in-space-3);
+  background: var(--bb-surface-card);
+}
+.view-message[role="alert"],
+.error {
+  border-inline-start-color: var(--bb-cue-error);
+}
+.view-status:empty {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+}
+.work-panel {
+  display: grid;
+  gap: var(--in-space-3);
+  align-content: start;
+  min-inline-size: 0;
+}
+.work-grid,
+.overview-facets,
+.chooser-layout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(2 * var(--in-space-10))), 1fr));
+  align-items: start;
+  gap: var(--in-space-4);
+}
+.work-grid > *,
+.overview-facets > *,
+.chooser-layout > * {
+  min-inline-size: 0;
+}
+.overview-facets {
+  align-items: stretch;
+}
+.work-detail,
+.overview-facets > section {
+  align-content: start;
+  padding: var(--in-space-4);
+  background: var(--bb-surface-card);
+  border: var(--bb-border-default) solid var(--desktop-divider);
+  border-radius: var(--in-radius-xl);
+}
+.work-detail blockquote {
+  margin-inline: 0;
+  padding-inline-start: var(--in-space-3);
+  border-inline-start: var(--bb-border-strong) solid var(--bb-cue-information);
+}
+.work-grid:has(.evidence-workspace:not([hidden])) {
+  grid-template-columns: 1fr;
+}
+@media (min-width: 70rem) {
+  .work-grid:has(.work-detail):not(:has(.evidence-workspace:not([hidden]))) {
+    grid-template-columns: minmax(0, 3fr) minmax(calc(2 * var(--in-space-10)), 2fr);
+  }
+}
+.settings-scope span {
+  flex: 1 1 auto;
+  color: var(--bb-text-muted);
+}
+.answer-claim {
+  min-inline-size: 0;
+  border-block-end: var(--bb-border-default) solid var(--desktop-divider);
+  padding-block: var(--in-space-2);
+}
+.answer-claim:last-of-type {
+  border-block-end: 0;
+}
+.answer-claim blockquote {
+  margin-inline: 0;
+  padding: var(--in-space-3);
+  background: var(--bb-surface-background);
+  border-inline-start: var(--bb-border-strong) solid var(--bb-cue-information);
+}
+.library-chooser {
+  inline-size: min(100%, var(--bb-layout-content-max));
+  margin-inline: auto;
+}
+.recent-libraries {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.recent-libraries li {
+  display: grid;
+  justify-items: start;
+  padding-block: var(--in-space-2);
+  border-block-end: var(--bb-border-default) solid var(--desktop-divider);
+}
+.recent-libraries li:last-child {
+  border-block-end: 0;
+}
+.recent-libraries li > span {
+  color: var(--bb-text-muted);
+  font-size: var(--in-body-sm);
+}
+@media (max-width: 55rem) {
+  [data-bb-host="wails"] .desktop-content {
+    padding: var(--in-space-3);
+  }
+  .desktop-toolbar:has(.active-library) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .desktop-toolbar .active-library {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .desktop-toolbar .help-action {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .desktop-toolbar:has(.active-library) .help-action .bb-button--ghost {
+    display: none;
+  }
+  .desktop-toolbar .active-library .bb-button {
+    font-size: var(--in-body-sm);
+  }
+  .desktop-toolbar .compact-navigation {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .desktop-toolbar .view-history {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+  }
+  [data-bb-host="wails"] .compact-navigation .bb-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .compact-navigation .bb-field label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+  }
+  .work-grid, .chooser-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 36rem) {
+  .desktop-toolbar:has(.active-library) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .desktop-toolbar:has(.active-library) > div {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: stretch;
+  }
 }
 
 .library-browse-chart {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
-  gap: var(--bb-space-2, 0.5rem);
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--in-space-10), 100%), 1fr));
+  gap: var(--in-space-2);
   padding: 0;
   list-style: none;
 }
@@ -393,11 +649,27 @@ html[data-reduced-motion='true'] *::after {
   justify-items: start;
   align-content: start;
   min-inline-size: 0;
+  gap: var(--in-space-1);
+  padding: var(--in-space-2);
+  background: var(--bb-surface-card);
+  border: var(--bb-border-default) solid var(--desktop-divider);
+  border-radius: var(--in-radius-md);
 }
 
 .library-browse-chart meter {
   inline-size: 100%;
   accent-color: var(--bb-focus-ring);
+}
+
+@media (forced-colors: active) {
+  [data-bb-host="wails"] :is(.desktop-view-rail, .library-browse-nav) .bb-button[aria-current],
+  [data-bb-host="wails"] .bb-button[aria-pressed="true"] {
+    border-color: Highlight;
+  }
+  .evidence-graph .relationship-link[aria-pressed="true"] line:first-of-type,
+  .evidence-graph [data-neighborhood-root] circle {
+    stroke: Highlight;
+  }
 }
 
 [data-bb-host="wails"] section[aria-label="Library controls"] :is(td, h2) {
