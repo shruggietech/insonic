@@ -162,6 +162,7 @@ class NativeUI:
         self.u.GetWindowRect.argtypes=[W.HWND,C.POINTER(W.RECT)]
         self.u.GetWindowLongW.argtypes=[W.HWND,C.c_int];self.u.GetWindowLongW.restype=W.LONG
         self.u.GetDlgItem.argtypes=[W.HWND,C.c_int];self.u.GetDlgItem.restype=W.HWND
+        self.u.SetForegroundWindow.argtypes=[W.HWND]
         self.dll.MsiSetInternalUI.argtypes=[W.UINT,C.POINTER(W.HWND)];self.dll.MsiSetInternalUI.restype=W.UINT
         self.dll.MsiInstallProductW.argtypes=[W.LPCWSTR,W.LPCWSTR];self.dll.MsiInstallProductW.restype=W.UINT
         self.dll.MsiQueryProductStateW.argtypes=[W.LPCWSTR];self.dll.MsiQueryProductStateW.restype=C.c_int
@@ -254,11 +255,13 @@ class NativeUI:
 
     def check(self,controls,label,value):
         hwnd=self.button(controls,label)
-        if (self.send(hwnd,0xf0)==1)!=value:
+        deadline=time.monotonic()+timing.NATIVE_ACTION_SECONDS
+        while (self.send(hwnd,0xf0)==1)!=value:
+            if time.monotonic()>deadline:raise RuntimeError('native checkbox did not retain election: '+label)
             self.click(controls,label)
-            deadline=time.monotonic()+timing.NATIVE_ACTION_SECONDS
-            while (self.send(hwnd,0xf0)==1)!=value:
-                if time.monotonic()>deadline:raise RuntimeError('native checkbox did not retain election: '+label)
+            until=min(deadline,time.monotonic()+.25)
+            while time.monotonic()<until:
+                if (self.send(hwnd,0xf0)==1)==value:return
                 time.sleep(.01)
 
     def license_body(self, controls):
@@ -534,7 +537,8 @@ class NativeUI:
                     if page is None and any(x in joined for x in ('insonic installed','insonic updated','insonic changed','insonic repaired','insonic removed')):page='Finish'
                     if page is None:
                         page=next((p for p,marker in [('RemovalChoices','Choose what to keep'),('RemovalData','Select local data to delete'),('RemovalConfirm','Remove insonic and delete selected data?')] if marker in joined),None)
-                    if page=='RemovalData' and confirmed and not selection_advanced:
+                    if page=='RemovalData' and confirmed and not selection_advanced and self.u.IsWindowEnabled(hwnd):
+                        self.u.SetForegroundWindow(hwnd)
                         self.check(controls,'Delete my local desktop preferences and setup draft',True)
                         self.click(controls,'Next');selection_advanced=True
                     if page is None:continue

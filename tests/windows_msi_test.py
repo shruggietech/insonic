@@ -118,6 +118,8 @@ class InstallerModelTests(unittest.TestCase):
         self.assertNotIn('ApplyRemovalData',{row[0] for row in tables['InstallExecuteSequence']})
         elections=[row for row in tables['ControlEvent'] if row[2]=='[RemoveSelectedData]']
         self.assertEqual([row[:2] for row in elections],[['RemovalConfirm','Next']])
+        self.assertIn(['RemovalChoices','Choose','[DELETE_SETUP_SETTINGS]','{}','MsiLogFileLocation',1],
+                      tables['ControlEvent'])
         entry=next(row for row in tables['Registry'] if row[0]=='InstalledAppsUninstallString')
         self.assertEqual(entry[4],'"[System64Folder]msiexec.exe" /x [ProductCode] /qf')
         self.assertEqual(next(row[9] for row in tables['Control'] if row[:2]==['RemovalChoices','Next']),
