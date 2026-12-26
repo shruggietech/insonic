@@ -1,4 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
+export const helpTopics = {
+  desktop: 'desktop preferences',
+  storage: 'library storage',
+  pipelines: 'processing pipelines',
+  models: 'models and providers',
+  secrets: 'credentials',
+  speakers: 'speakers',
+  terms: 'recognition terms',
+} as const;
+export type HelpTopic = keyof typeof helpTopics;
+
 // Offline documents own local navigation. Explicit web references use the native
 // system-browser dispatcher, never an iframe or private-origin popup.
 export function bindHelpNavigation(doc:Document,openReference:(url:string)=>void,rejected:()=>void):()=>void {

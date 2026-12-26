@@ -219,7 +219,7 @@ async function qualifyJourney(
   };
   const manage = async (name: string) => {
     await goTo(name === 'Speakers' || name === 'Terms' ? 'People & Terms' : 'Settings');
-    await click(name);
+    await click(name === 'Pipelines' ? 'Processing & pipelines' : name === 'Models' ? 'Models & providers' : name);
   };
   const requireLibraryMatches = async (condition: () => boolean, message: string) => {
     await wait(async () => {
@@ -579,6 +579,11 @@ async function qualifyJourney(
   )
     throw new Error('Persisted aliases did not populate the speaker editor.');
   await click('Edit Qualification narrator');
+  await click('Evidence & source audio');
+  await click('Inspect current speaker evidence');
+  if (![...document.querySelectorAll('caption')].some(node => node.textContent === 'Current speaker corpus' &&
+      node.getClientRects().length)) throw new Error('Speaker source evidence is missing.');
+  await click('Biography');
   await click('Read saved biography');
   const savedBiography = await call('speakers.biography', fixtures.find_speaker_id);
   const biographyText = document.body.textContent ?? '';
@@ -590,6 +595,15 @@ async function qualifyJourney(
     [...document.querySelectorAll('a')].some((link) => link.textContent?.includes('local:fixture notes'))
   )
     throw new Error('Restored speaker biography or its literal source did not render.');
+  await click('Speaker models');
+  const managePersonModels = button('Manage models for this person');
+  await click('Manage models for this person');
+  if (field('Speaker model identity filter')?.value !== fixtures.find_speaker_id)
+    throw new Error('Models did not filter to the selected speaker.');
+  await click('Return to Speakers');
+  if (document.activeElement !== managePersonModels ||
+      button('Speaker models').getAttribute('aria-current') !== 'page')
+    throw new Error('The Models return lost speaker detail or focus.');
   flags.ui_speakers = 'passed';
   await qualificationProgress(bridge, 'rosters');
   await click('Library');
@@ -681,13 +695,53 @@ async function qualifyJourney(
   await click('Save graph layout');
   flags.ui_explore_graph='passed';
   await qualificationProgress(bridge, 'settings');
-  await click('Settings');
+  await goTo('Settings');
+  await click('Appearance & accessibility');
+  const previousAppearance = (await call('settings.show')).sections.appearance;
+  await call('settings.set', '', {
+    section: 'appearance', revision: previousAppearance.revision,
+    value: { theme: 'dark', reduced_motion: true },
+  });
+  await fill('Theme preference', 'light');
+  qualificationAction(() => button('Save appearance').click());
+  await wait(() => [...document.querySelectorAll('button')].some(control =>
+    control.textContent === 'Reload appearance' && control.getClientRects().length),
+  'The settings conflict did not offer a reload.');
+  if (field('Theme preference')?.value !== 'light')
+    throw new Error('A settings conflict did not retain the draft and offer a reload.');
+  await click('Reload appearance');
+  if (field('Theme preference')?.value !== 'dark')
+    throw new Error('Settings reload did not read the current revision.');
   await fill('Theme preference', 'light');
   await click('Save appearance');
-  if (!document.documentElement.classList.contains('bb-light'))
-    throw new Error('Theme preference not applied.');
+  if (!document.documentElement.classList.contains('bb-light')) throw new Error('Theme preference not applied.');
+  await click('Library & storage');
+  if (!button('Reopen setup').getClientRects().length) throw new Error('Library setup is not discoverable in Settings.');
+  await click('Credentials');
+  if (field('Credential backend')?.value !== 'session') {
+    await fill('Credential backend', 'session');
+    await click('Select credential backend');
+  }
+  const credentialID = 'b7babb21-403e-4fe9-83dc-45d2e48c7fbe';
+  const syntheticValue = 'qualification-credential-local-only';
+  await fill('Credential reference ID', credentialID);
+  await fill('New credential value', syntheticValue);
+  await click('Add credential');
+  await click('Status credential');
+  if (field('New credential value')?.value || document.body.textContent?.includes(syntheticValue) ||
+      !document.querySelector('[aria-label="Credentials"]')?.textContent?.includes('configured'))
+    throw new Error('Credential status did not preserve protected input and redacted output.');
+  await click('Delete credential');
+  const credentialHelp = button('Help with credentials');
+  await click('Help with credentials');
+  const helpFrame = () => document.querySelector<HTMLIFrameElement>('iframe[title="Installed offline documentation"]');
+  await wait(() => helpFrame()?.contentDocument?.URL.endsWith('/secrets/index.html') === true &&
+    !!helpFrame()?.contentDocument?.querySelector('h1'), 'The installed credentials topic did not load.');
+  await click('Close documentation');
+  if (document.activeElement !== credentialHelp) throw new Error('Contextual help did not restore keyboard focus.');
   flags.ui_settings = 'passed';
   await qualificationProgress(bridge, 'model-references');
+  await click('Models & providers');
   const manifest=fixtures.model_manifest;
   if(!manifest||!fixtures.model_id||!fixtures.model_catalog_url)throw new Error('Synthetic model fixtures unavailable.');
   for(const [label,value] of [['Model name',manifest.name],['Model version',manifest.model_version],['Upstream revision',manifest.upstream_revision],['Model license',manifest.license],['Model capability','transcription']])await fill(label,value);
@@ -721,7 +775,9 @@ async function qualifyJourney(
   flags.ui_model_references='passed';
   const observeCompact = async (view: string) => {
     stage(`Check ${view} compact controls`);
-    const selector = view === 'Setup' ? '[aria-label="First-run setup"]' : `[aria-label="${view} controls"]`;
+    const selector = view === 'Setup' ? '[aria-label="First-run setup"]' :
+      view === 'Pipelines' ? '[aria-label="Processing & pipelines"]' :
+      view === 'Models' ? '[aria-label="Models & providers"]' : `[aria-label="${view} controls"]`;
     const content = () => document.querySelector<HTMLElement>(selector);
     const focusTarget = () => [...(content()?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
       .find(node => node.getClientRects().length > 0 && (view !== 'Settings' || node.textContent === 'Save appearance'));
@@ -744,10 +800,14 @@ async function qualifyJourney(
   };
   for (const view of ['Jobs', 'Pipelines', 'Models', 'Settings', 'Library']) {
     if (view === 'Pipelines' || view === 'Models') await manage(view);
-    else await goTo(view);
+    else {
+      await goTo(view);
+      if (view === 'Settings') await click('Appearance & accessibility');
+    }
     await observeCompact(view);
   }
   await goTo('Settings');
+  await click('Library & storage');
   await click('Reopen setup');
   await observeCompact('Setup');
   await click('Set up later');
@@ -872,7 +932,22 @@ async function qualifyJourney(
     throw new Error('The return lost the selected relationship.');
   if (document.activeElement !== button('Play cited source'))
     throw new Error('Returning to Explore did not restore the citation action’s focus.');
+  await click('Return to Terms');
+  if (document.activeElement !== startRelationships || field('Canonical term')?.value !== term.canonical)
+    throw new Error('Returning from Relationships lost the originating term or focus.');
+  await click('Speakers');
+  await click('Edit Qualification narrator');
+  const speakerRelationships = button("Explore this person's relationships");
+  await click("Explore this person's relationships");
+  await wait(() => [...document.querySelectorAll('[aria-label="Relationships"] h3')].some(
+    node => node.textContent === 'Qualification narrator' && node.getClientRects().length),
+  'The speaker did not open as the current Relationships entity.');
+  await click('Return to Speakers');
+  if (document.activeElement !== speakerRelationships || field('Speaker name')?.value !== 'Qualification narrator')
+    throw new Error('Returning from Relationships lost the originating speaker or focus.');
+  flags.ui_management_views = 'passed';
 
+  await goTo('Explore');
   await click('Find');
   await fill('Known speaker', '');
   await fill('Search phrase', 'birch canoe');

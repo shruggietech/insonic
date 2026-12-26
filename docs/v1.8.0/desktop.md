@@ -24,10 +24,32 @@ The desktop groups work into **Library**, **Explore**, **People & Terms**, and
 **Jobs**, with **Settings** and **Offline help** in the shell. Library contains
 Overview, Timeline, Recordings, Import, and Import presets. Explore contains
 Find, Relationships, Ask, and Saved Queries. People & Terms contains Speakers
-and Terms. Jobs separates Active, Needs attention, and History. Settings
-provides Preferences, Pipelines, Models, and a route back into setup. The
+and Terms. Jobs separates Active, Needs attention, and History. The
 native bridge uses the same workspace requests and protected credential
 channel as the CLI.
+
+## Manage people, settings, and help
+
+In **People & Terms → Speakers**, open a person to edit their identity and
+aliases, inspect current source audio, read biography evidence, or manage
+speaker models. Open a model version or its training job from the person.
+In **Terms**, edit vocabulary and preview the effective recognition hints.
+Both views can open Relationships at the selected entity. Use the return
+action to resume the previous selection.
+
+**Settings** has five sections. Appearance & accessibility sets the desktop
+theme and motion preference saved with the library. Library & storage shows
+the active adapters and provides a route back into setup. Processing &
+pipelines contains saved processing routes, workers, and tool overrides.
+Models & providers contains speaker models, model installations, aliases, and
+model sources. Credentials manages the selected library's protected credential
+store. If a setting changed since you opened it, reload that section and
+reapply your edit.
+
+**Offline help** and **About Insonic** are available before opening a library.
+Help buttons in People & Terms and Settings open the relevant installed
+topic. Close documentation or press **Escape** to return to the control that
+opened it.
 
 ## Browse your library
 

@@ -7,7 +7,51 @@ type Props = {client:Client;run:(action:()=>Promise<void>)=>void};
 const enrollmentAdapter={id:'pyannote-profile',contract_version:'1',mode:'local',architecture:'pyannote',output_kinds:['voice-embedding'],consumers:['voice-matching'],license:'configured-base-model'};
 const json=(value:string)=>JSON.parse(value);
 
-export function SpeakerTraining({client,run,speakerID}:{speakerID:string}&Props) {
+type OpenJob = (id: string, origin: HTMLElement) => void;
+type OpenModel = (speakerID: string, versionID: string | undefined, origin: HTMLElement) => void;
+
+export function PersonModelOutputs({ client, run, speakerID, active, openModel, openJob }: Props & {
+  speakerID: string;
+  active: boolean;
+  openModel: OpenModel;
+  openJob: OpenJob;
+}) {
+  const [page, setPage] = useState<Obj>();
+  const load = async (after?: string, signal?: AbortSignal) => {
+    const next = await client.call('models.speaker.list', '', {
+      speaker_id: speakerID, limit: 25, ...(after ? { after_id: after } : {}),
+    }, signal);
+    setPage(previous => ({ ...next, items: after ? [...(previous?.items ?? []), ...next.items] : next.items }));
+  };
+  useEffect(() => {
+    if (!active || page) return;
+    const controller = new AbortController();
+    run(() => load(undefined, controller.signal));
+    return () => controller.abort();
+  }, [active, speakerID, client.workspace]);
+  return <Card heading="Published speaker models">
+    <Button variant="secondary" onClick={event => openModel(speakerID, undefined, event.currentTarget)}>
+      Manage models for this person
+    </Button>
+    {page?.items.length === 0 && <p>No published model versions for this person.</p>}
+    {!!page?.items.length && <Table caption="Models for this person" heads={['Name', 'Kind', 'Actions']}>
+      {page.items.map((item: Obj) => <tr key={item.id}>
+        <td>{item.name}</td><td>{item.kind}</td>
+        <td><Actions>
+          <Button variant="secondary" onClick={event => openModel(speakerID, item.id, event.currentTarget)}>
+            Open model version
+          </Button>
+          {item.work_id && <Button variant="secondary" onClick={event => openJob(item.work_id, event.currentTarget)}>
+            Open training job
+          </Button>}
+        </Actions></td>
+      </tr>)}
+    </Table>}
+    {page?.next_id && <Button variant="secondary" onClick={() => run(() => load(page.next_id))}>More published models</Button>}
+  </Card>;
+}
+
+export function SpeakerTraining({client,run,speakerID,openJob}:{speakerID:string;openJob?:OpenJob}&Props) {
  const [datasets,setDatasets]=useState<Obj[]>([]),[datasetNext,setDatasetNext]=useState(''),[datasetID,setDatasetID]=useState(''),[summary,setSummary]=useState<Obj>(),[work,setWork]=useState<Obj>();
  const [pipelines,setPipelines]=useState<Obj[]>([]),[pipelineID,setPipelineID]=useState(''),[pipelineNext,setPipelineNext]=useState('');
  const [recipe,setRecipe]=useState('{}'),[name,setName]=useState('Speaker profile'),[kind,setKind]=useState('voice-embedding'),[adapter,setAdapter]=useState(JSON.stringify(enrollmentAdapter,null,2)),[base,setBase]=useState(''),[parameters,setParameters]=useState('{}'),[checkpoint,setCheckpoint]=useState('');
@@ -29,22 +73,44 @@ export function SpeakerTraining({client,run,speakerID}:{speakerID:string}&Props)
   <Area label="Selected training adapter" value={adapter} onChange={edit(setAdapter)} description="Choose offline profile enrollment or your configured local/hosted training adapter. Hosted routes upload selected preparation; credential references belong here, credential values do not."/>
   <Input label="Training base model reference" value={base} onChange={edit(setBase)}/><Area label="Training parameters" value={parameters} onChange={edit(setParameters)}/></>}<Input label="Compatible checkpoint ID" value={checkpoint} onChange={edit(setCheckpoint)}/>
   <Button disabled={!datasetID} onClick={()=>run(async()=>{const token=++selection.current;const configured=pipelineID?{pipeline_id:pipelineID,pipeline_revision:pipelines.find(p=>p.id===pipelineID)?.revision}:{output_kind:kind,adapter:json(adapter),parameters:json(parameters),...(base?{base_model_id:base}:{})};const value=await client.call('models.train','',{dataset_id:datasetID,name,...configured,...(checkpoint?{checkpoint_id:checkpoint}:{})});if(token===selection.current)setWork(value);})}>Start elected training</Button>
-  {work&&<><p>Training uses durable Jobs controls for cancellation, retry and recovery.</p><Facts value={work}/></>}
+  {work&&<><p>Training uses durable Jobs controls for cancellation, retry and recovery.</p>
+   {openJob && work.work_id && <Button variant="secondary" onClick={event => openJob(work.work_id, event.currentTarget)}>Open elected training job</Button>}
+   <Facts value={work}/></>}
  </Card>;
 }
 
-export function SpeakerModels({client,run}:Props) {
- const [speaker,setSpeaker]=useState(''),[items,setItems]=useState<Obj[]>([]),[next,setNext]=useState(''),[selected,setSelected]=useState(''),[detail,setDetail]=useState<Obj>(),[destination,setDestination]=useState(''),[profileRevision,setProfileRevision]=useState('0'),[result,setResult]=useState<Obj>();
+export function SpeakerModels({client,run,initialSpeaker = '',initialVersion = '',openPerson,openJob}:Props & {
+ initialSpeaker?: string;
+ initialVersion?: string;
+ openPerson?: (id: string, origin: HTMLElement) => void;
+ openJob?: OpenJob;
+}) {
+ const [speaker,setSpeaker]=useState(initialSpeaker),[items,setItems]=useState<Obj[]>([]),[next,setNext]=useState(''),[selected,setSelected]=useState(initialVersion),[detail,setDetail]=useState<Obj>(),[destination,setDestination]=useState(''),[profileRevision,setProfileRevision]=useState('0'),[result,setResult]=useState<Obj>();
  const selection=useRef(0);
  const list=async(more=false)=>{const token=++selection.current;const value=await client.call('models.speaker.list','',{...(speaker?{speaker_id:speaker}:{}),limit:100,...(more&&next?{after_id:next}:{})});if(token===selection.current){setItems(old=>more?[...old,...value.items]:value.items);setNext(value.next_id??'');if(value.profile)setProfileRevision(String(value.profile.revision));}};
- useEffect(()=>{selection.current++;run(()=>list());return()=>{selection.current++}},[client.workspace]);
  const choose=async(id:string)=>{const token=++selection.current;setSelected(id);setDetail(undefined);setResult(undefined);const value=await client.call('models.speaker.show',id);if(token===selection.current){setDetail(value);if(value.profile&&(!speaker||speaker===value.profile.id)){setProfileRevision(String(value.profile.revision));setSpeaker(value.profile.id);}}};
+ useEffect(()=>{
+  selection.current++;
+  run(async () => {
+   const workspace = client.workspace;
+   const generation = client.generation;
+   await list();
+   if (initialVersion && workspace === client.workspace && generation === client.generation) await choose(initialVersion);
+  });
+  return()=>{selection.current++};
+ },[client.workspace]);
  return <><Card heading="Speaker model versions">
   <Input label="Speaker model identity filter" value={speaker} onChange={value=>{selection.current++;setSpeaker(value);setItems([]);setNext('');setSelected('');setDetail(undefined)}}/>
   <Actions><Button onClick={()=>run(()=>list())}>Find speaker model versions</Button>{next&&<Button variant="secondary" onClick={()=>run(()=>list(true))}>More speaker model versions</Button>}</Actions>
   <Table caption="Immutable speaker outputs" heads={['Name','Version','Kind','Speaker','Action']}>{items.map(item=><tr key={item.id}><td>{item.name}</td><td>{item.id}</td><td>{item.kind}</td><td>{item.speaker_id}</td><td><Button variant="secondary" onClick={()=>run(()=>choose(item.id))}>Inspect version</Button></td></tr>)}</Table>
   <Input label="Exact speaker model version" value={selected} onChange={value=>{selection.current++;setSelected(value);setDetail(undefined);setResult(undefined)}}/><Button variant="secondary" disabled={!selected} onClick={()=>run(()=>choose(selected))}>Inspect exact version</Button>
-  {detail&&<Facts value={detail}/>}<Input label="Model fetch destination" value={destination} onChange={value=>{selection.current++;setDestination(value);setResult(undefined)}}/><Button disabled={!selected||!destination} onClick={()=>run(async()=>{const token=++selection.current;const value=await client.call('models.speaker.fetch',selected,{destination});if(token===selection.current)setResult(value);})}>Fetch exact speaker version</Button>
+  {detail&&<>
+   <Actions>
+    {openPerson && detail.output?.speaker_id && <Button variant="secondary" onClick={event => openPerson(detail.output.speaker_id, event.currentTarget)}>Open model owner</Button>}
+    {openJob && detail.output?.work_id && <Button variant="secondary" onClick={event => openJob(detail.output.work_id, event.currentTarget)}>Open model training job</Button>}
+   </Actions>
+   <Facts value={detail}/>
+  </>}<Input label="Model fetch destination" value={destination} onChange={value=>{selection.current++;setDestination(value);setResult(undefined)}}/><Button disabled={!selected||!destination} onClick={()=>run(async()=>{const token=++selection.current;const value=await client.call('models.speaker.fetch',selected,{destination});if(token===selection.current)setResult(value);})}>Fetch exact speaker version</Button>
  </Card><Card heading="Current speaker profile">
   <p>Select an exact compatible output for roster matching. Clearing a profile leaves its immutable output available.</p><Input label="Profile speaker identity" value={speaker} onChange={value=>{selection.current++;setSpeaker(value);setResult(undefined)}}/><Input label="Expected profile revision" value={profileRevision} onChange={value=>{selection.current++;setProfileRevision(value);setResult(undefined)}}/>
   <Actions>{['set','clear'].map(action=><Button key={action} disabled={!speaker||(action==='set'&&!selected)} onClick={()=>run(async()=>{const token=++selection.current;const value=await client.call('models.profile.set',speaker,{expected_revision:Number(profileRevision),version_id:action==='set'?selected:''});if(token===selection.current){setResult(value);setProfileRevision(String(value.revision));}})}>{action==='set'?'Use exact version as speaker profile':'Clear current speaker profile'}</Button>)}</Actions>{result&&<Facts value={result}/>}

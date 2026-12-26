@@ -17,6 +17,9 @@ All notable changes to this project will be documented here. The format follows 
 - Navigate the desktop through a task-based view rail, a compact view
   switcher, and native menus. Open or create a library in a dedicated chooser,
   return to recent libraries, and recover from a failed switch in place.
+- Find speaker evidence, biographies, and model versions in focused detail
+  sections. Use task-based Settings, recover from a save conflict, and open
+  installed help for the current task.
 
 ### Fixed
 

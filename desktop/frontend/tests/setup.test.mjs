@@ -69,6 +69,7 @@ async function click(name) {
         await act(async () => button('Settings').click());
         name = 'Reopen setup';
     }
+    if (name === 'Reopen setup') await act(async () => button('Library & storage').click());
     await act(async () => button(name).click());
 }
 async function fill(name, value) { const c = field(name); await act(async () => { Object.getOwnPropertyDescriptor(c.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype, 'value').set.call(c, value); c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); }); }

@@ -266,6 +266,7 @@ export async function capture(options) {
       densityImages.push({path:name,sha256:sha(bytes),width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),landmark,caption});
     }});
     await page.setViewportSize({width:viewport.width,height:viewport.height});
+    await page.getByRole('button',{name:'Library & storage',exact:true}).click();
     await page.getByRole('button',{name:'Reopen setup',exact:true}).click();
     await page.getByRole('heading',{name:'Optional local processing (Step 3 of 5)',exact:true}).waitFor();
     if(errors.length||blocked.length)throw Error('Capture had browser errors or attempted an external request: '+errors.slice(0,8).join('; ')+' '+transportErrors.join('; ')+' '+helperStderr.slice(-1000));

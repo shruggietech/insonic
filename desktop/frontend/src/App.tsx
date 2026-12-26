@@ -11,13 +11,12 @@ import {
   type NativeBridge,
   type Obj,
 } from './client';
-import { Jobs, Library, Pipelines, Speakers, Terms, type LibraryRequest, type Run } from './screens';
+import { Jobs, Library, Speakers, Terms, type LibraryRequest, type Run } from './screens';
 import { Settings } from './settings';
 import {Setup} from './setup';
 import { ImportPresets } from './import-presets';
 import { Explore } from './explore';
-import { SpeakerModels } from './speaker-models';
-import {bindHelpNavigation} from './help';
+import { bindHelpNavigation, type HelpTopic } from './help';
 import {bindNativeFileMenu, editFocusedControl} from './native-menu';
 import { libraryViews, readDesktopPreference } from './library-browse';
 import type { SourceLink } from './source-link';
@@ -27,7 +26,7 @@ import {
   rememberRoute, restoreRoute, routeGroup, type Route, type Screen,
 } from './desktop-routes';
 
-type HistoryEntry = { route: Route; focus?: HTMLElement };
+type HistoryEntry = { route: Route; focus?: HTMLElement; origin?: HistoryEntry };
 
 function libraryError(error: unknown, create: boolean) {
   if (error instanceof RuntimeError) {
@@ -66,6 +65,8 @@ export function App({ bridge }: { bridge: NativeBridge }) {
   },[bridge]);
   const [helpOpening,setHelpOpening]=useState(false);
   const [helpURL,setHelpURL]=useState('');
+  const helpClose = useRef<HTMLDivElement>(null);
+  const focusAfterHelp = useRef(false);
   const helpCleanup=useRef<(()=>void)|undefined>(undefined);
   useEffect(()=>()=>helpCleanup.current?.(),[]);
   const openReference=async(url:string)=>{
@@ -80,27 +81,46 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     if(!doc||doc.URL==='about:blank')return;
     const unbindLinks=bindHelpNavigation(doc,url=>void openReference(url),()=>setError('This help link is not a web reference or installed help page.'));
     const unbindMenu=bindNativeFileMenu(doc,bridge.OpenFileMenu?async()=>{result(await bridge.OpenFileMenu!());}:undefined,setError);
-    helpCleanup.current=()=>{unbindLinks();unbindMenu();};
+    doc.addEventListener('keydown', helpEscape);
+    helpCleanup.current=()=>{unbindLinks();unbindMenu();doc.removeEventListener('keydown', helpEscape);};
     setNotice('Offline documentation opened.');
   };
   const closeHelp=()=>{
+    focusAfterHelp.current = true;
     helpCleanup.current?.();helpCleanup.current=undefined;setHelpURL('');setNotice('');
-    const focus = focusBeforeHelp.current;
-    if (focus?.isConnected && !focus.closest('[hidden]')) focus.focus();
-    else document.querySelector<HTMLElement>('.help-action button')?.focus();
   };
-  const openHelp=async(origin?: HTMLElement)=>{
+  function helpEscape(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    closeHelp();
+  }
+  useLayoutEffect(() => {
+    if (helpURL) {
+      helpClose.current?.querySelector('button')?.focus();
+      document.addEventListener('keydown', helpEscape);
+      return () => document.removeEventListener('keydown', helpEscape);
+    }
+    if (focusAfterHelp.current) {
+      focusAfterHelp.current = false;
+      const focus = focusBeforeHelp.current;
+      if (focus?.isConnected && !focus.closest('[hidden]')) focus.focus();
+      else document.querySelector<HTMLElement>('.help-action button')?.focus();
+    }
+  }, [helpURL]);
+  const openHelp=async(origin?: HTMLElement, topic?: HelpTopic)=>{
     if (helpOpening || helpURL) return;
     focusBeforeHelp.current = origin ?? (document.activeElement instanceof HTMLElement ? document.activeElement : undefined);
     setHelpOpening(true);setError('');setNotice('');
     try {
-      if(!bridge.OpenHelp)throw new Error('Offline help is unavailable. Open the installed help directory or use installer Repair.');
-      const help=result(await bridge.OpenHelp());
+      const response = topic ? await bridge.OpenHelpTopic?.(topic) : await bridge.OpenHelp?.();
+      if(!response)throw new Error('Offline help is unavailable. Open the installed help directory or use installer Repair.');
+      const help=result(response);
       if(typeof help?.url!=='string'||!help.url.startsWith('/assets/help/'))throw new Error('Installed offline help returned an invalid local entry. Use installer Repair.');
       setHelpURL(help.url);
     }catch(error){setError(error instanceof Error?error.message:'Offline help could not be opened. Use installer Repair.')}
     finally{setHelpOpening(false)}
   };
+  const openHelpTopic = (topic: HelpTopic, origin: HTMLElement) => void openHelp(origin, topic);
   const generation = useRef(0);
   const selectionEpoch = useRef(0);
   const exploreReturnFocus = useRef<HTMLElement | undefined>(undefined);
@@ -173,14 +193,16 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     setError('');
     setNotice('');
   };
-  const navigate = (next: Route, originFocus?: HTMLElement) => {
+  const navigate = (next: Route, originFocus?: HTMLElement, contextual = false) => {
     const state = history.current;
     const current = state.entries[state.index];
     if (JSON.stringify(current.route) === JSON.stringify(next)) return;
     if (originFocus) current.focus = originFocus;
     else if (document.activeElement instanceof HTMLElement) current.focus = document.activeElement;
     activateRoute(next);
-    const entries = [...state.entries.slice(0, state.index + 1), { route: next }].slice(-50);
+    const previous = state.entries.slice(0, state.index + 1).slice(-49);
+    const origin = contextual ? current : current.route.screen === next.screen ? current.origin : undefined;
+    const entries = [...previous, { route: next, origin: origin && previous.includes(origin) ? origin : undefined }];
     history.current = { entries, index: entries.length - 1 };
   };
   const move = (direction: number, restore = true) => {
@@ -228,9 +250,15 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     }
     fallback();
   };
-  const openRelationships = (id: string) => {
-    navigate({ screen: 'Explore', explore: 'Relationships', seed: { id } });
+  const openRelationships = (id: string, origin?: HTMLElement) => {
+    navigate({ screen: 'Explore', explore: 'Relationships', seed: { id } }, origin, true);
   };
+  const openPerson = (personID: string, origin: HTMLElement) =>
+    navigate({ screen: 'Speakers', personID }, origin, true);
+  const openSpeakerModel = (speakerID: string, versionID: string | undefined, origin: HTMLElement) =>
+    navigate({ screen: 'Settings', settings: 'models', speakerModel: { speakerID, versionID } }, origin, true);
+  const openManagementJob = (jobID: string, origin: HTMLElement) =>
+    navigate({ screen: 'Jobs', jobID }, origin, true);
   const openSource = (source: SourceLink, returnFocus: HTMLElement) => {
     exploreReturnFocus.current = returnFocus;
     navigate({ screen: 'Library', library: { source } }, returnFocus);
@@ -408,9 +436,9 @@ export function App({ bridge }: { bridge: NativeBridge }) {
   };
   const section = (items: Screen[]) => <nav className="library-browse-nav" aria-label={grouped + ' subsections'}>
     {items.map(item => <Button key={item} variant={screen === item ? 'primary' : 'ghost'}
-      aria-current={screen === item ? 'page' : undefined} onClick={() => go(item)}>{item === 'Settings' ? 'Preferences' : item}</Button>)}
+      aria-current={screen === item ? 'page' : undefined} onClick={() => go(item)}>{item}</Button>)}
   </nav>;
-  const header = <header className="app-header desktop-toolbar">
+  const header = <header className="app-header desktop-toolbar" inert={!!helpURL}>
     <strong>insonic</strong>
     {workspace && <div ref={workspaceControl} className="active-library">
       <span title={workspace.path}>Selected: {workspace.display_name ?? workspace.workspace_id}</span>
@@ -430,7 +458,11 @@ export function App({ bridge }: { bridge: NativeBridge }) {
       <Button variant="ghost" onClick={() => setAbout(value => !value)}>About Insonic</Button>
     </div>
   </header>;
-  const scopedHeading = screen;
+  const scopedHeading = grouped === 'People & Terms' ? grouped : screen;
+  const historyEntry = history.current.entries[history.current.index];
+  const contextOrigin = historyEntry?.origin;
+  const settingsRoute = history.current.entries.slice(0, history.current.index + 1).reverse()
+    .find(entry => entry.route.screen === 'Settings')?.route;
   const showLibraryChooser = !!chooser || !workspace && screen !== 'Setup';
   const setLibraryRoute = (library: LibraryRequest) => navigate({ screen: 'Library', library });
   const returnToLibrary = (library: LibraryRequest) => returnTo(
@@ -441,17 +473,17 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     <AppFrame host="wails" layout="full-bleed" header={header}>
       <AppFrameEnvironmentBridge />
       <div className="desktop-shell">
-        {workspace && !showLibraryChooser && <nav className="desktop-view-rail" aria-label="Workspace views">
+        {workspace && !showLibraryChooser && <nav className="desktop-view-rail" aria-label="Workspace views" inert={!!helpURL}>
           {primaryViews.map(menuButton)}
           {menuButton('Settings')}
         </nav>}
         <div className="desktop-content">
           {helpURL && <Card heading="Offline documentation">
-            <Button variant="secondary" onClick={closeHelp}>Close documentation</Button>
+            <div ref={helpClose}><Button variant="secondary" onClick={closeHelp}>Close documentation</Button></div>
             <iframe className="offline-help-frame" title="Installed offline documentation" src={helpURL}
               sandbox="allow-scripts allow-same-origin allow-downloads"
               onLoad={event => helpLoaded(event.currentTarget)}
-              onError={() => { setHelpURL(''); setError('Offline help could not be loaded. Use installer Repair to restore matching help files.'); }} />
+              onError={() => { closeHelp(); setError('Offline help could not be loaded. Use installer Repair to restore matching help files.'); }} />
           </Card>}
           {about && <Card heading="About Insonic">
             <p>Insonic manages and explores local and connected recording libraries.</p>
@@ -461,22 +493,28 @@ export function App({ bridge }: { bridge: NativeBridge }) {
             {busy[generation.current] > 0 ? 'Working…' : notice}
           </div>
           {error && <p role="alert" className="error">{error}</p>}
-          {showLibraryChooser && <LibraryChooser
+          <div hidden={!!helpURL}>{showLibraryChooser && <LibraryChooser
             mode={chooser ?? 'open'} setMode={changeChooserMode} currentID={workspace?.workspace_id}
             recent={recent} pending={selectionPending} error={chooserError} choose={chooseLibrary}
             open={async path => { await selectLibrary(path); }}
             create={async (path, name) => { await selectLibrary(path, name); }}
             setup={bridge.SetupDraft ? () => enterSetup('new') : undefined}
             close={workspace ? closeChooser : undefined}
-          />}
-          <div data-workspace-content hidden={showLibraryChooser}>
+          />}</div>
+          <div data-workspace-content hidden={showLibraryChooser || !!helpURL}>
             {(!showLibraryChooser || workspace) && <h1 ref={viewHeading} tabIndex={-1}>{scopedHeading}</h1>}
+            {contextOrigin && <Button variant="secondary" onClick={() => {
+              const index = history.current.entries.indexOf(contextOrigin);
+              if (index >= 0) move(index - history.current.index);
+            }}>Return to {contextOrigin.route.screen}</Button>}
             {screen === 'Setup' && bridge.SetupDraft && <Setup key={route.setup} client={route.setup === 'new' ? draftClient : client}
               onWorkspace={value => {
                 adoptWorkspace(value, route.setup);
                 if (route.setup === 'new') draftClient.select(value.workspace_id);
               }}
-              onNavigate={(view, libraryView) => navigate({ screen: view as Screen, library: libraryView ? { view: libraryView } : undefined })}
+              onNavigate={(view, libraryView) => view === 'Pipelines'
+                ? navigate({ screen: 'Settings', settings: 'processing' }, undefined, true)
+                : navigate({ screen: view as Screen, library: libraryView ? { view: libraryView } : undefined })}
               onClose={() => {
                 returnTo(previous => previous.screen !== 'Setup', () => go('Library'));
                 setNotice('Setup can be reopened through Settings.');
@@ -486,6 +524,8 @@ export function App({ bridge }: { bridge: NativeBridge }) {
                 onRoute={setLibraryRoute} onReturn={returnToLibrary} openRelationships={openRelationships}
                 returnToExplore={() => returnTo(previous => previous.screen === 'Explore', () => go('Explore'))}
                 openPresets={() => go('Import presets')} openJob={id => navigate({ screen: 'Jobs', jobID: id, jobOrigin: 'Library' })}
+                openPerson={openPerson}
+                openProcessingSettings={origin => navigate({ screen: 'Settings', settings: 'processing' }, origin, true)}
               />
             </section>}
             {workspace && <section key={`explore:${workspaceSelection}`} aria-label="Explore controls" hidden={screen !== 'Explore'}>
@@ -498,15 +538,24 @@ export function App({ bridge }: { bridge: NativeBridge }) {
             {workspace && <div hidden={grouped !== 'People & Terms'} key={`people:${workspaceSelection}`}>
               {section(['Speakers', 'Terms'])}
               {visitedPeople.current.has('Speakers') && <section aria-label="Speakers controls" hidden={screen !== 'Speakers'}>
-                <Speakers client={client} run={run} active={screen === 'Speakers'} openRelationships={openRelationships} />
+                <Speakers client={client} run={run} active={screen === 'Speakers'} openRelationships={openRelationships}
+                  personID={route.personID} openModel={openSpeakerModel} openJob={openManagementJob} openHelp={openHelpTopic} />
               </section>}
               {visitedPeople.current.has('Terms') && <section aria-label="Terms controls" hidden={screen !== 'Terms'}>
-                <Terms client={client} run={run} active={screen === 'Terms'} openRelationships={openRelationships} />
+                <Terms client={client} run={run} active={screen === 'Terms'} openRelationships={openRelationships} openHelp={openHelpTopic} />
               </section>}
             </div>}
-            {workspace && grouped !== 'People & Terms' && screen !== 'Library' && screen !== 'Explore' && screen !== 'Setup' && <section
+            {workspace && settingsRoute && <section key={`settings:${workspaceSelection}`}
+              aria-label="Settings controls" hidden={screen !== 'Settings'}>
+              <Settings client={client} run={run} appearance={applyAppearance}
+                active={screen === 'Settings' && !showLibraryChooser} view={settingsRoute.settings ?? 'appearance'}
+                onView={settings => navigate({ screen: 'Settings', settings })}
+                speakerModel={settingsRoute.speakerModel} openJob={openManagementJob} openPerson={openPerson}
+                openHelp={openHelpTopic} onSetup={bridge.SetupDraft ? () => enterSetup('current') : undefined}
+                onWorkspace={value => adoptWorkspace(value)} />
+            </section>}
+            {workspace && (screen === 'Jobs' || screen === 'Import presets') && <section
               key={`${workspaceSelection}:${screen}`} aria-label={`${screen} controls`}>
-              {grouped === 'Settings' && section(['Settings', 'Pipelines', 'Models'])}
               {screen === 'Jobs' ? <>
                 {route.jobOrigin && <Button variant="secondary" onClick={() => {
                   const origin = route.jobOrigin;
@@ -515,19 +564,14 @@ export function App({ bridge }: { bridge: NativeBridge }) {
                 <Jobs client={client} initialWorkID={route.jobID} view={route.jobs ?? 'Active'}
                   onView={jobs => navigate({ ...route, jobs })} onJob={jobID => navigate({ ...route, jobID })}
                   openRecording={recording => setLibraryRoute({ recording, section: 'Processing history' })} />
-              </> : screen === 'Import presets' ? <>
+              </> : <>
                 <nav className="library-browse-nav" aria-label="Library views">
                   {libraryViews.map(item => <Button key={item.value} variant="ghost"
                     onClick={() => setLibraryRoute({ view: item.value })}>{item.label}</Button>)}
                   <Button aria-current="page">Import presets</Button>
                 </nav>
                 <ImportPresets client={client} run={run} />
-              </> : screen === 'Pipelines' ? <Pipelines client={client} run={run} />
-                : screen === 'Models' ? <SpeakerModels client={client} run={run} />
-                : <Settings client={client} run={run} appearance={applyAppearance}
-                  onSetup={bridge.SetupDraft ? () => enterSetup('current') : undefined}
-                  openJob={id => navigate({ screen: 'Jobs', jobID: id, jobOrigin: 'Settings' })}
-                  onWorkspace={value => adoptWorkspace(value)} />}
+              </>}
             </section>}
           </div>
         </div>

@@ -27,6 +27,20 @@ func HelpAssetPolicy(next http.Handler) http.Handler {
 
 // OpenHelp validates the installed build's embedded documentation, without a workspace.
 func (b *Bridge) OpenHelp() contracts.Response {
+	return b.openHelp("")
+}
+
+// OpenHelpTopic opens a known current topic in the bundled documentation.
+func (b *Bridge) OpenHelpTopic(topic string) contracts.Response {
+	switch topic {
+	case "desktop", "storage", "pipelines", "models", "secrets", "speakers", "terms":
+		return b.openHelp(topic)
+	default:
+		return contracts.Response{Kind: "runtime-response", Version: contracts.Version, Error: contracts.Fail("invalid_request")}
+	}
+}
+
+func (b *Bridge) openHelp(topic string) contracts.Response {
 	b.mu.RLock()
 	files := b.helpAssets
 	b.mu.RUnlock()
@@ -45,11 +59,18 @@ func (b *Bridge) OpenHelp() contracts.Response {
 	if err != nil {
 		return helpFailure()
 	}
+	fragment := ""
+	if topic == "terms" {
+		topic, fragment = "speakers", "specialized-terms"
+	}
+	if topic != "" {
+		entry = "docs/latest/" + topic + "/index.html"
+	}
 	info, err := fs.Stat(files, entry)
 	if err != nil || !info.Mode().IsRegular() {
 		return helpFailure()
 	}
-	target := (&url.URL{Path: "/assets/help/" + entry}).String()
+	target := (&url.URL{Path: "/assets/help/" + entry, Fragment: fragment}).String()
 	return contracts.Response{Kind: "runtime-response", Version: contracts.Version, Result: map[string]any{"opened": true, "url": target, "version": contracts.Version}}
 }
 func helpFailure() contracts.Response {

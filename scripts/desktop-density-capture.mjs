@@ -86,7 +86,7 @@ export async function runDensityMatrix(page, context, {checkpoint, image}) {
       for (const view of ['Setup', 'Library', 'Jobs', 'Pipelines', 'Models', 'Settings']) {
         await checkpoint('density.' + view, async () => {
           if (view === 'Setup') {
-            await openSettings('Preferences');
+            await openSettings('Library & storage');
             await page.getByRole('button', {name: 'Reopen setup', exact: true}).click();
           }
           else if (view === 'Library') {
@@ -94,9 +94,11 @@ export async function runDensityMatrix(page, context, {checkpoint, image}) {
             await goTo('Library');
           }
           else if (['Pipelines', 'Models', 'Settings'].includes(view)) {
-            await openSettings(view === 'Settings' ? 'Preferences' : view);
+            const section = { Settings: 'Appearance & accessibility', Pipelines: 'Processing & pipelines', Models: 'Models & providers' };
+            await openSettings(section[view]);
           } else await goTo(view);
-          await page.getByRole('heading', {name: view, level: 1, exact: true}).waitFor();
+          const heading = view === 'Pipelines' || view === 'Models' ? 'Settings' : view;
+          await page.getByRole('heading', {name: heading, level: 1, exact: true}).waitFor();
           await idle();
           await page.evaluate(() => { document.querySelector('.desktop-content').scrollTop=0; document.querySelector('.app-header').scrollTop=0; });
           const observed = await page.evaluate(() => ({device_scale_factor: devicePixelRatio, width: innerWidth, height: innerHeight, text_pixels: parseFloat(getComputedStyle(document.documentElement).fontSize)}));

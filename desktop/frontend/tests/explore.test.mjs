@@ -404,7 +404,8 @@ for (const { catalog, view, noun, field, submit, initialRevision } of [
       await act(async () => finish());
       await tick();
       assert.ok(button('Edit Accepted update'));
-      assert.ok([...document.querySelectorAll('h2')].some(heading => heading.textContent === 'Edit ' + noun));
+      const editor = view === 'Speakers' ? 'Identity and aliases' : 'Edit ' + noun;
+      assert.ok([...document.querySelectorAll('h2')].some(heading => heading.textContent === editor));
       await click(submit);
       assert.deepEqual(revisions, [initialRevision, initialRevision + 1]);
       assert.ok(button('Edit Next draft'));
