@@ -3,4 +3,4 @@
 // SPDX-License-Identifier: Apache-2.0
 package main
 
-func nativeLibraryCountAnnouncer() func(string) { return nil }
+func nativeStatusAnnouncer() func(string) { return nil }

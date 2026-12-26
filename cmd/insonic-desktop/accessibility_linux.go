@@ -40,7 +40,7 @@ static void queue_announcement(char *text) {
 */
 import "C"
 
-func nativeLibraryCountAnnouncer() func(string) {
+func nativeStatusAnnouncer() func(string) {
 	if C.notification_supported() == 0 {
 		return nil
 	}

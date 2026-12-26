@@ -5,6 +5,7 @@ import { Actions, Button, Input, Select, Table } from './components';
 import { GraphView, type Positions } from './graph-view';
 import { CatalogChoice, type Run } from './screens';
 import { clockLabel, clockSeconds, type OpenSource } from './source-link';
+import { useNativeStatusAnnouncements } from './status-announcement';
 
 type Node = { id: string; kind: string; label: string };
 type Citation = {
@@ -79,8 +80,10 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
   const [positions, setPositions] = useState<Positions>({});
   const [paused, setPaused] = useState(true);
   const [filter, setFilter] = useState('');
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<{ message: string }>();
   const [busy, setBusy] = useState(false);
+  const nativeStatus = useNativeStatusAnnouncements(client.bridge);
+  const spoken = useRef<{ outcome: Page | { message: string }; status: string }>(undefined);
   const request = useRef<AbortController | undefined>(undefined);
   const consumedSeed = useRef<typeof seed>(undefined);
   const connectionHeading = useRef<HTMLHeadingElement>(null);
@@ -102,7 +105,7 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
-    setProblem('');
+    setProblem(undefined);
     try {
       const basis = mode === 'expand' || mode === 'page' ? frame?.page.basis : undefined;
       const page: Page = await client.call('graph.neighborhood', '', {
@@ -118,9 +121,9 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
     } catch (error) {
       if (controller.signal.aborted || error instanceof StaleResponse) return false;
       if (error instanceof RuntimeError && error.code === 'conflict') {
-        setProblem('The graph changed. Refresh the neighborhood to see its current connections.');
+        setProblem({ message: 'The graph changed. Refresh the neighborhood to see its current connections.' });
       } else {
-        setProblem('This neighborhood could not be loaded. Refresh it or browse the Library.');
+        setProblem({ message: 'This neighborhood could not be loaded. Refresh it or browse the Library.' });
       }
       return true;
     } finally {
@@ -170,29 +173,39 @@ export function Relationships({ client, run, active, seed, openSource, openLibra
   const description = (edge: Edge) => `${label(edge.from)} → ${label(edge.to)}`;
   const connectionName = (edge: Edge) => `${relationshipName(edge)}, ${label(edge.from)} to ${label(edge.to)}`;
   const refreshNode = page?.root.id ?? (choice ? seedType + ':' + choice : seed?.id);
-  const status = busy ? 'Loading connections…' : problem ||
+  const status = busy ? 'Loading connections…' : problem?.message ||
     (page?.graph_state === 'current'
       ? edges.length === 0 ? 'No connections match this view.' : `${edges.length} ${edges.length === 1 ? 'connection' : 'connections'} shown.`
       : page ? (page.graph_state === 'lagging'
         ? 'The evidence graph is catching up with the catalog.'
         : 'The evidence graph is unavailable.') + ' Browse recordings in the Library or refresh this neighborhood.' : '');
+  const outcome = busy ? undefined : problem ?? page;
+  useEffect(() => {
+    if (!active || !nativeStatus || !outcome || !status) return;
+    if (spoken.current?.outcome === outcome && spoken.current.status === status) return;
+    spoken.current = { outcome, status };
+    void client.bridge.AnnounceDesktopStatus?.(status).catch(() => {});
+  }, [active, client, nativeStatus, outcome, status]);
+
   return <>
     <section className="work-panel" aria-labelledby="relationship-start-title">
       <h2 id="relationship-start-title">Explore relationships</h2>
       <form className="view-toolbar" onSubmit={event => {
         event.preventDefault();
-        if (choice) void load(`${seedType}:${choice}`, 'start');
+        if (choice && !busy) void load(`${seedType}:${choice}`, 'start');
       }}>
         <Select label="Start with" value={seedType} options={seedTypes}
           onChange={value => { setSeedType(value); setChoice(''); }} />
         <CatalogChoice key={currentType.operation} label={currentType.label} operation={currentType.operation}
           client={client} run={run} enabled={active} value={choice} onChange={setChoice}
           empty={`Choose a ${currentType.label.toLowerCase()}`} />
-        <Button type="submit" disabled={!choice || busy}>Show connections</Button>
+        <Button type="submit" disabled={!choice} aria-disabled={busy || undefined}>Show connections</Button>
       </form>
-      <div className="view-status" role="status">{status}</div>
+      <div className="view-status" role="status" aria-live={nativeStatus ? 'off' : 'polite'}>{status}</div>
       {(page || problem) && <Actions>
-        {refreshNode && <Button variant="secondary" disabled={busy} onClick={() => void load(refreshNode, 'refresh')}>Refresh neighborhood</Button>}
+        {refreshNode && <Button variant="secondary" aria-disabled={busy || undefined} onClick={() => {
+          if (!busy) void load(refreshNode, 'refresh');
+        }}>Refresh neighborhood</Button>}
         <Button variant="ghost" onClick={openLibrary}>Browse Library</Button>
       </Actions>}
     </section>

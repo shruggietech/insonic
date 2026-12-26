@@ -225,6 +225,7 @@ test('Relationships expands and inspects a late citation, then restores list sta
   await click('Show connections');
   const relationships = document.querySelector('[aria-label="Relationships"]');
   const status = relationships.querySelector('[role="status"]');
+  assert.equal(status.getAttribute('aria-live'), 'polite');
   await fill('Filter connections','no such passage');
   assert.equal(status.textContent,'No connections match this view.');
   await click('List view');
@@ -270,6 +271,71 @@ test('Relationships expands and inspects a late citation, then restores list sta
   assert.match(document.body.textContent,/graph is unavailable/);
   await click('Browse Library');
   assert.equal(document.querySelector('h1').textContent,'Library');
+ } finally {await unmount();}
+});
+
+test('Relationships announces completed results, repeated failures, and recovery once', async () => {
+ const b = mock(), operate = b.Operate;
+ const speaker = {id: 'speaker:' + qid, kind: 'speaker', label: 'Alex'};
+ const cue = {id: 'cue:' + mid, kind: 'cue', label: 'Source statement'};
+ const announced = [];
+ let state = 'empty', finish;
+ b.HasNativeStatusAnnouncements = async () => true;
+ b.AnnounceDesktopStatus = async message => { announced.push(message); };
+ b.Operate = async request => {
+  const response = await operate(request);
+  if (request.operation === 'speakers.list') {
+   return {...response, result: {items: [{speaker: {id: qid, name: 'Alex'}}]}};
+  }
+  if (request.operation !== 'graph.neighborhood') return response;
+  if (state === 'conflict') return {...response, error: {code: 'conflict', message: 'Changed'}};
+  const result = {
+   root: speaker, nodes: [cue], adapter: 'ladybugdb', basis: 'basis',
+   graph_state: state === 'unavailable' ? state : 'current',
+   edges: state === 'recovered' ? [{id: 'edge', kind: 'mentions-term', from: cue.id, to: speaker.id}] : [],
+  };
+  if (state === 'pending') return new Promise(resolve => { finish = () => resolve({...response, result}); });
+  return {...response, result};
+ };
+ await mount(b);
+ try {
+  await click('Relationships');
+  await fill('Start with', 'speaker');
+  await fill('Speaker', qid);
+  await click('Show connections');
+  const status = document.querySelector('[aria-label="Relationships"] [role="status"]');
+  const empty = 'No connections match this view.';
+  const unavailable = 'The evidence graph is unavailable. Browse recordings in the Library or refresh this neighborhood.';
+  const conflict = 'The graph changed. Refresh the neighborhood to see its current connections.';
+  assert.equal(status.getAttribute('aria-live'), 'off');
+  assert.equal(status.textContent, empty);
+  await click('List view');
+  assert.deepEqual(announced, [empty]);
+  const refresh = button('Refresh neighborhood');
+  refresh.focus();
+  state = 'unavailable';
+  await click('Refresh neighborhood');
+  await click('Refresh neighborhood');
+  assert.equal(document.activeElement, refresh);
+  assert.equal(status.textContent, unavailable);
+  assert.deepEqual(announced, [empty, unavailable, unavailable]);
+  state = 'conflict';
+  await click('Refresh neighborhood');
+  assert.equal(status.textContent, conflict);
+  state = 'recovered';
+  await click('Refresh neighborhood');
+  assert.equal(status.textContent, '1 connection shown.');
+  state = 'pending';
+  await click('Refresh neighborhood');
+  assert.equal(status.textContent, 'Loading connections…');
+  assert.equal(refresh.getAttribute('aria-disabled'), 'true');
+  const reads = b.calls.filter(call => call.operation === 'graph.neighborhood').length;
+  await click('Refresh neighborhood');
+  assert.equal(b.calls.filter(call => call.operation === 'graph.neighborhood').length, reads);
+  await click('Jobs');
+  await act(async () => finish());
+  await click('Explore');
+  assert.deepEqual(announced, [empty, unavailable, unavailable, conflict, '1 connection shown.']);
  } finally {await unmount();}
 });
 
