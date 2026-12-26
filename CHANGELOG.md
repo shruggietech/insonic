@@ -31,7 +31,8 @@ All notable changes to this project will be documented here. The format follows 
 ### Fixed
 
 - Move keyboard focus into a selected Library result set and announce its
-  counts. Give relationship actions distinct accessible names, share the
+  counts, including in Orca on Linux after filtering or refresh. Give
+  relationship actions distinct accessible names, share the
   connection filter across graph and list, and expose a keyboard-friendly
   playback control alongside the native media player.
 

@@ -3,7 +3,7 @@
 Use the exact desktop archive and its bundled CLI. Record the archive name,
 SHA-256 and source revision before testing. Extract a fresh copy for each
 platform. Use a disposable OS account or desktop session and a separate
-fixture directory for each participant. Keep screen-reader configuration
+fixture directory for each run. Keep screen-reader configuration
 and speech traces inside that session.
 
 ```text
@@ -14,16 +14,15 @@ The fixture uses documented repository sample media with filesystem
 storage, SQLite and LadybugDB. It creates 29 entries, 28 dated and one
 undated. June 12 has 27 matches, spanning two pages. One video has
 approximate bounds crossing into July and a transcript connection at
-18.95 seconds. Recreate the fixture between participants. Prepare a
+18.95 seconds. Recreate the fixture between runs. Prepare a
 temporary destination and a missing file choice for recovery before
 starting. Set up a working local answer provider for the Ask task.
 Record provider limitations separately if it is unavailable.
 
-## Prompts to give participants
+## Task outcomes
 
-Provide the assigned fixture path, file inputs, and export destination as
-needed. Read the following outcome without naming a view, control, or
-keyboard shortcut. Let participants look up help on their own.
+Use the assigned fixture path, file inputs, and export destination as
+needed. Start each task from the corresponding packaged view or state.
 
 | Task | Prompt |
 | --- | --- |
@@ -35,25 +34,22 @@ keyboard shortcut. Let participants look up help on their own.
 | Ask and evidence | Select two relevant passages, ask what they say, and verify the answer by playing a cited source. Return to your original search without losing it. |
 | Manage and help | Identify how to adjust appearance for this app and how to find its installed instructions. Identify where to manage people, terms, and processing work. |
 
-## Observer instructions
+## Record the replay
 
-Run a clean first-time attempt and a returning-operator attempt. Start
-each timed task when the prompt ends and stop when its outcome is reached,
-the operator abandons it, or assistance begins. Record the time, wrong
-turns, help use, and first correction. Mark an attempt that needed a
-navigation hint as assisted even if the operator ultimately succeeded.
-Record the observed failure or recovery alongside the expected result.
-Keep this observer key and the accessibility test steps out of the
-participant-facing material.
+Run clean startup and reopen a populated library. Record the observed
+failure or recovery alongside the expected result. If timing a task,
+measure from the first action to completion or failure and record the
+input approach used. Independent operators are outside the acceptance
+requirements.
 
 Record host and OS build, package revision and digest, WebView version,
 viewport, display scaling, text size, theme, input mode, and screen-reader
-version where applicable. Record participant cohort using an anonymous
-label. Use a separate row for each task, platform and mode.
+version where applicable. Use a separate row for each task, platform and
+mode.
 
-| Cohort and mode | Task | Build and environment | Result | Time | Wrong turns and help | Evidence and limitations |
+| Verification mode | Task | Build and environment | Result | Time | Failure and recovery | Evidence and limitations |
 | --- | --- | --- | --- | --- | --- | --- |
-| First-time or returning, keyboard or screen reader | Prompt name | Exact build, host, configuration | Unassisted / assisted / blocked / unverified | mm:ss | Observed actions only | Sanitized excerpt, issue or test reference |
+| Packaged keyboard, native screen reader or automation | Task name | Exact build, host, configuration | Passed / blocked / unverified | mm:ss if measured | Observed actions only | Sanitized excerpt, issue or test reference |
 
 ## Keyboard and screen-reader coverage
 
@@ -65,6 +61,11 @@ keyboard activation and timing of both sources, including real Start and
 Pause actions, and restored focus on each return. Exercise the chart and
 graph as well as their table/list alternatives. During failure, the
 catalog must still be reachable through Library.
+
+On Linux, capture Orca speech after a Library drill and after refreshing
+the results. Verify the spoken count against the on-screen count and
+confirm focus on Recordings after the drill and on Refresh library after
+refresh.
 
 Use 1200 × 800 and 720 × 600, 100–200% display scale where supported
 and 200% text, light and dark themes, high contrast, reduced motion and

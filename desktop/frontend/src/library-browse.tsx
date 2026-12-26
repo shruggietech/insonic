@@ -76,6 +76,8 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
   const returnControl = useRef('');
   const focusFilteredList = useRef(false);
   const viewTitle = useRef<HTMLHeadingElement>(null);
+  const [nativeCounts, setNativeCounts] = useState(false);
+  const announcedCount = useRef<{ result: Result; selection?: LibraryDrill }>(undefined);
   const [unpinned, setUnpinned] = useState<LibraryDrill>();
   const epoch = selection !== unpinned ? selection?.epoch : undefined;
   const [group, setGroup] = useState<Group>('year');
@@ -95,6 +97,21 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
     view === 'timeline' ? { view, ...range, group_by: group } : { view };
   const key = JSON.stringify([refreshKey, reload, request]);
   const result = current?.key === key ? current.data : undefined;
+
+  useEffect(() => {
+    let active = true;
+    void client.bridge.HasNativeLibraryCountAnnouncements?.().then(supported => {
+      if (active) setNativeCounts(supported);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [client]);
+
+  useEffect(() => {
+    if (!enabled || !nativeCounts || view !== 'recordings' || loading || !result) return;
+    if (announcedCount.current?.result === result && announcedCount.current.selection === selection) return;
+    announcedCount.current = { result, selection };
+    void client.bridge.AnnounceLibraryCount?.(result.items.length, result.total).catch(() => {});
+  }, [client, enabled, nativeCounts, view, loading, result, selection]);
 
   useLayoutEffect(() => {
     if (enabled && view === 'recordings' && focusFilteredList.current) {
@@ -201,7 +218,7 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
       }}>Back to {recordingOrigin}</Button>}
       <Button variant="ghost" onClick={refresh}>Refresh library</Button>
     </div>
-    <div role="status" className="view-status">{status}</div>
+    <div role="status" aria-live={nativeCounts ? 'off' : undefined} className="view-status">{status}</div>
     {error && <p role="alert" className="view-message">{error}</p>}
     {view === 'overview' && result && (result.total === 0 ?
       <><p className="view-message">Your library is empty.</p><Button onClick={() => navigate('import')}>Import a recording</Button></> :

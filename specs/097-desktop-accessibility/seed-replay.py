@@ -106,6 +106,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cli', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True,
-                        help='New empty parent directory for this independent replay')
+                        help='New empty parent directory for this packaged replay')
     options = parser.parse_args()
     fixture(options.output.resolve(), options.cli.resolve())

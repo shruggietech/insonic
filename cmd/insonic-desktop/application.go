@@ -55,6 +55,7 @@ func applicationOptions(bridge *desktop.Bridge, startup, domReady func(context.C
 		Title: "insonic", Width: 1200, Height: 800, MinWidth: 720, MinHeight: 600, StartHidden: hidden,
 		Menu: desktop.ApplicationMenu(runtime.GOOS, requestQuit, navigate),
 		OnStartup: func(ctx context.Context) {
+			desktop.SetLibraryCountAnnouncer(bridge, nativeLibraryCountAnnouncer())
 			desktop.SetPicker(bridge, func(kind string) (string, error) {
 				switch kind {
 				case "workspace":

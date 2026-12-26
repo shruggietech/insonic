@@ -12,11 +12,18 @@ branding and control patterns.
 3. Qualify packages on Windows and Ubuntu 24.04. Use a desktop session
    with a native screen reader for actual announcements and input, with
    separate records from scripted checks.
-4. Replay the task outcomes with independent operators when available.
-   Report discrepancies and blockers to #296 and #304 with exact evidence.
+4. Replay the task outcomes on the packaged candidate. Report discrepancies
+   and blockers to #296 and #304 with exact evidence.
 
 The maintained qualification harness supplies deterministic, disposable
 fixtures. A Playwright accessibility snapshot can confirm published names
 and states for regression tests. Speech observation is an independent
 check. No runtime contract, provider election, or new installer dependency
 is required.
+
+On Ubuntu 24.04, Orca spoke controls in the WebKitGTK document while both
+implicit and explicit web live-region updates produced no speech. A
+control using ATK's notification signal produced speech with focus still
+on its trigger. Use that existing GTK facility for completed Library
+counts when available. Keep the web status on Windows and other hosts
+without that capability.
