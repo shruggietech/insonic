@@ -16,10 +16,11 @@ function playbackIdentity(row:Obj){return {mediaID:row.media_id,mediaRevision:ro
 const exploreViews = ['Find', 'Relationships', 'Ask', 'Saved Queries'] as const;
 export type ExploreView = typeof exploreViews[number];
 
-export function Explore({client, run, active, seed, selection, onRoute, openSource, openLibrary, returnFocus}: {
+export function Explore({client, run, active, seed, selection, onRoute, openSource, openLibrary, returnFocus, openJob}: {
  client: Client; run: Run; active: boolean; seed?: { id: string };
  selection?: ExploreView; onRoute: (view: ExploreView) => void;
  openSource: OpenSource; openLibrary: () => void;
+ openJob?: (id: string) => void;
  returnFocus: RefObject<HTMLElement | undefined>;
 }) {
  const view = selection ?? 'Find';
@@ -64,7 +65,7 @@ export function Explore({client, run, active, seed, selection, onRoute, openSour
    seed={seed} openSource={openSource} openLibrary={openLibrary} />)}
   {pane('Ask', <Answers client={client} run={run} active={active && view === 'Ask'} passages={passages}
    scope={scope === 'selected' && passages.length ? 'selected' : 'all'} onScope={setScope}
-   onClear={clearPassages} openSource={openSource} />)}
+   onClear={clearPassages} openSource={openSource} openJob={openJob} />)}
   {pane('Saved Queries', <SavedQueries client={client} run={run} active={active && view === 'Saved Queries'} />)}
  </>;
 }
@@ -74,6 +75,8 @@ function SavedQueries({client,run,active}:{client:Client;run:Run;active:boolean}
  const [mediaID,setMediaID]=useState(''),[speakerID,setSpeakerID]=useState(''),[start,setStart]=useState(''),[end,setEnd]=useState(''),[modelKind,setModelKind]=useState(''),[depth,setDepth]=useState('1'),[relationships,setRelationships]=useState('');
  const [selected,setSelected]=useState<Obj>(),[recording,setRecording]=useState<Obj>({items:[]}),[saved,setSaved]=useState<Obj[]>([]),[versions,setVersions]=useState<Obj[]>([]),[queryID,setQueryID]=useState(''),[queryRevision,setQueryRevision]=useState(0),[title,setTitle]=useState('Current source search'),[layoutID,setLayoutID]=useState(uuid()),[layoutRevision,setLayoutRevision]=useState(0),[positions,setPositions]=useState<Positions>({}),[paused,setPaused]=useState(false);
  const [graphFilter,setGraphFilter]=useState('');
+ const [indexStatus, setIndexStatus] = useState('');
+ const [indexing, setIndexing] = useState(false);
  const queryRequest=useRef(0),sourceRequest=useRef(0),savedRequest=useRef(0),alive=useRef(true);
  const inventoryRead=useRef(0);
  const playback=usePlayback(client,()=>{
@@ -134,6 +137,25 @@ function SavedQueries({client,run,active}:{client:Client;run:Run;active:boolean}
   const request=++queryRequest.current;const response=await client.call('query.run','',definition??queryDefinition(cursor));
   if(!alive.current||request!==queryRequest.current)return;setQuery(previous=>({...response,items:cursor?[...previous.items,...response.items]:response.items,edges:cursor?[...(previous.edges??[]),...(response.edges??[])]:response.edges??[]}));
  };
+ const rebuild = () => run(async () => {
+  setIndexing(true);
+  setIndexStatus('Rebuilding the evidence graph…');
+  assistanceFence.current++;
+  try {
+   await client.call('graph.rebuild');
+   setIndexStatus('The evidence graph was rebuilt.');
+   try {
+    await execute();
+   } catch (error) {
+    if (!(error instanceof StaleResponse)) setIndexStatus('The evidence graph was rebuilt. Query results could not be refreshed; run the query again.');
+   }
+  } catch (error) {
+   if (error instanceof StaleResponse) setIndexStatus('The rebuild outcome was not confirmed. Refresh the neighborhood to check graph freshness.');
+   else setIndexStatus('Evidence indexing could not finish. Check the graph connection and try again. Library browsing remains available.');
+  } finally {
+   setIndexing(false);
+  }
+ });
  const inspect=async(row:Obj)=>{
   const request=++sourceRequest.current;playback.keepOnly(playbackIdentity(row));setSelected(row);setRecording({items:[]});
   if(row.media_id){const response=await client.call('timeline.recording',row.media_id,{pagination:{limit:100}});if(alive.current&&request===sourceRequest.current){setRecording(response);if(!row.document_digest&&response.items.length){const current=response.items[0];setSelected({...row,recording_revision:current.recording_revision,document_digest:current.document_digest})}}}
@@ -178,7 +200,8 @@ function SavedQueries({client,run,active}:{client:Client;run:Run;active:boolean}
     <Input label="Words or terms" value={text} onChange={editField('text',setText)}/><Actions><Input label="Media ID filter" value={mediaID} onChange={editField('media_ids',setMediaID)}/><Input label="Speaker ID filter" value={speakerID} onChange={editField('speaker_ids',setSpeakerID)}/><Input label="Model kind filter" value={modelKind} onChange={editField('model_kind',setModelKind)}/></Actions>
     <Actions><Input label="Source interval start (microseconds)" value={start} onChange={editField('source_interval',setStart)}/><Input label="Source interval end (microseconds)" value={end} onChange={editField('source_interval',setEnd)}/><Input label="Relationship depth" type="number" value={depth} onChange={editField('max_depth',setDepth)}/><Input label="Relationship types (comma separated)" value={relationships} onChange={editField('relationship_types',setRelationships)}/></Actions>
    </>:<><Area label="Native read query" value={native} onChange={editField('native',setNative)}/><Area label="Typed parameters JSON" value={params} onChange={editField('parameters',setParams)}/></>}
-   <Actions><Button onClick={()=>run(()=>execute())}>Run current query</Button><Button onClick={()=>run(async()=>{assistanceFence.current++;const request=++queryRequest.current;const r=await client.call('query.explain','',queryDefinition());if(alive.current&&request===queryRequest.current)setQuery({items:[],explanation:r})})}>Explain query</Button><Button onClick={()=>run(async()=>{assistanceFence.current++;await client.call('graph.rebuild');await execute()})}>Rebuild evidence graph</Button></Actions>
+   <Actions><Button onClick={()=>run(()=>execute())}>Run current query</Button><Button onClick={()=>run(async()=>{assistanceFence.current++;const request=++queryRequest.current;const r=await client.call('query.explain','',queryDefinition());if(alive.current&&request===queryRequest.current)setQuery({items:[],explanation:r})})}>Explain query</Button><Button disabled={indexing} onClick={rebuild}>Rebuild evidence graph</Button></Actions>
+   {indexStatus && <p role="status">{indexStatus}</p>}
    <Input label="Saved query title" value={title} onChange={v=>{assistanceFence.current++;setTitle(v)}}/>
    <Actions><Button onClick={()=>run(async()=>{const id=queryID||uuid();const q=await client.call('query.save',id,{expected_revision:queryRevision,query:queryDefinition()});if(!alive.current)return;setQueryID(id);setQueryRevision(q.revision);await refreshSaved()})}>Save query version</Button><Button onClick={()=>{assistanceFence.current++;savedRequest.current++;setQueryID('');setQueryRevision(0);setVersions([]);setLayoutID(uuid());setLayoutRevision(0)}}>Create separate saved query</Button><Select label="Saved query" value={queryID} onChange={id=>{if(id)run(()=>chooseSaved(id))}} options={[{value:'',label:'Choose saved query'},...saved.map(q=>({value:q.query_id,label:q.title}))]}/>{versions.length>1&&<Select label="Saved query revision" value={String(queryRevision)} onChange={v=>run(()=>chooseSaved(queryID,Number(v)))} options={versions.map(v=>({value:String(v.revision),label:'Version '+v.revision}))}/> }</Actions>
    {query.graph_error&&<p role="status">Showing accepted current catalog evidence. Graph publication is unavailable ({query.graph_error}).</p>}

@@ -145,8 +145,6 @@ export function App({ bridge }: { bridge: NativeBridge }) {
     setBusy(previous => ({ ...previous, [token]: (previous[token] ?? 0) + 1 }));
     try {
       await action();
-      if (token === generation.current)
-        setNotice('Current workspace state refreshed.');
     } catch (e) {
       if (!(e instanceof StaleResponse) && token === generation.current)
         setError(
@@ -494,7 +492,8 @@ export function App({ bridge }: { bridge: NativeBridge }) {
               <Explore client={client} run={run} active={screen === 'Explore'} seed={route.seed} selection={route.explore}
                 onRoute={explore => navigate({ screen: 'Explore', explore, seed: route.seed })}
                 returnFocus={exploreReturnFocus} openSource={openSource}
-                openLibrary={() => setLibraryRoute({ view: 'recordings' })} />
+                openLibrary={() => setLibraryRoute({ view: 'recordings' })}
+                openJob={id => navigate({ screen: 'Jobs', jobID: id, jobOrigin: 'Explore' })} />
             </section>}
             {workspace && <div hidden={grouped !== 'People & Terms'} key={`people:${workspaceSelection}`}>
               {section(['Speakers', 'Terms'])}
@@ -513,8 +512,9 @@ export function App({ bridge }: { bridge: NativeBridge }) {
                   const origin = route.jobOrigin;
                   if (origin) returnTo(previous => previous.screen === origin, () => go(origin));
                 }}>Return to {route.jobOrigin}</Button>}
-                <Jobs client={client} run={run} initialWorkID={route.jobID} view={route.jobs ?? 'Active'}
-                  onView={jobs => navigate({ ...route, jobs })} onJob={jobID => navigate({ ...route, jobID })} />
+                <Jobs client={client} initialWorkID={route.jobID} view={route.jobs ?? 'Active'}
+                  onView={jobs => navigate({ ...route, jobs })} onJob={jobID => navigate({ ...route, jobID })}
+                  openRecording={recording => setLibraryRoute({ recording, section: 'Processing history' })} />
               </> : screen === 'Import presets' ? <>
                 <nav className="library-browse-nav" aria-label="Library views">
                   {libraryViews.map(item => <Button key={item.value} variant="ghost"
@@ -526,6 +526,7 @@ export function App({ bridge }: { bridge: NativeBridge }) {
                 : screen === 'Models' ? <SpeakerModels client={client} run={run} />
                 : <Settings client={client} run={run} appearance={applyAppearance}
                   onSetup={bridge.SetupDraft ? () => enterSetup('current') : undefined}
+                  openJob={id => navigate({ screen: 'Jobs', jobID: id, jobOrigin: 'Settings' })}
                   onWorkspace={value => adoptWorkspace(value)} />}
             </section>}
           </div>

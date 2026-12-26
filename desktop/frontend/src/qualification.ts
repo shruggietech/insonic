@@ -488,10 +488,8 @@ async function qualifyJourney(
   if (!videoAdmissionID || !admissionIDs.has('Desktop qualification audio') || admissionIDs.size !== 2)
     throw new Error('The two mounted imports did not resolve to their recorded media titles.');
   const showsJob = (id: string) => {
-    const jobs = document.querySelector('[aria-label="Jobs controls"]');
-    const fields = jobs?.querySelector('dl.facts')?.children;
-    return jobs?.querySelector('h3')?.textContent === 'Job details' && !!fields && [...fields].some(field =>
-      field.querySelector('dt')?.textContent === 'id' && field.querySelector('dd')?.textContent === id);
+    const job = document.querySelector('[aria-label="Jobs controls"] [aria-label="Job details"]');
+    return job?.querySelector('[aria-label="Job ID"]')?.textContent === id;
   };
   await click('Open import job');
   await wait(() => showsJob(videoAdmissionID), 'The import outcome did not open the exact durable video import job.');
@@ -641,13 +639,14 @@ async function qualifyJourney(
   await click('Jobs');
   await click('History');
   await click('Refresh jobs');
-  const inspect = [...document.querySelectorAll('button')].find(
-    (b) => b.textContent === 'Inspect job',
+  const inspect = () => [...document.querySelectorAll('button')].find(
+    (b) => b.textContent === 'Inspect job' && b.getClientRects().length,
   );
-  if (!inspect) throw new Error('Durable jobs missing.');
-  qualificationAction(() => inspect.click());
+  await wait(() => !!inspect(), 'Durable jobs missing.');
+  qualificationAction(() => inspect()?.click());
   stage('Inspect durable job');
-  await idle();
+  await wait(() => !!document.querySelector('[aria-label="Job details"] [aria-label="Job ID"]'),
+    'Durable job did not finish loading.');
   flags.ui_jobs = 'passed';
   await qualificationProgress(bridge, 'explore-calendar');
   await click('Library');
@@ -971,6 +970,79 @@ async function qualifyJourney(
   if ((await bridge.Show()).workspace_id !== workspace)
     throw new Error('Recent libraries opened the wrong workspace.');
   flags.ui_library_switching = 'passed';
+
+  await qualificationProgress(bridge, 'job-recovery');
+  const details = () => document.querySelector('[aria-label="Job details"]');
+  const inspectJob = async (id: string) => {
+    const row = () => [...document.querySelectorAll<HTMLButtonElement>('button[aria-label]')]
+      .find(control => control.getAttribute('aria-label') === `Inspect job ${id}` && control.getClientRects().length);
+    await wait(() => !!row(), 'The expected durable job was absent from its group.');
+    qualificationAction(() => row()!.click());
+    await wait(() => details()?.textContent?.includes(id) === true, 'The wrong durable job opened.');
+    await wait(() => document.activeElement === details()?.querySelector('h3'), 'The opened job did not receive keyboard focus.');
+  };
+  await goTo('Jobs');
+  await click('Needs attention');
+  await inspectJob(fixtures.interrupted_job_id);
+  if (!details()?.textContent?.includes('Interrupted') || details()?.textContent?.includes('Retry this job'))
+    throw new Error('Interrupted assembly did not disclose its recovery requirements.');
+  await click('Cancel this job');
+  await wait(async () => (await call('work.show', fixtures.interrupted_job_id)).state === 'cancelled',
+    'Cancelling the recovered job did not persist.');
+
+  const importWork = await call('media.import', '', {
+    kind: 'import-manifest', schema_version: '1.8.0',
+    items: [
+      { source: fixtures.audio_path, title: 'Qualification recovery import', new_entry: true },
+      { source: fixtures.audio_path + '.missing' },
+    ],
+  });
+  const importID: string = importWork.work_id;
+  let originalGeneration = 0;
+  await wait(async () => {
+    const work = await call('work.show', importID);
+    if (work.state !== 'failed' || work.partial !== true) return false;
+    originalGeneration = work.generation;
+    return true;
+  }, 'The mixed import did not retain partial results.');
+  const initial = await call('work.results', importID, { limit: 25 });
+  const admittedID = initial.items.find((item: Obj) => item.state === 'admitted')?.media_id;
+  if (!admittedID || !initial.items.some((item: Obj) => item.state === 'failed'))
+    throw new Error('The import lacked an accepted recording or a failed item.');
+  await click('Refresh jobs');
+  const nativeOperate = bridge.Operate;
+  try {
+    bridge.Operate = request => request.operation === 'work.results' && request.item_id === importID
+      ? Promise.resolve({ workspace_id: workspace, error: { code: 'unavailable', message: 'Qualification readback interrupted.' } })
+      : nativeOperate(request);
+    await inspectJob(importID);
+    await wait(() => details()?.textContent?.includes('Results are temporarily unavailable') === true,
+      'Failed readback did not expose recovery.');
+    if (!details()?.textContent?.includes('Partial outcome'))
+      throw new Error('Readback failure hid the accepted import outcome.');
+  } finally {
+    bridge.Operate = nativeOperate;
+  }
+  qualificationAction(() => button('Refresh selected job').click());
+  await wait(() => details()?.textContent?.includes(admittedID) === true &&
+    !details()?.textContent?.includes('Results are temporarily unavailable'), 'Refreshing did not recover the existing outcome.');
+  await click('Retry this job');
+  await wait(async () => {
+    const work = await call('work.show', importID);
+    return work.generation > originalGeneration && work.state === 'failed' && work.partial === true;
+  }, 'Retry did not settle on the original job.');
+  const retried = await call('work.results', importID, { limit: 25 });
+  if (retried.items.find((item: Obj) => item.state !== 'failed')?.media_id !== admittedID)
+    throw new Error('Retry duplicated the accepted recording.');
+  await click('Change library');
+  await click('Qualification switch target');
+  await wait(() => document.querySelector('.active-library')?.textContent?.includes('Qualification switch target') === true,
+    'The neighboring library did not open during job recovery.');
+  await click('Change library');
+  await click(fixtures.primary_label);
+  await wait(() => showsJob(importID) && details()?.textContent?.includes('Partial outcome') === true,
+    'Reopening the library did not restore the exact inspected job and outcome.');
+  flags.ui_jobs_recovery = 'passed';
 
   await qualificationProgress(bridge, 'keyboard-help');
   for (const field of document.querySelectorAll('input,select,textarea'))

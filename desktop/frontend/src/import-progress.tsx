@@ -2,17 +2,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { StaleResponse, type Client, type Obj } from './client';
 import { Actions, Button, Table } from './components';
+import { isActiveJob, jobStage, jobState } from './job-status';
 
-const complete = (state: string) => ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(state);
+const complete = (state: string) => !['pending', 'running', 'blocked'].includes(state);
 const readable = (value: string) => value.replace(/[-_]/g, ' ');
 const importStates: Record<string, string> = {
   admitted: 'Added to the library', skipped: 'Existing recording kept',
   replaced: 'Recording updated', failed: 'Import failed',
 };
 
-export function ImportProgress({ client, workID, openRecording, openJob, onSettled }: {
+export function ImportProgress({ client, workID, active, openRecording, openJob, onSettled }: {
   client: Client; workID: string; openRecording: (id: string) => void; openJob?: (id: string) => void;
-  onSettled?: () => void;
+  onSettled?: () => void; active?: boolean;
 }) {
   const [state, setState] = useState<{ work: Obj; items?: Obj[]; jobs?: Obj[]; biographyWork?: string; biographyState?: string }>();
   const [error, setError] = useState('');
@@ -20,6 +21,7 @@ export function ImportProgress({ client, workID, openRecording, openJob, onSettl
   const reported = useRef<string | undefined>(undefined);
 
   useEffect(() => {
+    if (active === false) return;
     const owned = new AbortController();
     const workspace = client.workspace;
     let timer: ReturnType<typeof setTimeout>;
@@ -28,20 +30,21 @@ export function ImportProgress({ client, workID, openRecording, openJob, onSettl
         const work = await client.call('work.show', workID, undefined, owned.signal);
         if (owned.signal.aborted) return;
         setState(prior => ({ ...prior, work }));
-        let pending = !complete(work.state);
-        if (!pending) {
+        let pending = isActiveJob(work);
+        if (complete(work.state)) {
           const page = await client.call('work.results', workID, { limit: 25 }, owned.signal);
           const items: Obj[] = page.items ?? [];
           const ids = [...new Set<string>(items.flatMap(item => item.queued_job_ids ?? []))];
-          const jobs = await Promise.all(ids.map(id => client.call('work.show', id, undefined, owned.signal)));
+          const details = await Promise.allSettled(ids.map(id => client.call('work.show', id, undefined, owned.signal)));
           if (owned.signal.aborted) return;
+          const jobs = details.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
           setState({ work, items, jobs, biographyWork: page.biography_work_id, biographyState: page.biography_state });
-          const settled = jobs.flatMap((job, index) => complete(job.state) ? [ids[index] + ':' + job.state] : []).sort().join('|');
+          const settled = jobs.flatMap(job => complete(job.state) ? [(job.work_id ?? job.id) + ':' + job.state] : []).sort().join('|');
           if (reported.current !== settled) {
             reported.current = settled;
             onSettled?.();
           }
-          pending = jobs.some(job => !complete(job.state));
+          pending = jobs.some(isActiveJob);
         }
         setError('');
         if (pending) timer = setTimeout(() => void poll(), 1000);
@@ -56,12 +59,12 @@ export function ImportProgress({ client, workID, openRecording, openJob, onSettl
     };
     void poll();
     return () => { owned.abort(); clearTimeout(timer); };
-  }, [client, workID, refresh, onSettled]);
+  }, [client, workID, active, refresh, onSettled]);
 
   return <section aria-label="Import progress">
     <h3>Import progress</h3>
-    <p role="status">{state ? readable(state.work.state) + (state.work.phase ? ` · ${readable(state.work.phase)}` : '') : 'Checking the import job…'}</p>
-    {error && <p>{error}</p>}
+    <p role="status">{state ? `Import: ${jobState(state.work)}${state.work.phase ? ` · ${jobStage(state.work)}` : ''}` : 'Checking the import job…'}</p>
+    {error && <p role="alert">{state?.work.state === 'succeeded' ? 'The import completed. ' : ''}{error}</p>}
     <Actions>
       <Button variant="secondary" onClick={() => setRefresh(value => value + 1)}>Refresh import status</Button>
       {openJob && <Button variant="secondary" onClick={() => openJob(workID)}>Open import job</Button>}
@@ -76,7 +79,7 @@ export function ImportProgress({ client, workID, openRecording, openJob, onSettl
         <td>{item.queued_job_ids?.length ? item.queued_job_ids.map((id: string) => {
           const job = state.jobs?.find(value => value.id === id || value.work_id === id);
           return <div key={id}>
-            {job ? readable(job.state) + (job.phase ? ` · ${readable(job.phase)}` : '') : 'Queued'}
+            {job ? jobState(job) + (job.phase ? ` · ${jobStage(job)}` : '') : 'Processing status unavailable'}
             {openJob && <Button variant="ghost" onClick={() => openJob(id)}>Open processing job</Button>}
           </div>;
         }) : 'No processing job'}</td>

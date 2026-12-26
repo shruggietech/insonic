@@ -27,6 +27,7 @@ type domainFlags struct {
 	legacySidecar                                   bool
 	revision                                        int64
 	after                                           string
+	workGroup                                       string
 	afterOrdinal                                    int64
 	limit                                           int
 	newEntry                                        bool
@@ -227,6 +228,11 @@ func parseFlags(args []string) ([]string, domainFlags, error) {
 			if e != nil || f.afterOrdinal < 0 {
 				return nil, f, contracts.Fail("invalid_request")
 			}
+		case "--group":
+			if value != "active" && value != "attention" && value != "history" {
+				return nil, f, contracts.Fail("invalid_request")
+			}
+			f.workGroup = value
 		case "--limit":
 			var e error
 			f.limit, e = strconv.Atoi(value)
@@ -377,14 +383,19 @@ func parseDomain(args []string) (string, string, json.RawMessage, error) {
 		data, err := payload(request)
 		return "media.import", "", data, err
 	}
-	if (group == "media" || group == "models" || group == "work") && command == "list" && len(positional) == 0 && flagsAllowed(f, "--after", "--limit") {
+	listFlags := []string{"--after", "--limit"}
+	if group == "work" {
+		listFlags = append(listFlags, "--group")
+	}
+	if (group == "media" || group == "models" || group == "work") && command == "list" && len(positional) == 0 && flagsAllowed(f, listFlags...) {
 		if len(f.seen) == 0 {
 			return operation, "", nil, nil
 		}
 		data, e := payload(struct {
 			AfterID string `json:"after_id,omitempty"`
 			Limit   int    `json:"limit,omitempty"`
-		}{f.after, f.limit})
+			Group   string `json:"group,omitempty"`
+		}{f.after, f.limit, f.workGroup})
 		return operation, "", data, e
 	}
 	if group == "work" {

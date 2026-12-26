@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/shruggietech/insonic/internal/catalog"
@@ -445,13 +446,16 @@ func (a *App) domainDispatch(req contracts.Request) (result any, err error) {
 	}
 	switch req.Operation {
 	case "work.list":
-		p, e := pageInput(req.Data)
+		p, group, e := workPageInput(req.Data)
 		if e != nil {
 			return nil, e
 		}
 		all, e := a.Catalog.Works(a.ctx)
 		if e != nil {
 			return nil, e
+		}
+		if group != "" {
+			all = slices.DeleteFunc(all, func(w catalog.Work) bool { return workGroup(w.State) != group })
 		}
 		return pageViews(all, p, func(w catalog.Work) string { return w.ID }, func(w catalog.Work) any {
 			view := a.modelWorkView(w).(map[string]any)
@@ -473,7 +477,10 @@ func (a *App) domainDispatch(req contracts.Request) (result any, err error) {
 		a.workMu.Lock()
 		defer a.workMu.Unlock()
 		out, e := a.Catalog.CancelWork(a.ctx, req.RequestID, req.ItemID)
-		if w := a.workers[req.ItemID]; w != nil && e == nil {
+		// A cancellation replay returns the current record. A later retry may
+		// already own a new worker that the old request must leave running.
+		if w := a.workers[req.ItemID]; w != nil && e == nil &&
+			out.State == "cancelled" && out.JournalReceiptID == req.RequestID {
 			w.cancel()
 		}
 		return out, e

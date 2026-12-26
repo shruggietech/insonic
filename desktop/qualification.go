@@ -460,12 +460,38 @@ func RestoreWebviewQualification(ctx context.Context, b *Bridge, directory strin
 	if err := addQualificationLegacy(ctx, target); err != nil {
 		return nil, err
 	}
+	interruptedID, err := addQualificationInterruptedJob(ctx, target)
+	if err != nil {
+		return nil, err
+	}
 	b.mu.Lock()
 	b.Workspace = target
 	b.qualification["restored_fixture"] = true
+	b.qualification["interrupted_job_id"] = interruptedID
 	b.qualification["original_output"] = filepath.Join(directory, "exported-original.flac")
 	b.mu.Unlock()
 	return target, nil
+}
+
+func addQualificationInterruptedJob(ctx context.Context, target *workspace.Workspace) (string, error) {
+	store, err := catalog.OpenWorkspace(ctx, target, nil, false)
+	if err != nil {
+		return "", err
+	}
+	defer store.Close()
+	// Supplied assembly cannot auto-resume without the original transient turns.
+	work, err := store.EnqueueWork(ctx, contracts.ID(), "recordings.assemble", json.RawMessage(`{}`))
+	if err != nil {
+		return "", err
+	}
+	owner := contracts.ID()
+	if _, err := store.ClaimWork(ctx, work.ID, owner, qualificationtiming.Duration("durable_work_seconds")); err != nil {
+		return "", err
+	}
+	if err := store.InterruptOwner(ctx, owner); err != nil {
+		return "", err
+	}
+	return work.ID, nil
 }
 
 // Only this intentionally old-shaped entry lacks retained original evidence.
