@@ -371,7 +371,7 @@ class NativeUI:
                     engine=Path(os.environ['SystemRoot'])/'System32/msiexec.exe'
                     if kind!=winreg.REG_SZ or command.casefold()!=f'"{engine}" /x {product} /qf'.casefold():
                         raise RuntimeError('Installed Apps did not register the exact full-UI removal command')
-                    process=subprocess.Popen(command+' '+subprocess.list2cmdline(['/l*v!',str(log)]),
+                    process=subprocess.Popen(command+' '+subprocess.list2cmdline(['/l*v',str(log)]),
                         stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=0x08000000)
                     self.actor_pid=process.pid
                     process.communicate(timeout=timing.INSTALLER_TRANSACTION_SECONDS)
@@ -398,7 +398,7 @@ class NativeUI:
                 state['previous_ui_level']=self.dll.MsiSetInternalUI(5,None)
                 state['configured_ui_level']=self.dll.MsiSetInternalUI(0,None)
                 if state['configured_ui_level']!=5:raise RuntimeError('native full UI could not be selected')
-                self.dll.MsiEnableLogW(0x17ff,str(log),2)
+                self.dll.MsiEnableLogW(0x1397,str(log),0)
                 props='INSTALLDIR="'+str(directory)+'" REBOOT=ReallySuppress'
                 state['code']=self.dll.MsiInstallProductW(str(msi),props)
             except BaseException as error:state['error']=str(error)

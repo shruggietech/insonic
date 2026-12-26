@@ -230,8 +230,9 @@ func (e *nativeEngine) logging(name string) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	// Flush the native action log so Details can replay and follow the same run.
-	return checked("MsiEnableLogW", 0x17ff, target, 2)
+	// Verbose action output excludes progress ticks. Let Windows Installer
+	// buffer the native log so enabling Details does not stall file changes.
+	return checked("MsiEnableLogW", 0x1397, target, 0)
 }
 func (e *nativeEngine) Remove(product string) uint32 {
 	if e.logging("recovery-remove") != nil {

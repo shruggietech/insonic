@@ -149,7 +149,7 @@ def installer_model(inv,inv_sha,license_text,upgrade=UPGRADE_CODE,version=None):
     props={'ProductCode':product_code(version,upgrade),'INSONIC_INVENTORY_SHA256':inv_sha,'UpgradeCode':upgrade,'ProductVersion':version,'ProductLanguage':'1033','Manufacturer':'ShruggieTech','ProductName':'insonic','DefaultUIFont':'Normal','INSTALLLEVEL':'1','ARPCOMMENTS':'Voice archive CLI and desktop application','ARPHELPLINK':'https://insonic.io/docs/','ARPURLINFOABOUT':'https://insonic.io/','ARPPRODUCTICON':'InsonicIcon','MSIRESTARTMANAGERCONTROL':'Disable','REBOOT':'ReallySuppress','SecureCustomProperties':'OLDPRODUCTS;NEWPRODUCTS;INSTALLDIR;SAVED_INSTALLDIR;LICENSE_ACCEPTED;START_MENU;DESKTOP_SHORTCUT;CLIENT_DESKTOP;CLIENT_CLI','CLIENT_DESKTOP':'1','CLIENT_CLI':'1','START_MENU':'1','DESKTOP_SHORTCUT':'1','LAUNCH':'1','UI_OPERATION':'install','UI_SUCCESS_TITLE':'insonic installed','UI_SUCCESS_BODY':'Open the selected client or documentation. First-run setup can be deferred.','UI_PROGRESS_TITLE':'Installing insonic','UI_READY_TITLE':'Ready to install','UI_COMMIT':'Install'}
     # Keep the native MSI registration for servicing. The visible Installed
     # Apps entry requests full UI even on Windows builds that default to basic.
-    props.update(ARPSYSTEMCOMPONENT='1',MsiLogging='iweaormv!')
+    props.update(ARPSYSTEMCOMPONENT='1',MsiLogging='iweaormv')
     for k,v in props.items():add('Property',k,v)
     for r in [('TARGETDIR',None,'SourceDir'),('LocalAppDataFolder','TARGETDIR','.'),('Programs','LocalAppDataFolder','Programs'),('INSTALLDIR','Programs','insonic'),('ProgramMenuFolder','TARGETDIR','.'),('InsonicMenu','ProgramMenuFolder','insonic'),('DesktopFolder','TARGETDIR','.')]:add('Directory',*r)
     dirs={'':'INSTALLDIR'}

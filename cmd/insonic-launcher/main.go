@@ -32,6 +32,10 @@ func run(args []string) int {
 		var errorTitle string
 		switch {
 		case len(args) == 2 && args[0] == "--installer-details":
+			// MSI's asynchronous viewer never owns the caller's stdio.
+			_ = os.Stdin.Close()
+			_ = os.Stdout.Close()
+			_ = os.Stderr.Close()
 			operation = func() error { return setup.InstallerDetails(args[1]) }
 		case len(args) == 2 && args[0] == "--reset-removal-data":
 			operation = func() error { return setup.ResetRemovalData(args[1]) }
