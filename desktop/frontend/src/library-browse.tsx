@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Actions, Button, Input, Select, Table } from './components';
 import { type Client, RuntimeError, StaleResponse } from './client';
+import { useNativeStatusAnnouncements } from './status-announcement';
 
 export type BrowseView = 'overview' | 'timeline' | 'recordings';
 export type LibraryView = BrowseView | 'import';
@@ -76,7 +77,7 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
   const returnControl = useRef('');
   const focusFilteredList = useRef(false);
   const viewTitle = useRef<HTMLHeadingElement>(null);
-  const [nativeCounts, setNativeCounts] = useState(false);
+  const nativeCounts = useNativeStatusAnnouncements(client.bridge);
   const announcedCount = useRef<{ result: Result; selection?: LibraryDrill }>(undefined);
   const [unpinned, setUnpinned] = useState<LibraryDrill>();
   const epoch = selection !== unpinned ? selection?.epoch : undefined;
@@ -97,14 +98,6 @@ export function LibraryBrowse({ client, view, enabled, navigate, returnTo, selec
     view === 'timeline' ? { view, ...range, group_by: group } : { view };
   const key = JSON.stringify([refreshKey, reload, request]);
   const result = current?.key === key ? current.data : undefined;
-
-  useEffect(() => {
-    let active = true;
-    void client.bridge.HasNativeLibraryCountAnnouncements?.().then(supported => {
-      if (active) setNativeCounts(supported);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [client]);
 
   useEffect(() => {
     if (!enabled || !nativeCounts || view !== 'recordings' || loading || !result) return;

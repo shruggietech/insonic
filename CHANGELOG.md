@@ -30,6 +30,10 @@ All notable changes to this project will be documented here. The format follows 
 
 ### Fixed
 
+- Announce empty, unavailable, and recovered Relationships results to
+  desktop screen readers, including Orca on Linux. Keep refresh and the
+  keyboard route back to Library available when the graph is unavailable.
+
 - Move keyboard focus into a selected Library result set and announce its
   counts, including in Orca on Linux after filtering or refresh. Give
   relationship actions distinct accessible names, share the

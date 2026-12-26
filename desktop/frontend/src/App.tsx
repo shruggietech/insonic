@@ -559,7 +559,11 @@ export function App({ bridge }: { bridge: NativeBridge }) {
               <Explore client={client} run={run} active={screen === 'Explore'} seed={route.seed} selection={route.explore}
                 onRoute={explore => navigate({ screen: 'Explore', explore, seed: route.seed })}
                 returnFocus={exploreReturnFocus} openSource={openSource}
-                openLibrary={() => setLibraryRoute({ view: 'recordings' })}
+                openLibrary={() => {
+                  const next: Route = { screen: 'Library', library: { view: 'recordings' } };
+                  restoreFocus.current = { route: next, focus: viewHeading.current ?? undefined };
+                  navigate(next);
+                }}
                 openJob={id => navigate({ screen: 'Jobs', jobID: id, jobOrigin: 'Explore' })} />
             </section>}
             {workspace && <div hidden={grouped !== 'People & Terms'} key={`people:${workspaceSelection}`}>

@@ -700,7 +700,7 @@ test('Library timeline drills into a revisioned page and restores focus after pl
 test('Library delivers completed recording counts once through the native announcer', async () => {
   const bridge = mock();
   const announcements = [];
-  bridge.HasNativeLibraryCountAnnouncements = async () => true;
+  bridge.HasNativeStatusAnnouncements = async () => true;
   bridge.AnnounceLibraryCount = async (...count) => { announcements.push(count); };
   await mount(bridge);
   try {
