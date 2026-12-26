@@ -260,8 +260,12 @@ class NativeUI:
                       ('charset',W.BYTE),('pitch',W.BYTE),('face',W.WCHAR*32)]
         style=CharacterFormat();style.size=C.sizeof(style)
         value=C.c_size_t()
-        if not self.u.SendMessageTimeoutW(body,0x043a,0,C.addressof(style),2,500,C.byref(value)) or style.height!=180:
-            raise RuntimeError('native license body is not the elected 9-point text')
+        start=text.index('Apache License')
+        self.u.SendMessageTimeoutW(body,0x00b1,start,start+len('Apache License'),2,500,C.byref(value))
+        actual=self.u.SendMessageTimeoutW(body,0x043a,1,C.addressof(style),2,500,C.byref(value))
+        self.u.SendMessageTimeoutW(body,0x00b1,0,0,2,500,C.byref(value))
+        if not actual or style.height!=180:
+            raise RuntimeError(f'native license body expected 180 twips; found {style.height} ({style.face}, mask {style.mask:#x})')
         bounds=W.RECT()
         self.u.GetDpiForWindow.argtypes=[W.HWND];self.u.GetDpiForWindow.restype=W.UINT
         dpi=self.u.GetDpiForWindow(body)
