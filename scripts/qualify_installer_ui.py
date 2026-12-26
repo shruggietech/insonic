@@ -720,9 +720,20 @@ def require_details(transactions):
         raise RuntimeError('collapsed, historical and live Details behavior was not observed in '+', '.join(failed))
 
 
+def cleanup_removal_fixture(stage, library):
+    if not library.exists():
+        return
+    target=library.resolve(strict=True)
+    if (target!=library.absolute() or target.parent!=stage.resolve(strict=True)
+            or target.name not in ('retained archive','selected archive')):
+        raise RuntimeError('refusing to remove a library outside the owned installer fixture')
+    shutil.rmtree(target)
+
+
 def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
     m.disposable_runner();stage=Path(stage);config=json.loads((stage/'ui-model.json').read_text(encoding='utf-8'))
     ui=NativeUI(output);directory=stage/'UI program é & spaces';old=stage/'ui-old.msi';new=stage/'ui-new.msi';bad=stage/'ui-bad.msi';results=[]
+    retained=stage/'retained archive';selected=stage/'selected archive'
     exact_product=dict(m.table_rows(m.CompoundFile(exact_installer).streams,'Property'))['ProductCode']
     def states(row,expected):
         observed={product:ui.dll.MsiQueryProductStateW(product) for product in expected}
@@ -737,7 +748,6 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
         # Production payload, actual engine/full UI, elected no completion actions.
         results.append(ui.run(exact_installer,exact_directory,'exact-install',selection='cli',details=True))
         states(results[-1],{exact_product:5})
-        retained=stage/'retained archive';selected=stage/'selected archive'
         for library in (retained,selected):removal_cli(exact_directory,'workspace','init',library)
         removal_cli(exact_directory,'--workspace',retained,'credentials','select','session')
         source=selected/'original outside managed folder.wav'
@@ -873,6 +883,10 @@ def qualify(stage,exact_installer,exact_directory,output,token,quiet_install):
             # never misclassified as an intentionally invalid installation.
             if ui.dll.MsiQueryProductStateW(product)==5:
                 quiet_install(['/x',product],stage/'native'/('context.ui-cleanup-'+product.strip('{}')+'.log'))
+        # Library control folders are intentionally private to this ordinary
+        # actor. Remove the disposable fixtures before the broker's teardown.
+        for library in (retained,selected):
+            cleanup_removal_fixture(stage,library)
 
 
 @__import__('contextlib').contextmanager
