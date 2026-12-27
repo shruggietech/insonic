@@ -14,6 +14,10 @@ on:
         description: Successful release run ID whose original candidate to publish
         default: ''
         type: string
+      upgrade-from:
+        description: Published predecessor for native package replay (1.8.0 for S100)
+        default: ''
+        type: string
       promote_docs:
         description: Promote verified documentation after publication, or promote an existing exact release
         default: false
@@ -138,6 +142,7 @@ jobs:
       native: true
       lane: packages
       documentation-target: release
+      upgrade-from: ${{ inputs.upgrade-from }}
       windows-sign-cert-sha1: ${{ vars.INSONIC_WINDOWS_SIGN_CERT_SHA1 }}
       signtool-executable: ${{ vars.INSONIC_SIGNTOOL_EXECUTABLE }}
       windows-sign-timestamp-url: ${{ vars.INSONIC_WINDOWS_SIGN_TIMESTAMP_URL }}
@@ -171,6 +176,7 @@ jobs:
       native: true
       lane: packages
       documentation-target: release
+      upgrade-from: ${{ inputs.upgrade-from }}
       windows-sign-cert-sha1: ${{ vars.INSONIC_WINDOWS_SIGN_CERT_SHA1 }}
       signtool-executable: ${{ vars.INSONIC_SIGNTOOL_EXECUTABLE }}
       windows-sign-timestamp-url: ${{ vars.INSONIC_WINDOWS_SIGN_TIMESTAMP_URL }}

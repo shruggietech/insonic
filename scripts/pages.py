@@ -22,7 +22,7 @@ SHA = re.compile(r'[0-9a-f]{40}')
 TREE_REQUEST_BYTES = 1 << 20
 BLOB_REQUEST_BYTES = 24 << 20
 # Complete HTML, JSON contracts and router compatibility for published versions.
-STATIC_PAYLOAD_BYTES = 136 << 20
+STATIC_PAYLOAD_BYTES = 144 << 20
 
 
 class PromotionReceipt:

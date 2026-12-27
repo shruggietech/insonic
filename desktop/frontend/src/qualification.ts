@@ -1090,7 +1090,7 @@ async function qualifyJourney(
     'Cancelling the recovered job did not persist.');
 
   const importWork = await call('media.import', '', {
-    kind: 'import-manifest', schema_version: '1.8.0',
+    kind: 'import-manifest', schema_version: '1.9.0',
     items: [
       { source: fixtures.audio_path, title: 'Qualification recovery import', new_entry: true },
       { source: fixtures.audio_path + '.missing' },

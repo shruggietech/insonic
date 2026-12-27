@@ -24,6 +24,9 @@ on:
       documentation-target:
         type: string
         default: snapshot
+      upgrade-from:
+        type: string
+        default: ''
       reuse-ci-offline-help:
         type: boolean
         default: false
@@ -399,6 +402,8 @@ jobs:
           npm --prefix desktop/frontend run build
       - name: Assemble and qualify this relocated native package variant
         if: inputs.native
+        env:
+          INSONIC_RELEASE_UPGRADE_FROM: ${{ inputs.upgrade-from }}
         run: python scripts/package-desktop.py all --variant ${{ matrix.variant }}
       - name: Retain qualified candidate package bytes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -435,6 +440,7 @@ jobs:
       cli: ${{ inputs.cli }}
       native: ${{ inputs.native }}
       documentation-target: ${{ inputs.documentation-target }}
+      upgrade-from: ${{ inputs.upgrade-from }}
       reuse-ci-offline-help: ${{ inputs.reuse-ci-offline-help }}
       reuse-ci-go-dependencies: ${{ inputs.reuse-ci-go-dependencies }}
       overlap-source-setup: ${{ inputs.overlap-source-setup }}

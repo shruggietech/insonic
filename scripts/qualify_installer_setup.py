@@ -167,6 +167,62 @@ def exercise(stage,token,quiet_install,*,full,qualification=False):
         (stage/'native/context.setup-probe.json').write_text(json.dumps(result,indent=2,sort_keys=True)+'\n',encoding='utf-8',newline='\n')
 
 
+def upgrade_published_release(stage, ui, quiet_install, predecessor, candidate):
+    import release_upgrade
+    from qualify_installer_ui import cleanup_removal_fixture, removal_cli, removal_runtime, wait_for_removal_preflight
+
+    prior = release_upgrade.verify_asset(predecessor, 'windows_amd64')
+    old, _ = windows_setup.read_payload(predecessor)
+    new, _ = windows_setup.read_payload(candidate)
+    if old['version'] != release_upgrade.PREDECESSOR or old['product_code'] == new['product_code']:
+        raise RuntimeError('published Setup product identity differs or matches the candidate')
+    products = [old['product_code'], new['product_code']]
+    installed = ui.dll.MsiQueryProductStateW
+    if any(installed(product) != -1 for product in products):
+        raise RuntimeError('release upgrade requires an empty owned installer account')
+    directory = stage / 'published upgrade program'
+    library = stage / 'retained archive'
+    source = stage / 'published release recording.wav'
+
+    def setup(executable, *arguments):
+        result = subprocess.run([str(executable), '--quiet', *map(str, arguments)], cwd=stage,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                creationflags=subprocess.CREATE_NO_WINDOW, timeout=timing.INSTALLER_TRANSACTION_SECONDS)
+        if result.returncode:
+            raise RuntimeError(f'{executable.name} returned {result.returncode}: {result.stderr.decode(errors="replace")[-2000:]}')
+
+    def call(*arguments):
+        return removal_cli(directory, '--workspace', library, *arguments)
+
+    try:
+        setup(predecessor, '--accept-license', '--install-dir', directory, '--clients', 'both',
+              '--start-menu', '0', '--desktop-shortcut', '0')
+        if installed(products[0]) != 5:
+            raise RuntimeError('published Setup did not install its expected product')
+        removal_cli(directory, 'workspace', 'init', library)
+        call('credentials', 'select', 'session')
+        with removal_runtime(directory, library):
+            before = release_upgrade.seed(call, source)
+        wait_for_removal_preflight(directory)
+        setup(candidate, '--accept-license')
+        if [installed(product) for product in products] != [-1, 5]:
+            raise RuntimeError('candidate Setup did not replace the published product')
+        with removal_runtime(directory, library):
+            proof = release_upgrade.check(call, before, source, stage / 'v1.9.0 export.wav')
+        wait_for_removal_preflight(directory)
+        setup(candidate, '--remove')
+        if installed(products[1]) != -1:
+            raise RuntimeError('temporary candidate installation was not removed')
+        return {'state': 'passed', 'platform': 'windows_amd64', 'predecessor': prior,
+                'candidate': {'version': new['version'], 'name': candidate.name,
+                              'sha256': release_upgrade.sha(candidate)}, **proof}
+    finally:
+        for product in products:
+            if installed(product) in (1, 5):
+                quiet_install(['/x', product], stage / 'native' / f'upgrade-cleanup-{product}.log')
+        cleanup_removal_fixture(stage, library)
+
+
 def qualify(stage,token,quiet_install):
     """Exact shipping entry point plus instrumented transactional fault cases."""
     m.disposable_runner();stage=Path(stage);validate_scope(stage,token,True)
@@ -192,6 +248,12 @@ def qualify(stage,token,quiet_install):
         require_details(transactions)
         result={'state':'passed','token':token,'feature_qualification':True,'exact_entry_point':transactions,
                 'quiet':quiet,'full':full,'qualification':{key:'passed' for key in windows_setup.QUALIFICATION_KEYS}}
+        from release_upgrade import ASSETS
+        scope = json.loads((stage / 'setup-qualification.json').read_text(encoding='utf-8'))
+        if scope.get('published_release_upgrade') is True:
+            predecessor = stage / ASSETS['windows_amd64'][0]
+            result['published_release_upgrade'] = upgrade_published_release(
+                stage, ui, quiet_install, predecessor, stage / 'exact-setup.exe')
         (stage/'native/context.setup-qualification.json').write_text(json.dumps(result,indent=2,sort_keys=True)+'\n',encoding='utf-8',newline='\n')
         return result
     finally:

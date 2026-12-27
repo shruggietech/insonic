@@ -4,6 +4,8 @@ All notable changes to this project will be documented here. The format follows 
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-26
+
 ### Added
 
 - Choose which local library data and settings to delete when uninstalling
@@ -771,7 +773,7 @@ All notable changes to this project will be documented here. The format follows 
 - Preserve closed GitHub Projects when rerunning repository setup.
 - Cover root schema-validation dependencies in grouped Dependabot updates and correct contributor installation guidance.
 
-[Unreleased]: https://github.com/shruggietech/insonic/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/shruggietech/insonic/compare/v1.9.0...HEAD
 
 ## Decisions (2026-10-08)
 
@@ -784,6 +786,14 @@ All notable changes to this project will be documented here. The format follows 
 ## Decisions (2026-10-09)
 
 - Amend constitution to 2.2.0 for canonical managed audio and one current embedded document. New reference admission is unsupported; existing legacy references remain readable. Imported local speaker tokens retain exact upstream-valid values. Original owner inputs stay untouched, while accepted work and captured metadata omit original local locators.
+
+## Decisions (2026-12-26)
+
+- Elect a native release-upgrade replay that pins the published predecessor
+  packages and verifies retained recordings on Windows and Linux. Keep this
+  release check separate from ordinary development CI.
+- Allow up to 144 MiB for the documentation archive's expanded contents and
+  168 MiB for its Pages projection so v1.9.0 can preserve published routes.
 
 [1.0.0]: https://github.com/shruggietech/insonic/compare/v0.0.0...v1.0.0
 
@@ -810,3 +820,5 @@ All notable changes to this project will be documented here. The format follows 
 [1.7.0]: https://github.com/shruggietech/insonic/compare/v1.6.0...v1.7.0
 
 [1.8.0]: https://github.com/shruggietech/insonic/compare/v1.7.0...v1.8.0
+
+[1.9.0]: https://github.com/shruggietech/insonic/compare/v1.8.0...v1.9.0

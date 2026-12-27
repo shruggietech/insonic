@@ -272,7 +272,7 @@ export function Answers({ client, run, passages, onClear, active, scope, onScope
     if (!question.trim() || !configured(provider) || workActive) return;
     admit('answers.request', '', {
       request: {
-        version: '1.8.0', question: question.trim(),
+        version: '1.9.0', question: question.trim(),
         ...(selectedPassages.length ? {
           filters: {
             media_ids: [...new Set(selectedPassages.map(passage => passage.mediaID))],

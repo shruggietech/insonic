@@ -24,6 +24,9 @@ on:
       documentation-target:
         type: string
         default: snapshot
+      upgrade-from:
+        type: string
+        default: ''
       reuse-ci-offline-help:
         type: boolean
         default: false
@@ -276,6 +279,8 @@ jobs:
           name: windows-desktop-input-${{ inputs.revision }}-${{ github.run_attempt }}
           path: build/windows-desktop-input
       - name: Require all elected checks in this isolated scope
+        env:
+          INSONIC_RELEASE_UPGRADE_FROM: ${{ inputs.upgrade-from }}
         run: python scripts/windows_package_pipeline.py ${{ matrix.scope }}
       - name: Retain scoped qualification evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
