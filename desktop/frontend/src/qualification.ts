@@ -933,21 +933,23 @@ async function qualifyJourney(
     if (document.activeElement !== target) throw new Error('Graph control did not take keyboard focus.');
     qualificationAction(() => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
     await idle();
+    return target;
   };
   await chooseGraphControl("Expand I've been alone");
-  await chooseGraphControl('Inspect connection: Mentions term');
+  const graphMention = await chooseGraphControl('Inspect connection: Mentions term, ');
   const connection = () => document.querySelector<HTMLElement>('[aria-label="Connection evidence"]');
   await wait(() => connection()?.textContent?.includes('0:18.95') === true, 'The graph did not expose its exact citation.');
   if (!connection()?.matches('.work-detail') || !graph()?.closest('.evidence-workspace'))
     throw new Error('The refreshed graph or evidence panel is missing.');
+  const selectedMentionLabel = graphMention.getAttribute('aria-label');
   await click('List view');
-  const relationTable = [...document.querySelectorAll('table')].find(table => table.caption?.textContent === 'Relationship connections');
-  const mention = [...(relationTable?.rows ?? [])].find(row => row.cells[1]?.textContent === 'Mentions term');
-  const inspectMention = mention?.querySelector<HTMLButtonElement>('button');
-  if (!inspectMention?.getAttribute('aria-label')?.startsWith('Inspect connection: Mentions term, ') ||
-      inspectMention.getAttribute('aria-pressed') !== 'true')
-    throw new Error('The list did not expose the selected graph connection.');
-  qualificationAction(() => inspectMention.click());
+  const inspectMention = () => {
+    const relationTable = document.querySelector('[aria-label="Relationship connections"] table');
+    return [...(relationTable?.querySelectorAll<HTMLButtonElement>('button[aria-pressed="true"]') ?? [])]
+      .find(control => control.getAttribute('aria-label') === selectedMentionLabel);
+  };
+  await wait(() => Boolean(inspectMention()), 'The list did not expose the selected graph connection.');
+  qualificationAction(() => inspectMention()!.click());
   await click('Play cited source');
   await decodeAt('[aria-label="Recording details"] audio, [aria-label="Recording details"] video', 18.95, true);
   await click('Back to Explore');
