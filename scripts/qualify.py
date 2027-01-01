@@ -61,6 +61,13 @@ def xvfb_command(args, *, runner='/usr/bin/xvfb-run'):
             '/bin/sh', '-c', 'exec "$@" 2>&9 9>&-', 'insonic-xvfb-child', *args]
 
 
+def webview_qualification_command(executable):
+    args = [executable, '--webview-qualification']
+    if platform.system() == 'Linux':
+        return xvfb_command(['/usr/bin/env', 'INSONIC_QUALIFICATION_XVFB=1', *args])
+    return args
+
+
 def child(args, *, env=None, timeout=timing.SUBPROCESS_SECONDS, allow_detached=False):
     timeout = timing.phase_bound(timeout)
     merged = os.environ.copy()
@@ -280,7 +287,7 @@ def assets():
         shutil.copyfile(ROOT / 'brand/kit/fonts/woff2' / font, target / 'fonts' / font)
 
 QUALIFICATION_STAGES = frozenset(('module fixtures mounted ready library-import audio-playback video-playback metadata-date assembly cue-seek terms speakers pipelines jobs settings keyboard-help explore-calendar explore-query explore-graph query-assistance rosters audio-replacement model-references import-presets complete journey-entered journey-fixtures-request journey-fixtures-returned help-open-request help-open-returned help-control-ready help-frame-ready help-fonts-ready help-network-blocked help-reference-dispatched help-navigation-complete help-closed help-journey-complete complete-smoke-request watchdog-timeout terminal').split())
-QUALIFICATION_STAGES |= frozenset(('daily-find', 'daily-answer', 'daily-originals', 'daily-import-outcome', 'visual-library', 'relationships'))
+QUALIFICATION_STAGES |= frozenset(('daily-find', 'daily-answer', 'daily-originals', 'daily-import-outcome', 'visual-library', 'relationships', 'compact-library-identity'))
 
 
 def record_progress(observation, stderr):
@@ -394,9 +401,7 @@ def desktop():
         help_output = child(help_args, env=profile_env, timeout=timing.HELP_SECONDS, allow_detached=True)
     write_receipt(BUILD / 'help-webview-receipt.json', help_output,
                   {'offline_help_activation': 'passed', 'workspace': 'not-selected', 'network_policy': 'local-assets-only', 'schema_version': VERSION})
-    args = [executable, '--webview-qualification']
-    if platform.system() == 'Linux':
-        args = xvfb_command(args)
+    args = webview_qualification_command(executable)
     with native_webview_environment(runtime_env) as profile_env:
         output = child(args, env=profile_env, timeout=timing.GUI_SECONDS, allow_detached=True)
     write_receipt(BUILD / 'webview-receipt.json', output,

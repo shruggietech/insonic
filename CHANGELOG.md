@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The format follows 
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep the active library name readable in compact desktop windows when
+  text is enlarged, including while switching between libraries.
+
 ## [1.9.0] - 2026-12-26
 
 ### Added

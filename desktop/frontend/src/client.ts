@@ -50,6 +50,10 @@ declare global {
       EventsOn(name: string, callback: (data?: unknown) => void): (() => void) | void;
       ClipboardGetText?(): Promise<string>;
       ClipboardSetText?(text: string): Promise<boolean>;
+      WindowGetSize?(): Promise<{ w: number; h: number }>;
+      WindowSetSize?(width: number, height: number): void;
+      WindowShow?(): void;
+      WindowHide?(): void;
     };
     insonicQualification?: () => Promise<void>;
   }

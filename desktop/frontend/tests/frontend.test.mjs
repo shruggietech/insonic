@@ -740,7 +740,7 @@ test('Opening a restored copy discards the prior catalog view even when its work
     await click('Change library');
     await fill('Workspace path', 'C:/restored-fixture');
     await click('Open workspace');
-    assert.match(document.body.textContent, /Selected: Restored copy/);
+    assert.equal(document.querySelector('.active-library > span').textContent, 'Restored copy');
     assert.match(document.body.textContent, /Your library is empty/);
     assert.equal(document.body.textContent.includes('All recordings (1)'), false);
   } finally { await unmount(); }
@@ -2426,9 +2426,9 @@ test('late startup Show cannot replace a newly opened workspace', async () => {
     complete({ workspace_id: wid, result: { display_name: 'Old startup' } });
   });
   await tick();
-  assert.match(document.body.textContent, /Selected: New selection/);
+  assert.equal(document.querySelector('.active-library > span').textContent, 'New selection');
   assert.equal(
-    document.body.textContent.includes('Selected: Old startup'),
+    document.querySelector('.active-library > span').textContent === 'Old startup',
     false,
   );
   await unmount();

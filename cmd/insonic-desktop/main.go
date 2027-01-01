@@ -173,7 +173,7 @@ func run() (exitCode int) {
 			}
 			fmt.Fprintln(os.Stderr, "Desktop qualification cleanup: runtime complete")
 		}()
-		alternate, err := workspace.Init(filepath.Join(directory, "alternate"), "Qualification switch target")
+		alternate, err := workspace.Init(filepath.Join(directory, "alternate"), "Webview qualification seed alternate recording archive")
 		if err != nil || desktop.ConfigureQualificationTools(alternate) != nil {
 			fmt.Fprintln(os.Stderr, "Desktop alternate library setup failed.")
 			return 1

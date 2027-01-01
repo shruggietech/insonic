@@ -79,13 +79,6 @@ nav,
   flex-wrap: wrap;
   align-items: center;
 }
-.desktop-toolbar .active-library {
-  min-inline-size: 0;
-  flex: 1 1 auto;
-}
-.desktop-toolbar .active-library span {
-  overflow-wrap: anywhere;
-}
 .desktop-view-rail {
   display: grid;
   align-content: start;
@@ -115,19 +108,6 @@ nav,
   }
   .desktop-toolbar:has(.active-library) > strong {
     display: none;
-  }
-  .desktop-toolbar .active-library {
-    flex-basis: 100%;
-    flex-wrap: nowrap;
-  }
-  .desktop-toolbar .active-library span {
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .desktop-toolbar .active-library button {
-    flex-shrink: 0;
   }
 }
 section,
@@ -437,18 +417,18 @@ html[data-reduced-motion='true'] *::after {
   background: var(--bb-surface-card);
 }
 .desktop-toolbar .active-library {
-  flex: 1 1 var(--in-space-10);
+  flex: 1 1 auto;
+  min-inline-size: 0;
   flex-wrap: nowrap;
 }
 .desktop-toolbar > strong {
   padding-inline-end: var(--in-space-3);
   border-inline-end: var(--bb-border-default) solid var(--desktop-divider);
 }
-.desktop-toolbar .active-library span {
+.desktop-toolbar .active-library > span {
+  flex: 1 1 auto;
   min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .desktop-toolbar .active-library button {
   flex-shrink: 0;
@@ -586,21 +566,25 @@ html[data-reduced-motion='true'] *::after {
   }
   .desktop-toolbar:has(.active-library) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    padding-block: var(--in-space-1);
   }
   .desktop-toolbar .active-library {
-    grid-column: 1;
+    grid-column: 1 / -1;
     grid-row: 1;
   }
   .desktop-toolbar .help-action {
-    grid-column: 2;
-    grid-row: 1;
+    grid-column: 3;
+    grid-row: 2;
     justify-self: end;
+  }
+  .desktop-toolbar:has(.active-library):not(:has(.compact-navigation)) .help-action {
+    grid-column: 1 / -1;
   }
   .desktop-toolbar:has(.active-library) .help-action .bb-button--ghost {
     display: none;
   }
-  .desktop-toolbar .active-library .bb-button {
+  .desktop-toolbar :is(.active-library, .view-history, .help-action) .bb-button {
     font-size: var(--in-body-sm);
   }
   .desktop-toolbar .compact-navigation {
@@ -634,6 +618,9 @@ html[data-reduced-motion='true'] *::after {
     grid-column: auto;
     grid-row: auto;
     justify-self: stretch;
+  }
+  .desktop-toolbar:has(.active-library):not(:has(.compact-navigation)) .help-action {
+    grid-column: auto;
   }
 }
 

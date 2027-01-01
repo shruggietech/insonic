@@ -45,6 +45,12 @@ export function desktopDensityGeometry() {
   if (shell && main.getBoundingClientRect().bottom > shell.getBoundingClientRect().bottom + 1)
     throw new Error('Desktop content escaped the scrollable workspace.');
   const header = host.querySelector<HTMLElement>('.app-header');
+  const libraryName = header?.querySelector<HTMLElement>('.active-library > span');
+  if (libraryName && (libraryName.clientWidth === 0
+      || libraryName.scrollWidth > libraryName.clientWidth + 1
+      || libraryName.scrollHeight > libraryName.clientHeight + 1)) {
+    throw new Error('The active library name is clipped.');
+  }
   if (header && innerWidth >= 720 && innerHeight >= 600) {
     if (header.scrollHeight > header.clientHeight + 1)
       throw new Error('The desktop toolbar needs its own scrolling at the supported viewport.');

@@ -960,9 +960,7 @@ def qualify_package_gui(gui, directory, env):
         help_output = child(help_args, directory=directory, env=profile_env, timeout=timing.HELP_SECONDS, allow_detached=True, observation=help_observation)
     qualify.write_receipt(ROOT / 'build/native/package-help-receipt.json', help_output,
                           {'offline_help_activation': 'passed', 'workspace': 'not-selected', 'network_policy': 'local-assets-only', 'schema_version': VERSION}, observation=help_observation)
-    args = [gui, '--webview-qualification']
-    if platform.system() == 'Linux':
-        args = qualify.xvfb_command(args)
+    args = qualify.webview_qualification_command(gui)
     with native_webview_environment(runtime_env) as profile_env:
         qualification_output = child(args, directory=directory, env=profile_env, timeout=timing.GUI_SECONDS, allow_detached=True)
     qualify.write_receipt(ROOT / 'build/native/package-webview-receipt.json', qualification_output,
