@@ -943,12 +943,11 @@ async function qualifyJourney(
     throw new Error('The refreshed graph or evidence panel is missing.');
   const selectedMentionLabel = graphMention.getAttribute('aria-label');
   await click('List view');
-  const inspectMention = () => {
-    const relationTable = document.querySelector('[aria-label="Relationship connections"] table');
-    return [...(relationTable?.querySelectorAll<HTMLButtonElement>('button[aria-pressed="true"]') ?? [])]
-      .find(control => control.getAttribute('aria-label') === selectedMentionLabel);
-  };
-  await wait(() => Boolean(inspectMention()), 'The list did not expose the selected graph connection.');
+  const relationTable = () => document.querySelector<HTMLTableElement>('[aria-label="Relationship connections"] table');
+  const selectedConnections = () => [...(relationTable()?.querySelectorAll<HTMLButtonElement>('button[aria-pressed="true"]') ?? [])];
+  const inspectMention = () => selectedConnections().find(control => control.getAttribute('aria-label') === selectedMentionLabel);
+  await wait(() => Boolean(inspectMention()), () =>
+    `The list did not expose the selected graph connection (table rows: ${relationTable()?.rows.length ?? 0}, selected controls: ${selectedConnections().length}).`);
   qualificationAction(() => inspectMention()!.click());
   await click('Play cited source');
   await decodeAt('[aria-label="Recording details"] audio, [aria-label="Recording details"] video', 18.95, true);
@@ -1037,9 +1036,12 @@ async function qualifyJourney(
   await native('Forward');
   await wait(() => document.querySelector('[aria-label="Explore controls"]')?.getClientRects().length !== 0,
     'Native Forward did not restore Explore.');
-  const { WindowGetSize, WindowSetSize } = window.runtime ?? {};
+  const { WindowGetSize, WindowSetSize, WindowShow, WindowHide } = window.runtime ?? {};
   if (!WindowGetSize || !WindowSetSize)
     throw new Error('Native window sizing is unavailable.');
+  const showOnVirtualDisplay = fixtures.compact_virtual_display === true;
+  if (showOnVirtualDisplay && (!WindowShow || !WindowHide))
+    throw new Error('Virtual display visibility controls are unavailable.');
   const viewport = { width: innerWidth, height: innerHeight };
   const resizeViewport = async (width: number, height: number) => {
     let nextResize = 0;
@@ -1065,6 +1067,9 @@ async function qualifyJourney(
   checkLibraryName(fixtures.primary_label);
   try {
     stage('Resize the native WebView for compact library identity');
+    // GTK applies size requests while the window is mapped. Expose only this
+    // portion of the qualification in the runner-owned Xvfb session.
+    if (showOnVirtualDisplay) WindowShow?.();
     root.style.fontSize = (normalTextSize * 2) + 'px';
     await resizeViewport(720, 600);
     if (parseFloat(getComputedStyle(root).fontSize) !== normalTextSize * 2)
@@ -1115,11 +1120,13 @@ async function qualifyJourney(
     if ((await bridge.Show()).workspace_id !== workspace)
       throw new Error('Recent libraries opened the wrong workspace.');
     checkLibraryName(fixtures.primary_label);
+    stage('Restore the original native WebView viewport');
+    root.style.fontSize = originalTextSize;
+    await resizeViewport(viewport.width, viewport.height);
   } finally {
     root.style.fontSize = originalTextSize;
+    if (showOnVirtualDisplay) WindowHide?.();
   }
-  stage('Restore the original native WebView viewport');
-  await resizeViewport(viewport.width, viewport.height);
   await qualificationProgress(bridge, 'compact-library-identity');
   flags.ui_library_switching = 'passed';
 

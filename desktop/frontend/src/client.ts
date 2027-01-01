@@ -52,6 +52,8 @@ declare global {
       ClipboardSetText?(text: string): Promise<boolean>;
       WindowGetSize?(): Promise<{ w: number; h: number }>;
       WindowSetSize?(width: number, height: number): void;
+      WindowShow?(): void;
+      WindowHide?(): void;
     };
     insonicQualification?: () => Promise<void>;
   }

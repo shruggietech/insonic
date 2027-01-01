@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -151,6 +152,7 @@ func PrepareSwitchQualification(ctx context.Context, b *Bridge, alternate *works
 			b.qualification["alternate_path"] = alternate.Root
 			b.qualification["alternate_id"] = alternate.Config.WorkspaceID
 			b.qualification["alternate_label"] = alternate.Config.DisplayName
+			b.qualification["compact_virtual_display"] = runtime.GOOS == "linux" && os.Getenv("INSONIC_QUALIFICATION_XVFB") == "1"
 			b.qualificationPicker = []string{"", alternate.Root}
 			b.mu.Unlock()
 			return nil
