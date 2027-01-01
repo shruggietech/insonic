@@ -1037,11 +1037,23 @@ async function qualifyJourney(
   await native('Forward');
   await wait(() => document.querySelector('[aria-label="Explore controls"]')?.getClientRects().length !== 0,
     'Native Forward did not restore Explore.');
-  const runtime = window.runtime;
-  if (!runtime?.WindowGetSize || !runtime.WindowSetSize)
+  const { WindowGetSize, WindowSetSize } = window.runtime ?? {};
+  if (!WindowGetSize || !WindowSetSize)
     throw new Error('Native window sizing is unavailable.');
-  const nativeSize = await runtime.WindowGetSize();
   const viewport = { width: innerWidth, height: innerHeight };
+  const resizeViewport = async (width: number, height: number) => {
+    let nextResize = 0;
+    await wait(async () => {
+      if (Math.abs(innerWidth - width) <= 1 && Math.abs(innerHeight - height) <= 1) return true;
+      if (performance.now() >= nextResize) {
+        const size = await WindowGetSize();
+        WindowSetSize(size.w + width - innerWidth, size.h + height - innerHeight);
+        // Let the native frame and the renderer settle before remeasuring.
+        nextResize = performance.now() + 500;
+      }
+      return false;
+    }, () => `Expected a ${width} by ${height} WebView, observed ${innerWidth} by ${innerHeight}.`);
+  };
   const root = document.documentElement;
   const originalTextSize = root.style.fontSize;
   const normalTextSize = parseFloat(getComputedStyle(root).fontSize);
@@ -1052,10 +1064,9 @@ async function qualifyJourney(
   };
   checkLibraryName(fixtures.primary_label);
   try {
-    runtime.WindowSetSize(nativeSize.w + 720 - viewport.width, nativeSize.h + 600 - viewport.height);
+    stage('Resize the native WebView for compact library identity');
     root.style.fontSize = (normalTextSize * 2) + 'px';
-    await wait(() => Math.abs(innerWidth - 720) <= 1 && Math.abs(innerHeight - 600) <= 1,
-      () => 'Expected a 720 by 600 WebView, observed ' + innerWidth + ' by ' + innerHeight + '.');
+    await resizeViewport(720, 600);
     if (parseFloat(getComputedStyle(root).fontSize) !== normalTextSize * 2)
       throw new Error('The compact WebView did not apply doubled text.');
     await document.fonts.ready;
@@ -1106,10 +1117,9 @@ async function qualifyJourney(
     checkLibraryName(fixtures.primary_label);
   } finally {
     root.style.fontSize = originalTextSize;
-    runtime.WindowSetSize(nativeSize.w, nativeSize.h);
-    await wait(() => Math.abs(innerWidth - viewport.width) <= 1 && Math.abs(innerHeight - viewport.height) <= 1,
-      'The WebView did not restore its original size after the compact check.');
   }
+  stage('Restore the original native WebView viewport');
+  await resizeViewport(viewport.width, viewport.height);
   await qualificationProgress(bridge, 'compact-library-identity');
   flags.ui_library_switching = 'passed';
 
