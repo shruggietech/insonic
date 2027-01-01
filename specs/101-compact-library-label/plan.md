@@ -31,7 +31,8 @@ authority. Reuse the existing package lanes and qualification budgets.
 - Use the existing native switching fixture for cancellation, rejection,
   a successful switch and return. Temporarily size its WebView for the
   720 × 600 and 200% scenario and restore the ordinary presentation for
-  the remaining checks.
+  the remaining checks. On Linux, the qualification runner maps the GTK
+  window inside its existing Xvfb display so the resize can take effect.
 
 ## Validation
 

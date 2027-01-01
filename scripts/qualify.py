@@ -61,6 +61,13 @@ def xvfb_command(args, *, runner='/usr/bin/xvfb-run'):
             '/bin/sh', '-c', 'exec "$@" 2>&9 9>&-', 'insonic-xvfb-child', *args]
 
 
+def webview_qualification_command(executable):
+    args = [executable, '--webview-qualification']
+    if platform.system() == 'Linux':
+        return xvfb_command(['/usr/bin/env', 'INSONIC_QUALIFICATION_XVFB=1', *args])
+    return args
+
+
 def child(args, *, env=None, timeout=timing.SUBPROCESS_SECONDS, allow_detached=False):
     timeout = timing.phase_bound(timeout)
     merged = os.environ.copy()
@@ -394,9 +401,7 @@ def desktop():
         help_output = child(help_args, env=profile_env, timeout=timing.HELP_SECONDS, allow_detached=True)
     write_receipt(BUILD / 'help-webview-receipt.json', help_output,
                   {'offline_help_activation': 'passed', 'workspace': 'not-selected', 'network_policy': 'local-assets-only', 'schema_version': VERSION})
-    args = [executable, '--webview-qualification']
-    if platform.system() == 'Linux':
-        args = xvfb_command(args)
+    args = webview_qualification_command(executable)
     with native_webview_environment(runtime_env) as profile_env:
         output = child(args, env=profile_env, timeout=timing.GUI_SECONDS, allow_detached=True)
     write_receipt(BUILD / 'webview-receipt.json', output,

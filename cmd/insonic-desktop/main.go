@@ -17,6 +17,7 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"time"
 )
@@ -236,7 +237,13 @@ func run() (exitCode int) {
 		}
 		bridge.Workspace = w
 	}
-	if err := runDesktopApplicationWithProfile(bridge, startup, domReady, desktop.QualificationStartsHidden(smoke), profile); err != nil {
+	startHidden := desktop.QualificationStartsHidden(smoke)
+	// GTK applies resize requests to the mapped window. Map the qualification
+	// window only when its runner gives it an isolated virtual display.
+	if smoke && runtime.GOOS == "linux" && os.Getenv("INSONIC_QUALIFICATION_XVFB") == "1" {
+		startHidden = false
+	}
+	if err := runDesktopApplicationWithProfile(bridge, startup, domReady, startHidden, profile); err != nil {
 		var record func(diagnostics.Event) (string, error) = saveDesktopStartupEvent
 		if smoke {
 			record = nil

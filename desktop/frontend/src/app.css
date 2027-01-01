@@ -417,7 +417,7 @@ html[data-reduced-motion='true'] *::after {
   background: var(--bb-surface-card);
 }
 .desktop-toolbar .active-library {
-  flex: 1 1 var(--in-space-10);
+  flex: 1 1 auto;
   min-inline-size: 0;
   flex-wrap: nowrap;
 }
