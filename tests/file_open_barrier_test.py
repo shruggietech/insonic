@@ -5,13 +5,27 @@ import sys
 import tempfile
 import time
 import unittest
+import venv
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from file_open_barrier import FileOpenBarrier, validate_event
 from process_tree import ProcessTree
+from qualification_timing import CLEANUP_SECONDS, SUBPROCESS_SECONDS, phase_bound
 
 
 class FileOpenBarrierTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'win32' and sys.prefix == sys.base_prefix,
+                         'exercise the Windows venv redirector from base Python')
+    def test_windows_venv_keeps_the_barrier_pid_bound_to_its_owner(self):
+        with tempfile.TemporaryDirectory(prefix='insonic-barrier-venv-') as root:
+            venv.EnvBuilder(with_pip=False).create(root)
+            python = Path(root) / 'Scripts' / 'python.exe'
+            test = 'FileOpenBarrierTests.test_real_open_is_blocked_until_owned_barrier_releases'
+            with ProcessTree([python, Path(__file__).resolve(), test], cwd=root, env=os.environ.copy()) as child:
+                _, errors = child.process.communicate(timeout=phase_bound(SUBPROCESS_SECONDS))
+                self.assertEqual(child.process.returncode, 0, errors.decode(errors='replace'))
+                self.assertTrue(child.wait_for_descendants(timeout=phase_bound(CLEANUP_SECONDS)))
+
     def test_real_open_is_blocked_until_owned_barrier_releases(self):
         with tempfile.TemporaryDirectory(prefix='insonic-barrier-') as root:
             source = Path(root) / 'owned source café.txt'
