@@ -55,7 +55,12 @@ class FileOpenBarrier:
             raise ValueError('File barrier requires an owned regular supported-platform file')
         epoch = time.time() + self.remaining()
         try:
-            self.owner = self.factory([sys.executable, str(Path(__file__).resolve()), '--hold', str(self.path),
+            executable = sys.executable
+            if sys.platform == 'win32':
+                # This helper uses only the standard library. Bypass the venv
+                # redirector so the owned process is the one holding the oplock.
+                executable = getattr(sys, '_base_executable', None) or executable
+            self.owner = self.factory([executable, str(Path(__file__).resolve()), '--hold', str(self.path),
                                        '--deadline', str(epoch)], cwd=self.cwd, env=self.env, input_pipe=True)
             self.owner.__enter__()
             process = self.owner.process

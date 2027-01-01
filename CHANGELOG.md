@@ -8,6 +8,8 @@ All notable changes to this project will be documented here. The format follows 
 
 - Keep the active library name readable in compact desktop windows when
   text is enlarged, including while switching between libraries.
+- Preserve Windows file-barrier process identity when running interrupted-import
+  qualification from a Python virtual environment.
 
 ## [1.9.0] - 2026-12-26
 
