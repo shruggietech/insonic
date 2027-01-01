@@ -150,6 +150,7 @@ func PrepareSwitchQualification(ctx context.Context, b *Bridge, alternate *works
 			b.qualification["primary_label"] = b.Workspace.Config.DisplayName
 			b.qualification["alternate_path"] = alternate.Root
 			b.qualification["alternate_id"] = alternate.Config.WorkspaceID
+			b.qualification["alternate_label"] = alternate.Config.DisplayName
 			b.qualificationPicker = []string{"", alternate.Root}
 			b.mu.Unlock()
 			return nil

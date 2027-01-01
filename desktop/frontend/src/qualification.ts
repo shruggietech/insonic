@@ -1016,7 +1016,7 @@ async function qualifyJourney(
   const native = async (label: string) => {
     if (!await bridge.QualificationMenuAction?.(label)) throw new Error('Missing native menu command ' + label);
   };
-  if (!fixtures.primary_path || !fixtures.alternate_id || !fixtures.primary_label)
+  if (!fixtures.primary_path || !fixtures.alternate_id || !fixtures.primary_label || !fixtures.alternate_label)
     throw new Error('Workspace switch fixtures were not prepared.');
   const selectedSubsection = (label: string) => document.querySelector(
     `[aria-label="${label}"] [aria-current="page"]`,
@@ -1035,39 +1035,80 @@ async function qualifyJourney(
   await native('Forward');
   await wait(() => document.querySelector('[aria-label="Explore controls"]')?.getClientRects().length !== 0,
     'Native Forward did not restore Explore.');
-  await native('Open Library…');
-  await wait(async () => result(await bridge.NativeQualificationData!()).workspace_picker_remaining === 1,
-    'Native Open did not reach the folder picker.');
-  if ((await bridge.Show()).workspace_id !== workspace)
-    throw new Error('Cancel changed the selected library.');
-  await click('Change library');
-  await fill('Workspace path', fixtures.alternate_path + '/missing');
-  qualificationAction(() => button('Open workspace').click());
-  await wait(() => document.querySelector('[aria-label="Library chooser"] [role="alert"]')?.textContent?.includes('could not be found') === true,
-    'Missing library did not expose a correction.');
-  if ((await bridge.Show()).workspace_id !== workspace)
-    throw new Error('A rejected switch changed the selected library.');
-  await click('Cancel library switch');
-  await native('Open Library…');
-  await wait(() => document.querySelector('.active-library')?.textContent?.includes('Qualification switch target') === true,
-    'The alternate library was not selected.');
-  await wait(() => !![...document.querySelectorAll('button')].find(control =>
-    control.textContent === 'All recordings (1)' && !!control.getClientRects().length),
-    'The alternate library did not show its independent Overview.');
-  const alternate = result(await bridge.Operate({ operation: 'media.list', workspace_id: fixtures.alternate_id, data: {limit: 10} }));
-  if (alternate.items.length !== 1 || alternate.items[0].title !== 'Desktop qualification audio' ||
-      alternate.items[0].id === fixtures.audio_id)
-    throw new Error('The alternate catalog did not retain independent recording identity.');
-  if ((await bridge.Operate({ operation: 'media.list', workspace_id: workspace })).error?.code !== 'workspace_mismatch')
-    throw new Error('A previous workspace request crossed the switch.');
-  await native('Library Timeline');
-  await wait(() => selectedSubsection('Library views') === 'Timeline', 'The alternate library did not open Timeline.');
-  await click('Change library');
-  await click(fixtures.primary_label);
-  await wait(() => document.querySelector('.active-library')?.textContent?.includes(fixtures.primary_label) === true &&
-    selectedSubsection('Explore views') === 'Find', 'Reopening the first library did not restore its last view.');
-  if ((await bridge.Show()).workspace_id !== workspace)
-    throw new Error('Recent libraries opened the wrong workspace.');
+  const runtime = window.runtime;
+  if (!runtime?.WindowGetSize || !runtime.WindowSetSize)
+    throw new Error('Native window sizing is unavailable.');
+  const nativeSize = await runtime.WindowGetSize();
+  const viewport = { width: innerWidth, height: innerHeight };
+  const root = document.documentElement;
+  const originalTextSize = root.style.fontSize;
+  const normalTextSize = parseFloat(getComputedStyle(root).fontSize);
+  const libraryName = () => document.querySelector('.active-library > span')?.textContent;
+  const checkLibraryName = (expected: string) => {
+    if (libraryName() !== expected) throw new Error('The header does not identify the active library.');
+    desktopDensityGeometry();
+  };
+  checkLibraryName(fixtures.primary_label);
+  try {
+    runtime.WindowSetSize(nativeSize.w + 720 - viewport.width, nativeSize.h + 600 - viewport.height);
+    root.style.fontSize = (normalTextSize * 2) + 'px';
+    await wait(() => Math.abs(innerWidth - 720) <= 1 && Math.abs(innerHeight - 600) <= 1,
+      () => 'Expected a 720 by 600 WebView, observed ' + innerWidth + ' by ' + innerHeight + '.');
+    if (parseFloat(getComputedStyle(root).fontSize) !== normalTextSize * 2)
+      throw new Error('The compact WebView did not apply doubled text.');
+    await document.fonts.ready;
+    checkLibraryName(fixtures.primary_label);
+    const viewSelector = document.querySelector<HTMLSelectElement>('.compact-navigation select');
+    if (!viewSelector?.getClientRects().length) throw new Error('Compact navigation is hidden.');
+    for (const control of [button('Change library'), viewSelector]) {
+      control.focus();
+      if (document.activeElement !== control)
+        throw new Error('A compact header control could not receive keyboard focus.');
+    }
+    await native('Open Library…');
+    await wait(async () => result(await bridge.NativeQualificationData!()).workspace_picker_remaining === 1,
+      'Native Open did not reach the folder picker.');
+    if ((await bridge.Show()).workspace_id !== workspace)
+      throw new Error('Cancel changed the selected library.');
+    checkLibraryName(fixtures.primary_label);
+    await click('Change library');
+    await fill('Workspace path', fixtures.alternate_path + '/missing');
+    qualificationAction(() => button('Open workspace').click());
+    await wait(() => document.querySelector('[aria-label="Library chooser"] [role="alert"]')?.textContent?.includes('could not be found') === true,
+      'Missing library did not expose a correction.');
+    if ((await bridge.Show()).workspace_id !== workspace)
+      throw new Error('A rejected switch changed the selected library.');
+    checkLibraryName(fixtures.primary_label);
+    await click('Cancel library switch');
+    await native('Open Library…');
+    await wait(() => libraryName() === fixtures.alternate_label,
+      'The alternate library was not selected.');
+    checkLibraryName(fixtures.alternate_label);
+    await wait(() => !![...document.querySelectorAll('button')].find(control =>
+      control.textContent === 'All recordings (1)' && !!control.getClientRects().length),
+      'The alternate library did not show its independent Overview.');
+    const alternate = result(await bridge.Operate({ operation: 'media.list', workspace_id: fixtures.alternate_id, data: {limit: 10} }));
+    if (alternate.items.length !== 1 || alternate.items[0].title !== 'Desktop qualification audio' ||
+        alternate.items[0].id === fixtures.audio_id)
+      throw new Error('The alternate catalog did not retain independent recording identity.');
+    if ((await bridge.Operate({ operation: 'media.list', workspace_id: workspace })).error?.code !== 'workspace_mismatch')
+      throw new Error('A previous workspace request crossed the switch.');
+    await native('Library Timeline');
+    await wait(() => selectedSubsection('Library views') === 'Timeline', 'The alternate library did not open Timeline.');
+    await click('Change library');
+    await click(fixtures.primary_label);
+    await wait(() => libraryName() === fixtures.primary_label &&
+      selectedSubsection('Explore views') === 'Find', 'Reopening the first library did not restore its last view.');
+    if ((await bridge.Show()).workspace_id !== workspace)
+      throw new Error('Recent libraries opened the wrong workspace.');
+    checkLibraryName(fixtures.primary_label);
+  } finally {
+    root.style.fontSize = originalTextSize;
+    runtime.WindowSetSize(nativeSize.w, nativeSize.h);
+    await wait(() => Math.abs(innerWidth - viewport.width) <= 1 && Math.abs(innerHeight - viewport.height) <= 1,
+      'The WebView did not restore its original size after the compact check.');
+  }
+  await qualificationProgress(bridge, 'compact-library-identity');
   flags.ui_library_switching = 'passed';
 
   await qualificationProgress(bridge, 'job-recovery');
@@ -1134,8 +1175,8 @@ async function qualifyJourney(
   if (retried.items.find((item: Obj) => item.state !== 'failed')?.media_id !== admittedID)
     throw new Error('Retry duplicated the accepted recording.');
   await click('Change library');
-  await click('Qualification switch target');
-  await wait(() => document.querySelector('.active-library')?.textContent?.includes('Qualification switch target') === true,
+  await click(fixtures.alternate_label);
+  await wait(() => libraryName() === fixtures.alternate_label,
     'The neighboring library did not open during job recovery.');
   await click('Change library');
   await click(fixtures.primary_label);

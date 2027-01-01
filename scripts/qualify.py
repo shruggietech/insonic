@@ -280,7 +280,7 @@ def assets():
         shutil.copyfile(ROOT / 'brand/kit/fonts/woff2' / font, target / 'fonts' / font)
 
 QUALIFICATION_STAGES = frozenset(('module fixtures mounted ready library-import audio-playback video-playback metadata-date assembly cue-seek terms speakers pipelines jobs settings keyboard-help explore-calendar explore-query explore-graph query-assistance rosters audio-replacement model-references import-presets complete journey-entered journey-fixtures-request journey-fixtures-returned help-open-request help-open-returned help-control-ready help-frame-ready help-fonts-ready help-network-blocked help-reference-dispatched help-navigation-complete help-closed help-journey-complete complete-smoke-request watchdog-timeout terminal').split())
-QUALIFICATION_STAGES |= frozenset(('daily-find', 'daily-answer', 'daily-originals', 'daily-import-outcome', 'visual-library', 'relationships'))
+QUALIFICATION_STAGES |= frozenset(('daily-find', 'daily-answer', 'daily-originals', 'daily-import-outcome', 'visual-library', 'relationships', 'compact-library-identity'))
 
 
 def record_progress(observation, stderr):

@@ -461,8 +461,8 @@ export function App({ bridge }: { bridge: NativeBridge }) {
   </nav>;
   const header = <header className="app-header desktop-toolbar" inert={!!helpURL}>
     <strong>insonic</strong>
-    {workspace && <div ref={workspaceControl} className="active-library">
-      <span title={workspace.path}>Selected: {workspace.display_name ?? workspace.workspace_id}</span>
+    {workspace && <div ref={workspaceControl} className="active-library" role="group" aria-label="Active library">
+      <span title={workspace.path}>{workspace.display_name ?? workspace.workspace_id}</span>
       <Button variant="secondary" aria-expanded={!!chooser} onClick={() => chooser ? closeChooser() : showChooser('open')}>
         Change library
       </Button>
